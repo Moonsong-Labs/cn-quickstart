@@ -97,3 +97,61 @@ export async function findActiveLicenses(
   }
   return [...licenses.values()];
 }
+
+function licenseNumber(value: string) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number))
+    throw new Error('License number exceeds the safe integer range');
+  return number;
+}
+
+function timestampMicros(value: string) {
+  const milliseconds = Date.parse(value);
+  if (!Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
+  // Date.parse truncates milliseconds. Preserve the rest of the Daml timestamp for comparisons.
+  const fraction = /\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1] ?? '';
+  return BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3));
+}
+
+export async function listLicenses(pool: Pool, party: string) {
+  const contracts = await findActiveLicenses(pool, party);
+  const now = BigInt(Date.now()) * 1000n;
+
+  return contracts
+    .map(({ license: { contractId, payload }, renewals }) => ({
+      contractId,
+      provider: payload.provider,
+      user: payload.user,
+      uuid: payload.uuid,
+      licenseNum: licenseNumber(payload.licenseNum),
+      params: { meta: { data: payload.params.meta.values } },
+      expiresAt: payload.expiresAt,
+      isExpired: timestampMicros(payload.expiresAt) <= now,
+      renewalRequests: renewals
+        .map(({ renewal: { contractId, payload }, allocationCid }) => ({
+          contractId,
+          provider: payload.provider,
+          user: payload.user,
+          uuid: payload.uuid,
+          licenseNum: licenseNumber(payload.licenseNum),
+          licenseFeeAmount: Number(payload.licenseFeeAmount),
+          licenseFeeInstrument: payload.licenseFeeInstrumentId.id,
+          licenseExtensionDuration: `${BigInt(payload.licenseExtensionDuration.microseconds) / 86_400_000_000n} days`,
+          requestedAt: payload.requestedAt,
+          settleBefore: payload.settleBefore,
+          description: payload.description,
+          requestId: payload.requestId,
+          settleDeadlinePassed: timestampMicros(payload.settleBefore) <= now,
+          allocationCid,
+        }))
+        .sort((a, b) => {
+          const aTime = timestampMicros(a.requestedAt);
+          const bTime = timestampMicros(b.requestedAt);
+          return aTime < bTime ? -1 : Number(aTime > bTime);
+        }),
+    }))
+    .sort((a, b) => {
+      if (a.user === b.user) return a.licenseNum - b.licenseNum;
+      return a.user < b.user ? -1 : 1;
+    });
+}

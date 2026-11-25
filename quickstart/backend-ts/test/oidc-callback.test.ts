@@ -211,6 +211,22 @@ describe('OIDC callbacks and tenant permissions', () => {
           );
           expect(deniedList.status).toBe(401);
           expect(query).not.toHaveBeenCalled();
+
+          query.mockResolvedValueOnce({ rows: [] } as never);
+          const bearerLicenses = await app.handle(
+            new Request('http://internal/licenses', {
+              headers: { authorization: `Bearer ${providerAccessToken}` },
+            }),
+          );
+          expect(bearerLicenses.status).toBe(200);
+          expect(await bearerLicenses.json()).toEqual([]);
+          expect(query).toHaveBeenLastCalledWith(expect.any(String), [
+            expect.any(String),
+            expect.any(String),
+            expect.any(String),
+            expect.any(String),
+            'configured-party',
+          ]);
         }
 
         // The browser session grants admin access, but cannot rescue an invalid bearer.
@@ -403,6 +419,18 @@ describe('OIDC callbacks and tenant permissions', () => {
                 numLicensesCreated: 2,
                 licenseNum: null,
               },
+            ]);
+
+            query.mockResolvedValueOnce({ rows: [] } as never);
+            const licenses = await get('/licenses', browserCookies);
+            expect(licenses.status).toBe(200);
+            expect(await licenses.json()).toEqual([]);
+            expect(query).toHaveBeenLastCalledWith(expect.any(String), [
+              expect.any(String),
+              expect.any(String),
+              expect.any(String),
+              expect.any(String),
+              'customer',
             ]);
           }
           expect(await (await get('/app-install-requests', browserCookies)).json()).toEqual([

@@ -11,6 +11,7 @@ import {
 } from '../../integrations/oauth/localhost-fetch';
 
 import { appInstallationRoutes } from './app-installations';
+import { licenseRoutes } from './licenses';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants';
 
 const loginLifetimeSeconds = 300;
@@ -171,6 +172,7 @@ export function oidcRoutes(
         authorizeAppProvider,
       ),
     )
+    .use(licenseRoutes(pqs, authenticatedParty))
     .use(
       oidcTenantRoutes(
         registrations,

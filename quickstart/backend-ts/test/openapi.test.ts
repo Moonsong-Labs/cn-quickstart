@@ -39,7 +39,7 @@ test('OpenAPI describes the health endpoint and its response', async () => {
   });
 });
 
-test.each(['/app-install-requests', '/app-installs'])(
+test.each(['/app-install-requests', '/app-installs', '/licenses'])(
   'OpenAPI documents problem JSON for errors from %s',
   async (path) => {
     /** Fetches the generated spec through the running application's documentation route. */

@@ -6,6 +6,7 @@ import type { LedgerConnection } from '../../integrations/ledger/connect';
 import type { SharedSecretTenant } from '../../modules/tenants';
 
 import { appInstallationRoutes } from './app-installations';
+import { licenseRoutes } from './licenses';
 import { tenantRegistrationRoutes } from './tenant-registration';
 
 /** Registers shared-secret login, session, and tenant administration endpoints. */
@@ -96,6 +97,7 @@ export function sharedSecretRoutes(
         },
       ),
     )
+    .use(licenseRoutes(pqs, authenticatedParty))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
       sessions.invalidate(JSESSIONID.value);

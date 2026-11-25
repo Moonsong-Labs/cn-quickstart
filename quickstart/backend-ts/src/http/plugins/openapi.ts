@@ -11,6 +11,7 @@ import {
   rejectAppInstallRequestOperation,
   rejectAppInstallRequestPath,
 } from '../routes/app-installations';
+import { licensesPath, listLicensesOperation } from '../routes/licenses';
 
 export function createApiDocumentation() {
   return openapi({
@@ -29,6 +30,7 @@ export function createApiDocumentation() {
         [acceptAppInstallRequestPath]: { post: acceptAppInstallRequestOperation },
         [rejectAppInstallRequestPath]: { post: rejectAppInstallRequestOperation },
         [cancelAppInstallPath]: { post: cancelAppInstallOperation },
+        [licensesPath]: { get: listLicensesOperation },
       },
     },
   });
