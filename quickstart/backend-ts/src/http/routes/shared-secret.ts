@@ -38,6 +38,10 @@ export function sharedSecretRoutes(
     return username === null ? null : resolveSharedSecretUser(username, tenants);
   }
 
+  function authenticatedParty(_request: Request, sessionId: unknown) {
+    return sessionUser(sessionId)?.partyId ?? null;
+  }
+
   return new Elysia({ name: 'shared-secret' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
@@ -83,7 +87,7 @@ export function sharedSecretRoutes(
         pqs,
         ledger,
         provider.partyId,
-        (_request, sessionId) => sessionUser(sessionId)?.partyId ?? null,
+        authenticatedParty,
         (_request, sessionId) => {
           /** Only the internal provider's current session can mutate installation requests. */
           const user = sessionUser(sessionId);

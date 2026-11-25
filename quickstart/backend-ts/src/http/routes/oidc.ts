@@ -149,6 +149,15 @@ export function oidcRoutes(
     return 200;
   }
 
+  /** Explicit bearer credentials take precedence over a browser session. */
+  async function authenticatedParty(request: Request, sessionId: unknown, csrfCookie?: unknown) {
+    const authorization = request.headers.get('authorization');
+    if (authorization !== null) return (await authenticateBearer(authorization))?.partyId ?? null;
+    const session = sessions.read(sessionId);
+    if (!session) return null;
+    return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
+  }
+
   return new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
@@ -158,16 +167,7 @@ export function oidcRoutes(
         pqs,
         ledger,
         provider.partyId,
-        async (request, sessionId, csrfCookie) => {
-          /** Explicit bearer credentials take precedence over a browser session. */
-          const authorization = request.headers.get('authorization');
-          if (authorization !== null)
-            return (await authenticateBearer(authorization))?.partyId ?? null;
-          /** Browser sessions require CSRF for writes, including customer cancellations. */
-          const session = sessions.read(sessionId);
-          if (!session) return null;
-          return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
-        },
+        authenticatedParty,
         authorizeAppProvider,
       ),
     )
