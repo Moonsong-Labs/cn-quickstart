@@ -4,7 +4,7 @@ import { DatabaseError, Pool } from 'pg';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { readPostgresConfig } from '../src/config/postgres';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing';
+import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing';
 import { createLedgerClient } from '../src/integrations/ledger/client';
 import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
@@ -290,23 +290,62 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     expect(await list('/app-installs', providerCookie)).toContainEqual(installation);
     expect(await list('/app-installs', userCookie)).toContainEqual(installation);
 
-    /** Cancels from the non-admin customer's HTTP session. */
-    const cancellation = await action(
+    const licenseMeta = { integrationTest: accepted.meta.data.integrationTest };
+    const issuance = await action(
       '/app-installs',
       installation.contractId,
-      'cancel',
-      userCookie,
+      'create-license',
+      providerCookie,
       {
-        meta: { data: { reason: 'integration cancellation' } },
+        params: { meta: { data: licenseMeta } },
       },
     );
+    expect(issuance.status).toBe(201);
+    const issued = (await issuance.json()) as { installId: string; licenseId: string };
+    expect(issued).toEqual({ installId: installation.contractId, licenseId: expect.any(String) });
+
+    const license = (await activeContracts(ledger, providerParty, License.templateId)).find(
+      ({ contractId }) => contractId === issued.licenseId,
+    );
+    expect(License.decoder.runWithException(license?.createArgument)).toMatchObject({
+      provider: providerParty,
+      user: userParty,
+      params: { meta: { values: licenseMeta } },
+      licenseNum: '1',
+      uuid: expect.any(String),
+    });
+    const successor = (await activeContracts(ledger, providerParty, AppInstall.templateId)).find(
+      ({ createArgument }) =>
+        AppInstall.decoder.runWithException(createArgument).meta.values.integrationTest ===
+        accepted.meta.data.integrationTest,
+    );
+    if (!successor) throw new Error('Issuance did not produce a successor installation');
+    expect(successor.contractId).not.toBe(installation.contractId);
+    await expectArchived(AppInstall.templateId, installation.contractId);
+    await waitForPqs(
+      'the license and successor installation',
+      async () =>
+        (await isActiveInPqs(pqs, issued.licenseId)) &&
+        (await isActiveInPqs(pqs, successor.contractId)),
+    );
+    const expectedSuccessor = {
+      ...expectedInstallation,
+      contractId: successor.contractId,
+      numLicensesCreated: 1,
+    };
+    expect(await list('/app-installs', providerCookie)).toContainEqual(expectedSuccessor);
+
+    /** Cancels from the non-admin customer's HTTP session. */
+    const cancellation = await action('/app-installs', successor.contractId, 'cancel', userCookie, {
+      meta: { data: { reason: 'integration cancellation' } },
+    });
     expect(cancellation.status).toBe(204);
     expect(await cancellation.text()).toBe('');
-    await expectArchived(AppInstall.templateId, installation.contractId);
+    await expectArchived(AppInstall.templateId, successor.contractId);
     for (const session of [providerCookie, userCookie]) {
       expect(
         (await list('/app-installs', session)).map(({ contractId }) => contractId),
-      ).not.toContain(installation.contractId);
+      ).not.toContain(successor.contractId);
     }
   } finally {
     try {
