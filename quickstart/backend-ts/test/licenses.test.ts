@@ -224,6 +224,24 @@ test('Protects the license query and sanitizes PQS failures', async () => {
   expect(await failure.json()).toEqual({ message: 'Internal Server Error' });
 });
 
+test.each([
+  { field: 'invalid renewal date', override: { requestedAt: 'not-a-timestamp' } },
+  { field: 'unreadable renewal fee', override: { licenseFeeAmount: 'not-a-decimal' } },
+  { field: 'empty renewal fee', override: { licenseFeeAmount: '' } },
+])('Returns a generic server error for a PQS row with an $field', async ({ override }) => {
+  const provider = 'provider::test';
+  const user = 'user::test';
+  const license = licensePayload(provider, user, '1');
+  const renewal = { ...renewalPayload('request', provider, user, '1'), ...override };
+  const { request, login } = licenseApp([row('license', license, 'renewal', renewal)]);
+
+  const response = await request('/licenses', { headers: { cookie: await login('app-provider') } });
+
+  expect(response.status).toBe(500);
+  expect(response.headers.get('content-type')).toBe('application/problem+json');
+  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+});
+
 test('groups joined rows by license while retaining absent renewals and every allocation match', async () => {
   const licenseA = licensePayload('provider::test', 'user::test', '1');
   const licenseB = licensePayload('provider::test', 'another-user::test', '1');

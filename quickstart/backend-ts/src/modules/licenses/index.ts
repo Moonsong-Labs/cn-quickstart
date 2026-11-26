@@ -105,11 +105,26 @@ function licenseNumber(value: string) {
   return number;
 }
 
+function renewalFeeAmount(value: string) {
+  const amount = Number(value);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) || !Number.isFinite(amount)) {
+    throw new Error('Invalid renewal fee amount');
+  }
+  return amount;
+}
+
 function timestampMicros(value: string) {
+  const timestamp =
+    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
+      value,
+    );
   const milliseconds = Date.parse(value);
-  if (!Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
+  if (!timestamp || !Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
+  const [, date, fraction = ''] = timestamp;
+  // Date.parse normalizes dates such as February 30, so check the original calendar date.
+  if (new Date(date).toISOString().slice(0, 10) !== date)
+    throw new Error('Invalid license timestamp');
   // Date.parse truncates milliseconds. Preserve the rest of the Daml timestamp for comparisons.
-  const fraction = /\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1] ?? '';
   return BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3));
 }
 
@@ -128,13 +143,18 @@ export async function listLicenses(pool: Pool, party: string) {
       expiresAt: payload.expiresAt,
       isExpired: timestampMicros(payload.expiresAt) <= now,
       renewalRequests: renewals
+        .map((entry) => ({
+          ...entry,
+          requestedAtMicros: timestampMicros(entry.renewal.payload.requestedAt),
+        }))
+        .sort((a, b) => Number(a.requestedAtMicros - b.requestedAtMicros))
         .map(({ renewal: { contractId, payload }, allocationCid }) => ({
           contractId,
           provider: payload.provider,
           user: payload.user,
           uuid: payload.uuid,
           licenseNum: licenseNumber(payload.licenseNum),
-          licenseFeeAmount: Number(payload.licenseFeeAmount),
+          licenseFeeAmount: renewalFeeAmount(payload.licenseFeeAmount),
           licenseFeeInstrument: payload.licenseFeeInstrumentId.id,
           licenseExtensionDuration: `${BigInt(payload.licenseExtensionDuration.microseconds) / 86_400_000_000n} days`,
           requestedAt: payload.requestedAt,
@@ -143,12 +163,7 @@ export async function listLicenses(pool: Pool, party: string) {
           requestId: payload.requestId,
           settleDeadlinePassed: timestampMicros(payload.settleBefore) <= now,
           allocationCid,
-        }))
-        .sort((a, b) => {
-          const aTime = timestampMicros(a.requestedAt);
-          const bTime = timestampMicros(b.requestedAt);
-          return aTime < bTime ? -1 : Number(aTime > bTime);
-        }),
+        })),
     }))
     .sort((a, b) => {
       if (a.user === b.user) return a.licenseNum - b.licenseNum;
