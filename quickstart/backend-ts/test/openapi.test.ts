@@ -75,6 +75,7 @@ test.each([
   ],
   ['/app-install-requests/{contractId}:reject', 'rejectAppInstallRequest', 204, ['meta']],
   ['/app-installs/{contractId}:cancel', 'cancelAppInstall', 204, ['meta']],
+  ['/app-installs/{contractId}:create-license', 'createLicense', 201, ['params']],
 ] as const)(
   'OpenAPI documents the public %s path and command ID',
   async (path, operationId, success, required) => {

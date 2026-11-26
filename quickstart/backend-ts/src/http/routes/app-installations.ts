@@ -7,6 +7,7 @@ import { LedgerApiError } from '../../integrations/ledger/error';
 import {
   acceptAppInstallRequest,
   cancelAppInstall,
+  createLicense,
   listAppInstallRequests,
   listAppInstalls,
   rejectAppInstallRequest,
@@ -40,6 +41,17 @@ const choiceMetadata = t.Object({ data: t.Optional(t.Record(t.String(), t.String
 const acceptBody = t.Object({ installMeta: choiceMetadata, meta: choiceMetadata });
 /** Runtime and API schema for rejection and cancellation metadata. */
 const metadataActionBody = t.Object({ meta: choiceMetadata });
+const licenseParams = t.Object({ meta: t.Optional(choiceMetadata) });
+const createLicenseBody = t.Object({ params: licenseParams });
+const createLicenseResponse = t.Object({
+  installId: t.String({ description: 'Contract ID of the installation supplied in the request.' }),
+  licenseId: t.String(),
+});
+// The action suffix selects which field is required before schema validation.
+const installActionBody = t.Object({
+  meta: t.Optional(choiceMetadata),
+  params: t.Optional(licenseParams),
+});
 /** Shared route schema applied after the transform removes acceptance-only fields from rejection. */
 const requestActionBody = t.Object({
   ...metadataActionBody.properties,
@@ -53,12 +65,14 @@ const acceptSuffix = ':accept';
 const rejectSuffix = ':reject';
 /** Suffix for canceling an active installation. */
 const cancelSuffix = ':cancel';
+const createLicenseSuffix = ':create-license';
 /** Public OpenAPI path for the acceptance operation. */
 export const acceptAppInstallRequestPath = `${appInstallRequestsPath}/{contractId}${acceptSuffix}`;
 /** Public OpenAPI path for the rejection operation. */
 export const rejectAppInstallRequestPath = `${appInstallRequestsPath}/{contractId}${rejectSuffix}`;
 /** Public OpenAPI path for cancellation. */
 export const cancelAppInstallPath = `${appInstallsPath}/{contractId}${cancelSuffix}`;
+export const createLicensePath = `${appInstallsPath}/{contractId}${createLicenseSuffix}`;
 
 /** Media type used for installation API errors. */
 const problemMediaType = 'application/problem+json';
@@ -120,6 +134,10 @@ const requestActionErrors = {
   404: problemResponse('Installation request not found'),
   500: problemResponse('An internal server error occurred'),
 };
+const installActionErrors = {
+  ...requestActionErrors,
+  404: problemResponse('Installation not found'),
+};
 
 /** OpenAPI operation for acceptance, whose suffix is routed inside the dynamic segment. */
 export const acceptAppInstallRequestOperation = {
@@ -167,16 +185,34 @@ export const cancelAppInstallOperation = {
   },
   responses: {
     204: { description: 'AppInstall canceled' },
-    ...requestActionErrors,
-    404: problemResponse('Installation not found'),
+    ...installActionErrors,
   },
 };
 
+export const createLicenseOperation = {
+  operationId: 'createLicense',
+  tags: ['App Installs'],
+  parameters: installationActionParameters,
+  requestBody: {
+    required: true,
+    content: { 'application/json': { schema: createLicenseBody } },
+  },
+  responses: {
+    201: {
+      description: 'License created',
+      content: { 'application/json': { schema: createLicenseResponse } },
+    },
+    ...installActionErrors,
+  },
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** Checks that normalization cannot turn a malformed metadata map into an empty object. */
 function hasMetadataShape(value: unknown) {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  if (!('data' in value)) return true;
-  return typeof value.data === 'object' && value.data !== null && !Array.isArray(value.data);
+  return isJsonObject(value) && (!('data' in value) || isJsonObject(value.data));
 }
 
 /** Sends a sanitized error for an installation action and disables caching even on parse errors. */
@@ -227,6 +263,12 @@ export function appInstallationRoutes(
     csrfCookie: unknown,
   ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
 ) {
+  async function requireAppProvider(request: Request, sessionId: unknown, csrfCookie: unknown) {
+    const access = await authorizeAppProvider(request, sessionId, csrfCookie);
+    if (access !== 200)
+      throw installationActionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+  }
+
   /** Authenticates before querying PQS and keeps party-specific results out of caches. */
   function listForParty<T>(list: (pqs: Pool, party: string) => Promise<T>, failureMessage: string) {
     return async ({
@@ -317,13 +359,7 @@ export function appInstallationRoutes(
           if (!isAccept && !params.contractAction.endsWith(rejectSuffix))
             throw installationActionProblem(404, 'Not found');
           /** Uses the same provider authentication and CSRF rules as tenant administration. */
-          const access = await authorizeAppProvider(
-            request,
-            cookie.JSESSIONID.value,
-            cookie['XSRF-TOKEN'].value,
-          );
-          if (access !== 200)
-            throw installationActionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+          await requireAppProvider(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
           if (!hasMetadataShape(body?.meta) || (isAccept && !hasMetadataShape(body?.installMeta)))
             throw installationActionProblem(400, 'Invalid metadata');
           if (!isAccept) delete body.installMeta;
@@ -334,9 +370,27 @@ export function appInstallationRoutes(
     .post(
       `${appInstallsPath}/:contractAction`,
       async ({ request, params, query, body, cookie }) => {
-        /** The contract ID excludes the action suffix checked by the transform. */
-        const contractId = params.contractAction.slice(0, -cancelSuffix.length);
+        const isCreate = params.contractAction.endsWith(createLicenseSuffix);
+        const suffix = isCreate ? createLicenseSuffix : cancelSuffix;
+        const contractId = params.contractAction.slice(0, -suffix.length);
         if (!contractId.trim()) throw installationActionProblem(400, 'Invalid contract ID');
+
+        if (isCreate) {
+          const result = await createLicense(
+            pqs,
+            ledger,
+            providerParty,
+            contractId,
+            query.commandId,
+            {
+              meta: { values: body.params?.meta?.data ?? {} },
+            },
+          );
+          if (result === 'missing') throw installationActionProblem(404, 'Installation not found');
+          if (result === 'forbidden') throw installationActionProblem(403, 'Forbidden');
+          // Java's API returns the consumed installation ID. PQS exposes the successor.
+          return status(201, { installId: contractId, licenseId: result.licenseId });
+        }
 
         /** Resolves a browser session with CSRF protection or a verified bearer. */
         const party = await authenticatedParty(
@@ -352,7 +406,7 @@ export function appInstallationRoutes(
           party,
           contractId,
           commandId: query.commandId,
-          meta: { values: body.meta.data ?? {} },
+          meta: { values: body.meta?.data ?? {} },
         });
         if (result === 'missing') throw installationActionProblem(404, 'Installation not found');
         if (result === 'forbidden') throw installationActionProblem(403, 'Forbidden');
@@ -362,14 +416,25 @@ export function appInstallationRoutes(
         // The public OpenAPI path includes the suffix validated here.
         detail: { hide: true },
         query: commandIdQuery,
-        body: metadataActionBody,
-        response: { 204: t.Void() },
-        transform({ params, set, body }) {
+        body: installActionBody,
+        response: { 201: createLicenseResponse, 204: t.Void() },
+        async transform({ request, params, set, body, cookie }) {
           set.headers['cache-control'] = 'no-store';
+          if (params.contractAction.endsWith(createLicenseSuffix)) {
+            await requireAppProvider(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
+            const licenseParams = body?.params;
+            if (!isJsonObject(licenseParams))
+              throw installationActionProblem(400, 'Invalid license parameters');
+            if ('meta' in licenseParams && !hasMetadataShape(licenseParams.meta))
+              throw installationActionProblem(400, 'Invalid metadata');
+            delete body.meta;
+            return;
+          }
           if (!params.contractAction.endsWith(cancelSuffix))
             throw installationActionProblem(404, 'Not found');
           if (!hasMetadataShape(body?.meta))
             throw installationActionProblem(400, 'Invalid metadata');
+          delete body.params;
         },
         error: (context) => installationActionError(context, 'Installation not found'),
       },

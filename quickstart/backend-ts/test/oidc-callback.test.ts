@@ -273,20 +273,19 @@ describe('OIDC callbacks and tenant permissions', () => {
           );
         const cookies = `${session}; ${csrfCookie}`;
         if (scenario === 'success') {
-          for (const action of ['accept', 'reject'] as const) {
+          for (const { path, body } of [
+            { path: '/app-install-requests/missing:accept', body: { installMeta: {}, meta: {} } },
+            { path: '/app-install-requests/missing:reject', body: { meta: {} } },
+            { path: '/app-installs/missing:create-license', body: { params: {} } },
+          ]) {
             /** Exercises the authorization gate before a request reaches the participant. */
             function mutate(headers: Record<string, string>) {
               return app.handle(
-                new Request(
-                  `http://internal/app-install-requests/missing:${action}?commandId=action-test`,
-                  {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json', ...headers },
-                    body: JSON.stringify(
-                      action === 'accept' ? { installMeta: {}, meta: {} } : { meta: {} },
-                    ),
-                  },
-                ),
+                new Request(`http://internal${path}?commandId=action-test`, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json', ...headers },
+                  body: JSON.stringify(body),
+                }),
               );
             }
 
