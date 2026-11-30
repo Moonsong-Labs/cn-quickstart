@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { License, LicenseRenewRequest } from '../openapi';
-import { toISO_8601 } from '../utils/duration';
+import { isPositiveDuration, toISO_8601 } from '../utils/duration';
 import { formatDateTime } from '../utils/format';
 import DurationInput from './DurationInput';
 import { Input, Label } from './Form';
@@ -21,8 +21,6 @@ const defaultData: RenewData = {
   description: '',
 };
 
-const positiveDuration = /^0*[1-9]\d*[smhd]$/;
-
 type Props = {
   show: boolean;
   license: License | null;
@@ -40,9 +38,10 @@ export default function LicenseRenewModal({ show, license, onClose, onIssueRenew
   );
 
   const validFee = Number.isFinite(renewData.feeAmount) && renewData.feeAmount > 0;
-  const validExtension = positiveDuration.test(renewData.extension);
+  const validExtension = isPositiveDuration(renewData.extension);
+  const validSettleIn = isPositiveDuration(renewData.settleIn);
   const description = renewData.description.trim();
-  const canSubmit = validFee && validExtension && !!renewData.settleIn && !!description;
+  const canSubmit = validFee && validExtension && validSettleIn && !!description;
 
   const handleRenew = async () => {
     if (!canSubmit) return;
@@ -102,12 +101,17 @@ export default function LicenseRenewModal({ show, license, onClose, onIssueRenew
             {!validFee && <div className="text-sm text-danger">Enter a fee greater than zero.</div>}
           </div>
           <Label htmlFor="renew-settle">Settle in:</Label>
-          <DurationInput
-            id="renew-settle"
-            units="smhd"
-            value={renewData.settleIn}
-            onChange={updateField('settleIn')}
-          />
+          <div>
+            <DurationInput
+              id="renew-settle"
+              units="smhd"
+              value={renewData.settleIn}
+              onChange={updateField('settleIn')}
+            />
+            {!validSettleIn && (
+              <div className="text-sm text-danger">Enter a positive whole duration.</div>
+            )}
+          </div>
           <Label htmlFor="renew-description">Description:</Label>
           <Input
             id="renew-description"

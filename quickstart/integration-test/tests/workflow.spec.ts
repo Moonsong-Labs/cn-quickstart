@@ -137,6 +137,7 @@ test.describe('AppInstall and Licensing workflow', () => {
   for (const { field, selector } of [
     { field: 'fee', selector: '#renew-fee' },
     { field: 'extension', selector: '#renew-extension' },
+    { field: 'settlement duration', selector: '#renew-settle' },
   ]) {
     test(`AppProvider cannot issue a renewal with zero ${field}`, async ({
       requestTag,
@@ -164,9 +165,13 @@ test.describe('AppInstall and Licensing workflow', () => {
         await expect(submit).toBeEnabled();
 
         const input = form.page.locator(selector);
+        const validValue = await input.inputValue();
         await input.fill('0');
         await expect(input).toHaveValue('0');
         await expect(submit).toBeDisabled({ timeout: 2_000 });
+
+        await input.fill(validValue);
+        await expect(submit).toBeEnabled();
       });
     });
   }
