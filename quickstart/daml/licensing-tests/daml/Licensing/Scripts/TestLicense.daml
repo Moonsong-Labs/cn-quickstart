@@ -223,6 +223,7 @@ testRenewalRejectsDifferentLicenseUuid = script do
       otherLicenseUuid = "00000000-0000-4000-8000-000000000011"
   ((registry, userParty, providerParty), licenseCid) <- setupLicenseTest ()
   Some originalLicense <- queryContractId providerParty licenseCid
+  assertMsg "The comparison license must have a different UUID" (otherLicenseUuid /= originalLicense.uuid)
   otherLicenseCid <- submit [providerParty, userParty] $ createCmd License with
     provider = providerParty
     user = userParty
