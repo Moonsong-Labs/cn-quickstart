@@ -409,37 +409,37 @@ const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] =
     },
   ],
   [
-    'transfer leg amount',
+    'transfer leg ID',
     (allocation) => {
       firstTransferLegSide(allocation).transferLegId = 'wrong-leg';
     },
   ],
   [
-    'transfer leg instrument',
+    'sender account owner',
     (allocation) => {
       allocation.allocation.authorizer.owner = 'wrong-user::test';
     },
   ],
   [
-    'transfer leg metadata',
+    'receiver account owner',
     (allocation) => {
       firstTransferLegSide(allocation).otherside.owner = 'wrong-provider::test';
     },
   ],
   [
-    'transfer leg ID',
+    'transfer leg amount',
     (allocation) => {
       firstTransferLegSide(allocation).amount = '12.35';
     },
   ],
   [
-    'transfer leg sender',
+    'transfer leg instrument ID',
     (allocation) => {
       firstTransferLegSide(allocation).instrumentId = 'wrong-instrument';
     },
   ],
   [
-    'transfer leg receiver',
+    'transfer leg metadata',
     (allocation) => {
       firstTransferLegSide(allocation).meta = {
         values: {
