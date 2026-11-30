@@ -14,7 +14,13 @@ describe('OIDC callbacks and tenant permissions', () => {
   };
   const codes = new Map<
     string,
-    { nonce: string; challenge: string; wrongKey: boolean; sharedIssuerClient?: boolean }
+    {
+      nonce: string;
+      challenge: string;
+      wrongKey: boolean;
+      sharedIssuerClient?: boolean;
+      tenantId?: string;
+    }
   >();
   let exchanges = 0;
   let tokenEndpointUnavailable = false;
@@ -50,7 +56,8 @@ describe('OIDC callbacks and tenant permissions', () => {
       // A second browser client may use the same issuer and token endpoint as AppProvider.
       const customerClient = external || grant?.sharedIssuerClient;
       const clientId = customerClient ? 'another-client' : 'browser';
-      const registrationId = customerClient ? 'AppUser-another-client' : 'AppProvider';
+      /** Checks the exact callback for the registration that requested the grant. */
+      const registrationId = customerClient ? `${grant?.tenantId}-another-client` : 'AppProvider';
       if (
         !grant ||
         form.get('client_id') !== clientId ||
@@ -94,6 +101,7 @@ describe('OIDC callbacks and tenant permissions', () => {
     'success',
     'profile',
     'shared-issuer',
+    'reserved-tenant-id',
     'state',
     'nonce',
     'signature',
@@ -134,7 +142,7 @@ describe('OIDC callbacks and tenant permissions', () => {
         .getSetCookie()
         .find((header) => header.startsWith('JSESSIONID='))
         ?.split(';')[0];
-      if (['success', 'profile', 'shared-issuer'].includes(scenario)) {
+      if (['success', 'profile', 'shared-issuer', 'reserved-tenant-id'].includes(scenario)) {
         expect(response.headers.get('location')).toBe('/');
         expect(session).toBeTruthy();
         const providerIdToken = issuedIdToken;
@@ -142,11 +150,13 @@ describe('OIDC callbacks and tenant permissions', () => {
         const user = await get('/user', session);
         expect(user.status).toBe(200);
         expect(user.headers.get('cache-control')).toBe('no-store');
+        // Test profile signs in as party_id, which is not the AppProvider party.
         expect(await user.json()).toEqual({
           name: 'Alice',
           party,
-          isAdmin: true,
-          roles: ['ROLE_ADMIN', 'AppProvider', party],
+          isAdmin: scenario !== 'profile',
+          roles:
+            scenario === 'profile' ? ['AppProvider', party] : ['ROLE_ADMIN', 'AppProvider', party],
           walletUrl: null,
         });
 
@@ -193,13 +203,15 @@ describe('OIDC callbacks and tenant permissions', () => {
             }),
           );
         const cookies = `${session}; ${csrfCookie}`;
-        /** Registers a tenant using the browser cookies and optional CSRF header. */
+        /** Exercises a tenant ID that collides with the reserved administrator role. */
+        const customerTenantId = scenario === 'reserved-tenant-id' ? 'ROLE_ADMIN' : 'AppUser';
         const customerIssuer =
           scenario === 'shared-issuer' ? server.url.origin : `${server.url.origin}/customer`;
+        /** Registers a tenant using the browser cookies and optional CSRF header. */
         const register = (
           csrf?: string,
           cookie = cookies,
-          tenantId = 'AppUser',
+          tenantId = customerTenantId,
           clientId = 'another-client',
         ) =>
           app.handle(
@@ -224,8 +236,9 @@ describe('OIDC callbacks and tenant permissions', () => {
         expect((await register(token)).status).toBe(scenario === 'profile' ? 403 : 201);
         if (scenario !== 'profile') {
           const links = await (await get('/login-links')).json();
-          const path = '/oauth2/authorization/AppUser-another-client';
-          expect(links).toContainEqual({ name: 'AppUser', url: path });
+          /** Targets the login link published for the newly created tenant. */
+          const path = `/oauth2/authorization/${customerTenantId}-another-client`;
+          expect(links).toContainEqual({ name: customerTenantId, url: path });
           /** Starts a fresh AppUser login and issues a code bound to its PKCE challenge. */
           async function startCustomer() {
             const start = await get(path);
@@ -238,6 +251,7 @@ describe('OIDC callbacks and tenant permissions', () => {
               challenge: url.searchParams.get('code_challenge') ?? '',
               wrongKey: false,
               sharedIssuerClient: scenario === 'shared-issuer',
+              tenantId: customerTenantId,
             });
             return {
               cookie: (start.headers.get('set-cookie') ?? '').split(';')[0],
@@ -253,7 +267,7 @@ describe('OIDC callbacks and tenant permissions', () => {
           ).toBe('/login?error');
           const customer = await startCustomer();
           const done = await get(
-            `/login/oauth2/code/AppUser-another-client?${customer.query}`,
+            `/login/oauth2/code/${customerTenantId}-another-client?${customer.query}`,
             customer.cookie,
           );
           expect(done.headers.get('location')).toBe('/');
@@ -265,11 +279,8 @@ describe('OIDC callbacks and tenant permissions', () => {
             name: 'Alice',
             party: 'customer',
             walletUrl: 'https://customer-wallet.example',
-            isAdmin: scenario === 'shared-issuer',
-            roles:
-              scenario === 'shared-issuer'
-                ? ['ROLE_ADMIN', 'AppUser', 'customer']
-                : ['AppUser', 'customer'],
+            isAdmin: false,
+            roles: scenario === 'reserved-tenant-id' ? ['customer'] : ['AppUser', 'customer'],
           });
           const customerCsrf = done.headers
             .getSetCookie()
@@ -279,14 +290,14 @@ describe('OIDC callbacks and tenant permissions', () => {
           /** Returns the response to a customer callback with its original attempt cookie. */
           function finish(attempt: Awaited<ReturnType<typeof startCustomer>>) {
             return get(
-              `/login/oauth2/code/AppUser-another-client?${attempt.query}`,
+              `/login/oauth2/code/${customerTenantId}-another-client?${attempt.query}`,
               attempt.cookie,
             );
           }
           /** Sends the browser's delete request with its own session and optional CSRF header. */
           function remove(cookie: string, csrf?: string) {
             return app.handle(
-              new Request('http://internal/admin/tenant-registrations/AppUser', {
+              new Request(`http://internal/admin/tenant-registrations/${customerTenantId}`, {
                 method: 'DELETE',
                 headers: { cookie, ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}) },
               }),
@@ -304,7 +315,7 @@ describe('OIDC callbacks and tenant permissions', () => {
             createStatus: 403,
             deleteStatus: 403,
           });
-          if (scenario === 'shared-issuer') return;
+          if (scenario !== 'success') return;
           expect((await remove(cookies)).status).toBe(403);
           expect((await remove(cookies, 'wrong')).status).toBe(403);
           const second = await finish(await startCustomer());
