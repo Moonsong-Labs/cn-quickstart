@@ -309,10 +309,12 @@ export function oidcRoutes(
         if (!user) return status(401, null);
         const tenant = user.registration.tenant;
         const isAdmin = isAppProviderAdmin(user);
+        /** Keeps tenant and party identifiers from being reported as the reserved admin role. */
+        const identityRoles = [tenant.tenantId, user.party].filter((role) => role !== 'ROLE_ADMIN');
         return {
           name: user.name,
           party: user.party,
-          roles: [...(isAdmin ? ['ROLE_ADMIN'] : []), tenant.tenantId, user.party],
+          roles: isAdmin ? ['ROLE_ADMIN', ...identityRoles] : identityRoles,
           isAdmin,
           walletUrl: tenant.walletUrl,
         };
