@@ -23,7 +23,9 @@ export function tenantRegistrationRoutes(
         if (!user) throw problem(401, 'Unauthorized');
         if (!user.isAdmin) throw problem(403, 'Forbidden');
       },
-      error: ({ error, code }) => tenantRegistrationProblem(error, code),
+      /** Logs unexpected shared-secret failures and returns the same problem responses as OIDC. */
+      error: ({ error, code }) =>
+        tenantRegistrationProblem(error, code, 'Shared-secret tenant administration failed'),
     })
     .get(
       '/admin/tenant-registrations',

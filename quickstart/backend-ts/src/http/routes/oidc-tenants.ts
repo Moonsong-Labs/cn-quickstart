@@ -54,15 +54,11 @@ export function oidcTenantRoutes(
       const access = await authorize(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
       if (access !== 200) throw problem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
     })
-    .onError(({ error, code }) => {
-      const response = tenantRegistrationProblem(error, code);
-      if (response) return response;
-      console.error(
-        'OIDC tenant administration failed',
-        error instanceof Error ? error.name : 'unknown error',
-      );
-      return problem(500, 'Internal Server Error');
-    })
+    .onError(
+      /** Uses the shared mapper to log unexpected OIDC failures and return a generic response. */
+      ({ error, code }) =>
+        tenantRegistrationProblem(error, code, 'OIDC tenant administration failed'),
+    )
     .get(
       '',
       () => Array.from(registrations.values(), ({ tenant }) => ({ ...tenant, users: null })),
