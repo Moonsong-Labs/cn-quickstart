@@ -48,6 +48,7 @@ test('Only admins can onboard a tenant and failed registration reserves no users
   });
 
   // The second username collides with app-provider. Both alice and the tenant ID must remain available for retry.
+  /** Checks that a saved username conflict rejects the entire registration. */
   const duplicate = await register(admin, { ...tenant, users: ['alice', 'APP-PROVIDER'] });
   expect(duplicate.status).toBe(409);
   expect(await duplicate.json()).toEqual({ message: 'Username already exists' });
@@ -191,6 +192,7 @@ test('An internal space is part of a single shared-secret username', async () =>
   expect(await login('Smith')).toBe('');
 });
 
+/** Checks that malformed wallet inputs produce consistent client errors. */
 test.each([
   'https://wallet.example/has space',
   'https://wallet.example/<path>',
@@ -198,8 +200,11 @@ test.each([
   'javascript:',
   '/allocations',
 ])('Shared-secret registration rejects invalid wallet URL %s', async (walletUrl) => {
+  /** Provides an isolated application and its registration helpers. */
   const { login, register } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
   const admin = await login('app-provider');
+  /** Captures the rejected registration response through the HTTP endpoint. */
   const response = await register(admin, {
     tenantId: 'AppUser',
     partyId: 'customer::123',
@@ -212,10 +217,15 @@ test.each([
   expect(await response.json()).toEqual({ message: 'Invalid wallet URL' });
 });
 
+/** Verifies a duplicate within one request leaves no tenant or usable local user. */
 test('Shared-secret registration rejects duplicate usernames case-insensitively within one request', async () => {
+  /** Provides an isolated application and its registration helpers. */
   const { login, register, list } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
   const admin = await login('app-provider');
+  /** Captures saved state so the test can detect partial registration. */
   const before = await (await list(admin)).json();
+  /** Captures the rejected registration response through the HTTP endpoint. */
   const response = await register(admin, {
     tenantId: 'AppUser',
     partyId: 'customer::123',
@@ -228,9 +238,13 @@ test('Shared-secret registration rejects duplicate usernames case-insensitively 
   expect(await login('alice')).toBe('');
 });
 
+/** Rejects an empty local username before registration. */
 test('Shared-secret registration rejects an empty username', async () => {
+  /** Provides an isolated application and its registration helpers. */
   const { login, register } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
   const admin = await login('app-provider');
+  /** Captures the rejected registration response through the HTTP endpoint. */
   const response = await register(admin, {
     tenantId: 'AppUser',
     partyId: 'customer::123',
@@ -241,9 +255,13 @@ test('Shared-secret registration rejects an empty username', async () => {
   expect(await response.json()).toEqual({ message: 'Username must not be empty' });
 });
 
+/** Rejects malformed optional issuer metadata in shared-secret mode. */
 test('Shared-secret registration rejects an invalid nonempty issuer URL', async () => {
+  /** Provides an isolated application and its registration helpers. */
   const { login, register } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
   const admin = await login('app-provider');
+  /** Captures the rejected registration response through the HTTP endpoint. */
   const response = await register(admin, {
     tenantId: 'AppUser',
     partyId: 'customer::123',

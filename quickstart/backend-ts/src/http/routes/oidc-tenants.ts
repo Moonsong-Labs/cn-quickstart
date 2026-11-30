@@ -61,6 +61,7 @@ export function oidcTenantRoutes(
     )
     .get(
       '',
+      /** Lists registered tenants with the null users field expected by the API. */
       () => Array.from(registrations.values(), ({ tenant }) => ({ ...tenant, users: null })),
       {
         detail: { operationId: 'listTenantRegistrations', tags: ['Admin'] },
@@ -82,10 +83,15 @@ export function oidcTenantRoutes(
     )
     .post(
       '',
+      /** Validates the candidate before discovery and rechecks conflicts before publishing it. */
       async ({ body, status }) => {
+        /** Validates shared fields without modifying the registrations. */
         const fields = externalTenantFields(body);
+        /** Resolves the public client and validates the issuer allowed to receive discovery requests. */
         const { clientId, issuer } = validateOidcTenant(body, allowHttp);
+        /** Identifies the browser login registration derived from this tenant and client. */
         const registrationId = `${fields.tenantId}-${clientId}`;
+        /** Holds the candidate tenant until discovery and both conflict checks succeed. */
         const entry = { ...fields, clientId, issuerUrl: issuer.href };
         assertOidcTenantAvailable(entry, registrationId, registrations);
         const config = await discover(issuer, clientId);

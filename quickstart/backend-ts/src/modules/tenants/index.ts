@@ -18,6 +18,7 @@ export type OidcTenant = TenantIdentity & {
 
 /** Reports registration input the administrator can correct, including a conflict with saved data. */
 export class TenantRegistrationError extends Error {
+  /** Associates a correctable registration failure with its HTTP status and message. */
   constructor(
     readonly status: 400 | 409,
     message: string,
@@ -69,9 +70,11 @@ export function validateSharedSecretUsers(
   if (!users?.length) {
     throw new TenantRegistrationError(400, 'At least one User is required in shared-secret mode');
   }
+  /** Tracks saved and incoming usernames in lowercase to detect conflicts across both sets. */
   const names = new Set(
     tenants.flatMap((tenant) => tenant.users.map((name) => name.toLowerCase())),
   );
+  /** Checks each submitted spelling before adding it to the conflict set. */
   for (const user of users) {
     if (user !== user.trim()) {
       throw new TenantRegistrationError(
@@ -80,6 +83,7 @@ export function validateSharedSecretUsers(
       );
     }
     if (!user) throw new TenantRegistrationError(400, 'Username must not be empty');
+    /** Folds the submitted username for case-insensitive duplicate detection. */
     const name = user.toLowerCase();
     if (names.has(name)) throw new TenantRegistrationError(409, 'Username already exists');
     names.add(name);
@@ -96,6 +100,7 @@ export function validateOidcTenant(
     throw new TenantRegistrationError(400, 'Client Id is required in OAuth2 mode');
   if (!issuerUrl?.trim())
     throw new TenantRegistrationError(400, 'Issuer Url is required in OAuth2 mode');
+  /** Parses the issuer so protocol, credentials, query, and fragment can be checked. */
   const issuer = URL.parse(issuerUrl);
   if (
     !issuer ||
@@ -116,6 +121,7 @@ export function assertOidcTenantAvailable(
   registrationId: string,
   registrations: ReadonlyMap<string, { tenant: OidcTenant }>,
 ) {
+  /** Captures current registrations for the uniqueness checks, including after discovery. */
   const tenants = Array.from(registrations.values(), ({ tenant }) => tenant);
   assertTenantIdAvailable(candidate.tenantId, tenants);
   if (
