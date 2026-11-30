@@ -56,11 +56,16 @@ export function tenantRegistrationRoutes(
     )
     .post(
       '/admin/tenant-registrations',
+      /** Validates registration input before checking the tenant ID and saving the tenant. */
       ({ body }) => {
+        /** Validates the tenant identity and optional wallet shared by both modes. */
         const fields = externalTenantFields(body);
-        assertTenantIdAvailable(fields.tenantId, tenants);
-        const users = validateSharedSecretUsers(body.users, tenants);
+        /** Validates the optional issuer echoed in the creation response. */
         const issuerUrl = optionalTenantUrl(body.issuerUrl, 'issuer');
+        /** Validates local users before checking whether the tenant ID is available. */
+        const users = validateSharedSecretUsers(body.users, tenants);
+        assertTenantIdAvailable(fields.tenantId, tenants);
+        /** Stores the validated external tenant and its local users. */
         const tenant = {
           ...fields,
           users,

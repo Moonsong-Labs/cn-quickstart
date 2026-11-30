@@ -288,3 +288,31 @@ test.each(['', ' ', 'https://wallet.example/pay'])(
     expect(await user.json()).toMatchObject({ walletUrl: expected });
   },
 );
+
+/** Invalid fields take precedence over an existing tenant ID without changing saved registrations. */
+test('Shared-secret validates input before reporting a tenant ID conflict', async () => {
+  /** Uses isolated registrations and HTTP helpers for this scenario. */
+  const { login, register, list } = setup();
+  /** Authenticates the administrator submitting the registration requests. */
+  const admin = await login('app-provider');
+  /** Targets the existing provider with an otherwise valid external registration. */
+  const tenant = { tenantId: 'AppProvider', partyId: 'customer::123', users: ['Alice'] };
+  /** Captures the registrations before all rejected requests. */
+  const before = await (await list(admin)).json();
+  /** An empty user list must report the actionable input error first. */
+  const missingUsers = await register(admin, { ...tenant, users: [] });
+  expect(missingUsers.status).toBe(400);
+  expect(await missingUsers.json()).toEqual({
+    message: 'At least one User is required in shared-secret mode',
+  });
+  /** A malformed optional issuer must also be validated before the ID conflict. */
+  const invalidIssuer = await register(admin, { ...tenant, issuerUrl: 'not a URL' });
+  expect(invalidIssuer.status).toBe(400);
+  expect(await invalidIssuer.json()).toEqual({ message: 'Invalid issuer URL' });
+  /** Valid input still reports the existing tenant ID as a conflict. */
+  const duplicate = await register(admin, tenant);
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toEqual({ message: 'TenantId already exists' });
+  expect(await (await list(admin)).json()).toEqual(before);
+  expect(await login('Alice')).toBe('');
+});
