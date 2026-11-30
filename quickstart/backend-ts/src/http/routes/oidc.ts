@@ -102,6 +102,14 @@ export function oidcRoutes(
     return configuration;
   }
 
+  /** Whether this session may administer tenants (provider issuer and AppProvider party). */
+  function isAppProviderAdmin(session: { party: string; registration: OidcRegistration }): boolean {
+    return (
+      session.registration.tenant.issuerUrl === options.issuer.href &&
+      session.party === provider.partyId
+    );
+  }
+
   return new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
@@ -125,11 +133,7 @@ export function oidcRoutes(
           }
           const session = sessions.read(sessionId);
           if (!session) return 401;
-          if (
-            session.registration.tenant.issuerUrl !== options.issuer.href ||
-            session.party !== provider.partyId
-          )
-            return 403;
+          if (!isAppProviderAdmin(session)) return 403;
           if (
             request.method !== 'GET' &&
             request.method !== 'HEAD' &&
@@ -299,11 +303,12 @@ export function oidcRoutes(
     )
     .get(
       '/user',
+      /** Returns the signed-in user. Admin is the AppProvider party on the provider issuer. */
       ({ cookie: { JSESSIONID }, status }) => {
         const user = sessions.read(JSESSIONID.value);
         if (!user) return status(401, null);
         const tenant = user.registration.tenant;
-        const isAdmin = tenant.issuerUrl === options.issuer.href;
+        const isAdmin = isAppProviderAdmin(user);
         return {
           name: user.name,
           party: user.party,

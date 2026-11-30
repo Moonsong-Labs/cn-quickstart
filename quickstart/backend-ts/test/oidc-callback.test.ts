@@ -142,11 +142,13 @@ describe('OIDC callbacks and tenant permissions', () => {
         const user = await get('/user', session);
         expect(user.status).toBe(200);
         expect(user.headers.get('cache-control')).toBe('no-store');
+        // Test profile signs in as party_id, which is not the AppProvider party.
         expect(await user.json()).toEqual({
           name: 'Alice',
           party,
-          isAdmin: true,
-          roles: ['ROLE_ADMIN', 'AppProvider', party],
+          isAdmin: scenario !== 'profile',
+          roles:
+            scenario === 'profile' ? ['AppProvider', party] : ['ROLE_ADMIN', 'AppProvider', party],
           walletUrl: null,
         });
 
@@ -265,11 +267,8 @@ describe('OIDC callbacks and tenant permissions', () => {
             name: 'Alice',
             party: 'customer',
             walletUrl: 'https://customer-wallet.example',
-            isAdmin: scenario === 'shared-issuer',
-            roles:
-              scenario === 'shared-issuer'
-                ? ['ROLE_ADMIN', 'AppUser', 'customer']
-                : ['AppUser', 'customer'],
+            isAdmin: false,
+            roles: ['AppUser', 'customer'],
           });
           const customerCsrf = done.headers
             .getSetCookie()
