@@ -1,14 +1,19 @@
 import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
 import { Sessions } from '../../auth/sessions';
-import { resolveSharedSecretUser, type Tenant } from '../../auth/shared-secret-user';
+import { resolveSharedSecretUser } from '../../auth/shared-secret-user';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
+import type { SharedSecretTenant } from '../../modules/tenants';
 
 import { appInstallationRoutes } from './app-installations';
 import { tenantRegistrationRoutes } from './tenant-registration';
 
 /** Registers shared-secret login, session, and tenant administration endpoints. */
-export function sharedSecretRoutes(provider: Tenant, pqs: Pool, ledger: LedgerConnection) {
+export function sharedSecretRoutes(
+  provider: SharedSecretTenant,
+  pqs: Pool,
+  ledger: LedgerConnection,
+) {
   /** Holds the provider and the tenants registered through the admin API. */
   const tenants = [provider];
   const sessions = new Sessions<string>();
@@ -23,7 +28,7 @@ export function sharedSecretRoutes(provider: Tenant, pqs: Pool, ledger: LedgerCo
   }
 
   /** Ends every session belonging to a user of the removed tenant. */
-  function revokeTenantSessions(tenant: Tenant) {
+  function revokeTenantSessions(tenant: SharedSecretTenant) {
     sessions.revokeWhere((username) => tenant.users.includes(username));
   }
 

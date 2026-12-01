@@ -48,7 +48,10 @@ test('Only admins can onboard a tenant and failed registration reserves no users
   });
 
   // The second username collides with app-provider. Both alice and the tenant ID must remain available for retry.
-  expect((await register(admin, { ...tenant, users: ['alice', 'APP-PROVIDER'] })).status).toBe(500);
+  /** Checks that a saved username conflict rejects the entire registration. */
+  const duplicate = await register(admin, { ...tenant, users: ['alice', 'APP-PROVIDER'] });
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toEqual({ message: 'Username already exists' });
   expect(await login('alice')).toBe('');
   const created = await register(admin, tenant);
   expect(created.status).toBe(201);
@@ -189,6 +192,87 @@ test('An internal space is part of a single shared-secret username', async () =>
   expect(await login('Smith')).toBe('');
 });
 
+/** Checks that malformed wallet inputs produce consistent client errors. */
+test.each([
+  'https://wallet.example/has space',
+  'https://wallet.example/<path>',
+  'https://wallet.example/%ZZ',
+  'javascript:',
+  '/allocations',
+])('Shared-secret registration rejects invalid wallet URL %s', async (walletUrl) => {
+  /** Provides an isolated application and its registration helpers. */
+  const { login, register } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
+  const admin = await login('app-provider');
+  /** Captures the rejected registration response through the HTTP endpoint. */
+  const response = await register(admin, {
+    tenantId: 'AppUser',
+    partyId: 'customer::123',
+    users: ['Alice'],
+    walletUrl,
+  });
+
+  expect(response.status).toBe(400);
+  expect(response.headers.get('content-type')).toContain('application/problem+json');
+  expect(await response.json()).toEqual({ message: 'Invalid wallet URL' });
+});
+
+/** Verifies a duplicate within one request leaves no tenant or usable local user. */
+test('Shared-secret registration rejects duplicate usernames case-insensitively within one request', async () => {
+  /** Provides an isolated application and its registration helpers. */
+  const { login, register, list } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
+  const admin = await login('app-provider');
+  /** Captures saved state so the test can detect partial registration. */
+  const before = await (await list(admin)).json();
+  /** Captures the rejected registration response through the HTTP endpoint. */
+  const response = await register(admin, {
+    tenantId: 'AppUser',
+    partyId: 'customer::123',
+    users: ['Alice', 'ALICE'],
+  });
+
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ message: 'Username already exists' });
+  expect(await (await list(admin)).json()).toEqual(before);
+  expect(await login('alice')).toBe('');
+});
+
+/** Rejects an empty local username before registration. */
+test('Shared-secret registration rejects an empty username', async () => {
+  /** Provides an isolated application and its registration helpers. */
+  const { login, register } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
+  const admin = await login('app-provider');
+  /** Captures the rejected registration response through the HTTP endpoint. */
+  const response = await register(admin, {
+    tenantId: 'AppUser',
+    partyId: 'customer::123',
+    users: [''],
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ message: 'Username must not be empty' });
+});
+
+/** Rejects malformed optional issuer metadata in shared-secret mode. */
+test('Shared-secret registration rejects an invalid nonempty issuer URL', async () => {
+  /** Provides an isolated application and its registration helpers. */
+  const { login, register } = setup();
+  /** Authenticates the administrator submitting the invalid registration. */
+  const admin = await login('app-provider');
+  /** Captures the rejected registration response through the HTTP endpoint. */
+  const response = await register(admin, {
+    tenantId: 'AppUser',
+    partyId: 'customer::123',
+    users: ['Alice'],
+    issuerUrl: 'not a URL',
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ message: 'Invalid issuer URL' });
+});
+
 /** Checks that registration, listing, and login expose the same optional wallet URL. */
 test.each(['', ' ', 'https://wallet.example/pay'])(
   'Shared-secret wallet URL stays consistent for "%s"',
@@ -222,3 +306,31 @@ test.each(['', ' ', 'https://wallet.example/pay'])(
     expect(await user.json()).toMatchObject({ walletUrl: expected });
   },
 );
+
+/** Invalid fields take precedence over an existing tenant ID without changing saved registrations. */
+test('Shared-secret validates input before reporting a tenant ID conflict', async () => {
+  /** Uses isolated registrations and HTTP helpers for this scenario. */
+  const { login, register, list } = setup();
+  /** Authenticates the administrator submitting the registration requests. */
+  const admin = await login('app-provider');
+  /** Targets the existing provider with an otherwise valid external registration. */
+  const tenant = { tenantId: 'AppProvider', partyId: 'customer::123', users: ['Alice'] };
+  /** Captures the registrations before all rejected requests. */
+  const before = await (await list(admin)).json();
+  /** An empty user list must report the actionable input error first. */
+  const missingUsers = await register(admin, { ...tenant, users: [] });
+  expect(missingUsers.status).toBe(400);
+  expect(await missingUsers.json()).toEqual({
+    message: 'At least one User is required in shared-secret mode',
+  });
+  /** A malformed optional issuer must also be validated before the ID conflict. */
+  const invalidIssuer = await register(admin, { ...tenant, issuerUrl: 'not a URL' });
+  expect(invalidIssuer.status).toBe(400);
+  expect(await invalidIssuer.json()).toEqual({ message: 'Invalid issuer URL' });
+  /** Valid input still reports the existing tenant ID as a conflict. */
+  const duplicate = await register(admin, tenant);
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toEqual({ message: 'TenantId already exists' });
+  expect(await (await list(admin)).json()).toEqual(before);
+  expect(await login('Alice')).toBe('');
+});
