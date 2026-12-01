@@ -18,6 +18,7 @@ import {
   ChoiceContext,
   type ExtraArgs,
 } from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module';
+import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { readPostgresConfig } from '../src/config/postgres';
 import {
@@ -829,6 +830,41 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(
       renewed?.renewals.map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]),
     ).toEqual(pending.filter(([id]) => id !== renewalId));
+
+    /** Exercises the expiry route against the same real provider ledger connection. */
+    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+    const app = createApp(
+      { ledger: provider, application, pqs },
+      { port: 8081, apiDocsEnabled: false },
+    );
+    const login = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        body: new URLSearchParams({ username: 'app-provider' }),
+      }),
+    );
+    expect(login.status).toBe(302);
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+    const expiration = await app.handle(
+      new Request(
+        `http://localhost/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
+        {
+          method: 'POST',
+          headers: { cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ meta: {} }),
+        },
+      ),
+    );
+    expect(expiration.status).toBe(500);
+    expect(expiration.headers.get('content-type')).toMatch(/^application\/problem\+json/);
+    expect(await expiration.json()).toEqual({ message: 'Internal Server Error' });
+    expect(await findActiveById(pqs, License, replacementId)).toBeDefined();
+    expect(
+      (await snapshot(provider, providerParty, License.templateId)).some(
+        ({ contractId }) => contractId === replacementId,
+      ),
+    ).toBe(true);
   } finally {
     await pqs.end();
   }

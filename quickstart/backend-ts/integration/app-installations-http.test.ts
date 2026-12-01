@@ -163,7 +163,7 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
         () =>
           isActiveInPqs(pqs, contractId).catch((error: unknown) => {
             if (!(error instanceof DatabaseError)) throw error;
-            if (error.code === '42P01' || error.code === '42883') return false;
+            if (['42P01', '42703', '42883'].includes(error.code ?? '')) return false;
             // PQS can replace active() while PostgreSQL is planning the first lookup.
             if (
               error.code === 'XX000' &&
@@ -334,6 +334,15 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
       numLicensesCreated: 1,
     };
     expect(await list('/app-installs', providerCookie)).toContainEqual(expectedSuccessor);
+
+    /** Expires the issued license from the customer's session through the HTTP route. */
+    const expiration = await action('/licenses', issued.licenseId, 'expire', userCookie, {
+      meta: { data: { reason: 'integration expiration' } },
+    });
+    expect(expiration.status).toBe(200);
+    expect(expiration.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(await expiration.text()).toBe('License expired successfully');
+    await expectArchived(License.templateId, issued.licenseId);
 
     /** Cancels from the non-admin customer's HTTP session. */
     const cancellation = await action('/app-installs', successor.contractId, 'cancel', userCookie, {
