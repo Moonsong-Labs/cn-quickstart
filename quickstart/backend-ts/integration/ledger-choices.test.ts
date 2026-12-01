@@ -160,6 +160,121 @@ async function createRequest() {
   throw new Error('Installation request did not become visible to the App Provider');
 }
 
+test('Lists only the licenses visible to each tenant over HTTP against LocalNet PQS', async () => {
+  const { LEDGER_API_URL: ledgerUrl, APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN: token } = process.env;
+  if (!ledgerUrl || !token) throw new Error('Missing integration App Provider administrator');
+  const adminClient = await createLedgerClient({
+    baseUrl: new URL(ledgerUrl),
+    accessTokenProvider: createStaticTokenProvider({ token, ledgerUserId: '' }),
+  });
+  const { user: adminUser } = await adminClient.get('/v2/authenticated-user');
+  if (!adminUser?.id) throw new Error('Ledger API did not identify the fixture administrator');
+  const admin = { client: adminClient, ledgerUserId: adminUser.id };
+  const tag = randomUUID();
+
+  async function allocateParty(name: string, userId?: string) {
+    const { partyDetails } = await admin.client.post('/v2/parties', {
+      partyIdHint: `license-visibility-${name}-${tag}`,
+      userId,
+    });
+    return partyDetails.party;
+  }
+
+  async function issueLicense(customer: string) {
+    const { completionOffset } = await createAppInstallRequest(
+      admin,
+      { provider: providerParty, user: customer, meta: { values: {} } },
+      randomUUID(),
+    );
+    const [request] = await snapshot(
+      admin,
+      customer,
+      AppInstallRequest.templateId,
+      completionOffset,
+    );
+    if (!request) throw new Error('The fixture installation request is missing');
+    const installId = await exerciseChoice(provider, {
+      contractId: ContractId(AppInstallRequest).decoder.runWithException(request.contractId),
+      choice: AppInstallRequest.AppInstallRequest_Accept,
+      argument: { installMeta: { values: {} }, meta: { values: {} } },
+      commandId: randomUUID(),
+      actAs: [providerParty],
+    });
+    const { licenseId } = await exerciseChoice(provider, {
+      contractId: installId,
+      choice: AppInstall.AppInstall_CreateLicense,
+      argument: { uuid: randomUUID(), params: { meta: { values: {} } } },
+      commandId: randomUUID(),
+      actAs: [providerParty],
+    });
+    return licenseId.toString();
+  }
+
+  const customerA = await allocateParty('customer-a', admin.ledgerUserId);
+  const customerB = await allocateParty('customer-b', admin.ledgerUserId);
+  const outsider = await allocateParty('outsider');
+  const licenseA = await issueLicense(customerA);
+  const licenseB = await issueLicense(customerB);
+
+  const pqs = new Pool(readPostgresConfig());
+  const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+  const app = createApp({ ledger: provider, application, pqs }, { port: 0, apiDocsEnabled: false });
+  try {
+    // Wait for both fixtures independently of the endpoint whose party filter is under test.
+    await waitForPqs(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
+    app.listen({ hostname: '127.0.0.1', port: 0 });
+    const origin = app.server?.url;
+    if (!origin) throw new Error('The backend did not start listening');
+
+    async function login(username: string) {
+      const response = await fetch(new URL('/login', origin), {
+        method: 'POST',
+        body: new URLSearchParams({ username }),
+        redirect: 'manual',
+      });
+      expect(response.status).toBe(302);
+      const cookie = response.headers.get('set-cookie')?.split(';')[0];
+      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+      return cookie;
+    }
+
+    async function listLicenseIds(cookie: string) {
+      const response = await fetch(new URL('/licenses', origin), { headers: { cookie } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toMatch(/^application\/json\b/);
+      return ((await response.json()) as { contractId: string }[]).map(
+        ({ contractId }) => contractId,
+      );
+    }
+
+    const providerCookie = await login('app-provider');
+    expect(await listLicenseIds(providerCookie)).toEqual(
+      expect.arrayContaining([licenseA, licenseB]),
+    );
+
+    const cases = [
+      { username: 'customer-a', partyId: customerA, expected: [licenseA] },
+      { username: 'customer-b', partyId: customerB, expected: [licenseB] },
+      { username: 'outsider', partyId: outsider, expected: [] },
+    ];
+    for (const { username, partyId, expected } of cases) {
+      const registration = await fetch(new URL('/admin/tenant-registrations', origin), {
+        method: 'POST',
+        headers: { cookie: providerCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
+      });
+      expect(registration.status).toBe(201);
+      expect(await listLicenseIds(await login(username))).toEqual(expected);
+    }
+  } finally {
+    try {
+      if (app.server) await app.stop();
+    } finally {
+      await pqs.end();
+    }
+  }
+}, 180_000);
+
 test('Creates a keyed license and permits renewal requests sharing the same key', async () => {
   const requestId = await createRequest();
   const installMeta = { values: { integrationTest: randomUUID() } };
