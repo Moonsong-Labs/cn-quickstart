@@ -2,8 +2,10 @@ import { ContractId } from '@daml/types';
 import type { Pool } from 'pg';
 import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
 import { Allocation } from '../../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import { License, LicenseRenewalRequest } from '../../daml/licensing';
-import { type Contract, decodeContract } from '../../integrations/pqs/contracts';
+import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/licensing';
+import type { LedgerConnection } from '../../integrations/ledger/connect';
+import { exerciseChoice } from '../../integrations/ledger/exercise';
+import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts';
 
 export interface LicenseRenewalRequestWithAllocationCid {
   renewal: Contract<LicenseRenewalRequest>;
@@ -169,4 +171,43 @@ export async function listLicenses(pool: Pool, party: string) {
       if (a.user === b.user) return a.licenseNum - b.licenseNum;
       return a.user < b.user ? -1 : 1;
     });
+}
+
+export async function expireLicense(
+  pool: Pool,
+  ledger: LedgerConnection,
+  providerParty: string,
+  {
+    contractId,
+    commandId,
+    party,
+    meta,
+  }: {
+    contractId: string;
+    commandId: string;
+    party: string;
+    meta: License_Expire['meta'];
+  },
+) {
+  const license = await findActiveById(pool, License, contractId);
+  if (!license) return 'missing';
+
+  const { user, provider } = license.payload;
+  if (
+    (party !== user && party !== provider) ||
+    (providerParty !== user && providerParty !== provider)
+  )
+    return 'forbidden';
+
+  const values =
+    party === providerParty ? meta.values : { ...meta.values, Note: 'Triggered by user request' };
+  await exerciseChoice(ledger, {
+    contractId: license.contractId,
+    choice: License.License_Expire,
+    argument: { actor: providerParty, meta: { values } },
+    commandId,
+    actAs: [providerParty],
+    readAs: [providerParty],
+  });
+  return 'expired';
 }

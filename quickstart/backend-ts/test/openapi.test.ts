@@ -76,6 +76,7 @@ test.each([
   ['/app-install-requests/{contractId}:reject', 'rejectAppInstallRequest', 204, ['meta']],
   ['/app-installs/{contractId}:cancel', 'cancelAppInstall', 204, ['meta']],
   ['/app-installs/{contractId}:create-license', 'createLicense', 201, ['params']],
+  ['/licenses/{contractId}:expire', 'expireLicense', 200, ['meta']],
 ] as const)(
   'OpenAPI documents the public %s path and command ID',
   async (path, operationId, success, required) => {
@@ -87,6 +88,7 @@ test.each([
     const document = (await response.json()) as OpenAPIV3_1.Document;
     expect(document.paths?.['/app-install-requests/{contractAction}']).toBeUndefined();
     expect(document.paths?.['/app-installs/{contractAction}']).toBeUndefined();
+    expect(document.paths?.['/licenses/{contractAction}']).toBeUndefined();
     /** Verifies the contract and command IDs are documented as distinct required inputs. */
     const operation = document.paths?.[path]?.post;
     expect(operation).toMatchObject({
@@ -109,7 +111,10 @@ test.each([
       },
     });
     if (success === 204) expect(operation?.responses?.[success]).not.toHaveProperty('content');
-    else expect(operation?.responses?.[success]).toHaveProperty('content.application/json');
+    else
+      expect(operation?.responses?.[success]).toHaveProperty(
+        success === 200 ? 'content.text/plain' : 'content.application/json',
+      );
   },
 );
 

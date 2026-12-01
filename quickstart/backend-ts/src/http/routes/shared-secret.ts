@@ -97,7 +97,7 @@ export function sharedSecretRoutes(
         },
       ),
     )
-    .use(licenseRoutes(pqs, authenticatedParty))
+    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
       sessions.invalidate(JSESSIONID.value);

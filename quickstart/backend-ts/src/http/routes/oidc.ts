@@ -172,7 +172,7 @@ export function oidcRoutes(
         authorizeAppProvider,
       ),
     )
-    .use(licenseRoutes(pqs, authenticatedParty))
+    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
     .use(
       oidcTenantRoutes(
         registrations,

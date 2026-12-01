@@ -1,9 +1,20 @@
 import { Elysia, status, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
-import { listLicenses } from '../../modules/licenses';
+import type { LedgerConnection } from '../../integrations/ledger/connect';
+import { expireLicense, listLicenses } from '../../modules/licenses';
+import {
+  actionError,
+  actionProblem,
+  errorResponse,
+  problemMediaType,
+  problemResponse,
+} from '../plugins/errors';
+import { choiceMetadata, commandIdQuery, hasMetadataShape } from '../schemas';
 
 export const licensesPath = '/licenses';
+const expireSuffix = ':expire';
+export const expireLicensePath = `${licensesPath}/{contractId}${expireSuffix}`;
 
 const licenseIdentity = {
   contractId: t.String(),
@@ -34,12 +45,8 @@ const licenseListResponse = t.Array(
     renewalRequests: t.Array(renewalResponse),
   }),
 );
-const problemMediaType = 'application/problem+json';
-const errorResponse = t.Object({ message: t.String() });
-
-function problemResponse(description: string) {
-  return { description, content: { [problemMediaType]: { schema: errorResponse } } };
-}
+const expireBody = t.Object({ meta: choiceMetadata });
+const expireResponse = t.String();
 
 export const listLicensesOperation = {
   operationId: 'listLicenses',
@@ -56,36 +63,98 @@ export const listLicensesOperation = {
   },
 };
 
+export const expireLicenseOperation = {
+  operationId: 'expireLicense',
+  tags: ['Licenses'],
+  parameters: [
+    { name: 'contractId', in: 'path', required: true, schema: { type: 'string' as const } },
+    { name: 'commandId', in: 'query', required: true, schema: commandIdQuery.properties.commandId },
+  ],
+  requestBody: {
+    required: true,
+    content: { 'application/json': { schema: expireBody } },
+  },
+  responses: {
+    200: { description: 'License expired', content: { 'text/plain': { schema: expireResponse } } },
+    400: problemResponse('Invalid request'),
+    401: problemResponse('Not authenticated'),
+    403: problemResponse('Forbidden'),
+    404: problemResponse('License not found'),
+    500: problemResponse('An internal server error occurred'),
+  },
+};
+
 export function licenseRoutes(
   pqs: Pool,
+  ledger: LedgerConnection,
+  providerParty: string,
   authenticatedParty: (
     request: Request,
     sessionId: unknown,
+    csrfCookie?: unknown,
   ) => string | null | 403 | Promise<string | null | 403>,
 ) {
-  return new Elysia({ name: 'licenses' }).get(
-    licensesPath,
-    async ({ request, cookie: { JSESSIONID }, set }) => {
-      set.headers['cache-control'] = 'no-store';
-      try {
-        const party = await authenticatedParty(request, JSESSIONID.value);
-        if (typeof party !== 'string') {
+  return new Elysia({ name: 'licenses' })
+    .get(
+      licensesPath,
+      async ({ request, cookie: { JSESSIONID }, set }) => {
+        set.headers['cache-control'] = 'no-store';
+        try {
+          const party = await authenticatedParty(request, JSESSIONID.value);
+          if (typeof party !== 'string') {
+            set.headers['content-type'] = problemMediaType;
+            return status(401, { message: 'Unauthorized' });
+          }
+          return await listLicenses(pqs, party);
+        } catch (error) {
+          console.error(
+            'Listing licenses failed',
+            error instanceof Error ? error.name : 'unknown error',
+          );
           set.headers['content-type'] = problemMediaType;
-          return status(401, { message: 'Unauthorized' });
+          return status(500, { message: 'Internal Server Error' });
         }
-        return await listLicenses(pqs, party);
-      } catch (error) {
-        console.error(
-          'Listing licenses failed',
-          error instanceof Error ? error.name : 'unknown error',
+      },
+      {
+        response: { 200: licenseListResponse, 401: errorResponse, 500: errorResponse },
+        detail: listLicensesOperation,
+      },
+    )
+    .post(
+      `${licensesPath}/:contractAction`,
+      async ({ request, cookie, params, query, body, set }) => {
+        const party = await authenticatedParty(
+          request,
+          cookie.JSESSIONID.value,
+          cookie['XSRF-TOKEN'].value,
         );
-        set.headers['content-type'] = problemMediaType;
-        return status(500, { message: 'Internal Server Error' });
-      }
-    },
-    {
-      response: { 200: licenseListResponse, 401: errorResponse, 500: errorResponse },
-      detail: listLicensesOperation,
-    },
-  );
+        if (party === null) throw actionProblem(401, 'Unauthorized');
+        if (party === 403) throw actionProblem(403, 'Forbidden');
+
+        const contractId = params.contractAction.slice(0, -expireSuffix.length);
+        if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
+        const result = await expireLicense(pqs, ledger, providerParty, {
+          contractId,
+          commandId: query.commandId,
+          party,
+          meta: { values: body.meta.data ?? {} },
+        });
+        if (result === 'missing') throw actionProblem(404, 'License not found');
+        if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
+        set.headers['content-type'] = 'text/plain; charset=utf-8';
+        return 'License expired successfully';
+      },
+      {
+        detail: { hide: true },
+        query: commandIdQuery,
+        body: expireBody,
+        response: { 200: expireResponse },
+        transform({ params, set, body }) {
+          set.headers['cache-control'] = 'no-store';
+          if (!params.contractAction.endsWith(expireSuffix)) throw actionProblem(404, 'Not found');
+          if (!hasMetadataShape(body?.meta)) throw actionProblem(400, 'Invalid metadata');
+        },
+        error: (context) => actionError(context, 'License not found', 'Expiring license failed'),
+      },
+    );
 }

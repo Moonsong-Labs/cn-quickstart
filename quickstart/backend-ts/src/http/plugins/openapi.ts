@@ -13,7 +13,12 @@ import {
   rejectAppInstallRequestOperation,
   rejectAppInstallRequestPath,
 } from '../routes/app-installations';
-import { licensesPath, listLicensesOperation } from '../routes/licenses';
+import {
+  expireLicenseOperation,
+  expireLicensePath,
+  licensesPath,
+  listLicensesOperation,
+} from '../routes/licenses';
 
 export function createApiDocumentation() {
   return openapi({
@@ -34,6 +39,7 @@ export function createApiDocumentation() {
         [cancelAppInstallPath]: { post: cancelAppInstallOperation },
         [createLicensePath]: { post: createLicenseOperation },
         [licensesPath]: { get: listLicensesOperation },
+        [expireLicensePath]: { post: expireLicenseOperation },
       },
     },
   });
