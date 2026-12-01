@@ -162,7 +162,13 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
         'the new installation request',
         () =>
           isActiveInPqs(pqs, contractId).catch((error: unknown) => {
-            if (error instanceof DatabaseError && ['42P01', '42883'].includes(error.code ?? ''))
+            if (!(error instanceof DatabaseError)) throw error;
+            if (error.code === '42P01' || error.code === '42883') return false;
+            // PQS can replace active() while PostgreSQL is planning the first lookup.
+            if (
+              error.code === 'XX000' &&
+              /^cache lookup failed for function \d+$/.test(error.message)
+            )
               return false;
             throw error;
           }),
