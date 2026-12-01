@@ -107,3 +107,10 @@ port with `-e PORT=<port>` and adjust the container port mapping accordingly.
 With Docker running, execute `bun run test:integration` from `quickstart/backend-ts`.
 It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests,
 and cleans up afterward. Existing development volumes are preserved.
+
+Run `bun run test:browser:licenses` from `quickstart/backend-ts` to validate the
+licensing workflow with Chromium against the TypeScript backend. Install the
+locked browser first with `bun x --no-install playwright install chromium` from
+`quickstart/integration-test`. The browser test builds the frontend into a temporary
+directory and provisions a separate LocalNet. Browser sessions use shared-secret
+auth and the backend connects to Canton with the LocalNet OAuth2 service identity.
