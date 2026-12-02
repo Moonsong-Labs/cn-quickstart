@@ -262,12 +262,10 @@ export function appInstallationRoutes(
       listForParty(listAppInstallRequests, 'Listing installation requests failed'),
       {
         response: { 200: requestListResponse, 401: errorResponse, 500: errorResponse },
-        detail: listAppInstallRequestsOperation,
       },
     )
     .get(appInstallsPath, listForParty(listAppInstalls, 'Listing installations failed'), {
       response: { 200: installListResponse, 401: errorResponse, 500: errorResponse },
-      detail: listAppInstallsOperation,
     })
     .post(
       `${appInstallRequestsPath}/:contractAction`,
