@@ -360,17 +360,19 @@ export function oidcRoutes(
       '/logout',
       async ({ cookie: { JSESSIONID, 'XSRF-TOKEN': xsrf }, headers, redirect, status }) => {
         const session = sessions.read(JSESSIONID.value);
-        if (!session || xsrf.value !== session.csrf || headers['x-xsrf-token'] !== session.csrf) {
+        const csrf = headers['x-xsrf-token'];
+        // Check the header against the cookie also without a session: a cross-site form POST
+        // carries neither, and its response could still delete the cookies.
+        if (!csrf || csrf !== xsrf.value || (session && csrf !== session.csrf)) {
           return status(403, null);
         }
         // Revoke local access even when the provider has no logout endpoint.
         sessions.invalidate(JSESSIONID.value);
         JSESSIONID.set({ ...cookieOptions, value: '', httpOnly: true, maxAge: 0 });
         xsrf.set({ ...cookieOptions, value: '', httpOnly: false, maxAge: 0 });
-        const config = session.config;
-        if (!config?.serverMetadata().end_session_endpoint) return redirect('/', 302);
+        if (!session?.config.serverMetadata().end_session_endpoint) return redirect('/', 302);
         return redirect(
-          oidc.buildEndSessionUrl(config, { id_token_hint: session.idToken }).href,
+          oidc.buildEndSessionUrl(session.config, { id_token_hint: session.idToken }).href,
           302,
         );
       },
