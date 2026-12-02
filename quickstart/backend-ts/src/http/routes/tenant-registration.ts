@@ -60,8 +60,8 @@ export function tenantRegistrationRoutes(
       ({ body }) => {
         /** Validates the tenant identity and optional wallet shared by both modes. */
         const fields = externalTenantFields(body);
-        /** Validates the optional issuer echoed in the creation response. */
-        const issuerUrl = optionalTenantUrl(body.issuerUrl, 'issuer');
+        /** Rejects a malformed issuer, then returns null for it so create matches the list. */
+        optionalTenantUrl(body.issuerUrl, 'issuer');
         /** Validates local users before checking whether the tenant ID is available. */
         const users = validateSharedSecretUsers(body.users, tenants);
         assertTenantIdAvailable(fields.tenantId, tenants);
@@ -74,8 +74,8 @@ export function tenantRegistrationRoutes(
         return Response.json(
           {
             ...tenant,
-            clientId: body.clientId ?? null,
-            issuerUrl,
+            clientId: null,
+            issuerUrl: null,
           },
           { status: 201 },
         );
