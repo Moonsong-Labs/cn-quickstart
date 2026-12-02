@@ -45,7 +45,13 @@ services:
       - ./docker/register-app-user-tenant/env/${AUTH_MODE}.env
     environment:
       - BACKEND_PORT=${BACKEND_PORT}
-    entrypoint: [ "/entrypoint.sh", "--exit-on-finish" ]
+    # Gate on health, as splice-onboarding does: --exit-on-finish never exits after a failed registration.
+    entrypoint: [ "/entrypoint.sh", "--run-forever" ]
+    healthcheck:
+      # The health check runs the registration, so a failure stops `make start` within minutes.
+      start_interval: 1s
+      start_period: 120s
+      retries: 3
     depends_on:
       backend-service:
         condition: service_healthy
@@ -59,6 +65,9 @@ services:
       - BACKEND_PORT=${BACKEND_PORT}
     depends_on:
       backend-service:
+        condition: service_healthy
+      # The login page lists only registered tenants.
+      register-app-user-tenant:
         condition: service_healthy
 
   splice-onboarding:
