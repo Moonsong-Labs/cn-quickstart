@@ -139,6 +139,12 @@ test('Discovery without jwks_uri leaves the tenant available for an identical re
   }
 });
 
+/** Client and issuer fields shared by an OIDC create response and its list entry. */
+type CreatedOidcTenant = {
+  clientId: string;
+  issuerUrl: string;
+};
+
 /** Registers two tenants that share a client id on different issuers and keeps both in the list. */
 test('Two OIDC tenants with the same clientId on different issuers are created and listed', async () => {
   /** Serves discovery for two issuers on one local HTTP server. */
@@ -186,7 +192,7 @@ test('Two OIDC tenants with the same clientId on different issuers are created a
   });
   try {
     /** Submits one tenant registration and returns its JSON body. */
-    const register = async (body: ReturnType<typeof payload>) => {
+    const register = async (body: ReturnType<typeof payload>): Promise<CreatedOidcTenant> => {
       const response = await app.handle(
         new Request(endpoint, {
           method: 'POST',
@@ -195,7 +201,7 @@ test('Two OIDC tenants with the same clientId on different issuers are created a
         }),
       );
       expect(response.status).toBe(201);
-      return response.json();
+      return (await response.json()) as CreatedOidcTenant;
     };
     /** Creates both tenants before reading the list a reload would fetch. */
     const created = [
