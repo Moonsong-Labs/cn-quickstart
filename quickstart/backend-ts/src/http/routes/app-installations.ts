@@ -4,6 +4,7 @@ import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
 import { LedgerApiError } from '../../integrations/ledger/error';
+import { PqsContractError } from '../../integrations/pqs/contracts';
 import {
   acceptAppInstallRequest,
   cancelAppInstall,
@@ -206,6 +207,7 @@ function installationActionError(
     ...(error instanceof LedgerApiError && {
       commandId: error.commandId,
       updateId: error.updateId,
+      ...(isJsCantonError(error.cause) && { code: error.cause.code }),
     }),
   });
   return installationActionProblem(500, 'Internal Server Error');
@@ -244,7 +246,10 @@ export function appInstallationRoutes(
         }
         return await list(pqs, party);
       } catch (error) {
-        console.error(failureMessage, error instanceof Error ? error.name : 'unknown error');
+        console.error(failureMessage, {
+          errorName: error instanceof Error ? error.name : 'unknown error',
+          ...(error instanceof PqsContractError && { pqsOperation: error.operation }),
+        });
         set.headers['content-type'] = problemMediaType;
         return status(500, { message: 'Internal Server Error' });
       }
