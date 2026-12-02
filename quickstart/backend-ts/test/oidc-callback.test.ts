@@ -97,6 +97,20 @@ describe('OIDC callbacks and tenant permissions', () => {
     },
   });
   afterAll(() => server.stop(true));
+  /** Builds the app with the AppProvider registration on the test provider. */
+  const createOidcApp = (testMode = 'off') =>
+    createApp({
+      ...appDependencies,
+      application: readApplicationConfig({
+        AUTH_MODE: 'oauth2',
+        APP_PROVIDER_PARTY: 'configured-party',
+        AUTH_APP_PROVIDER_ISSUER_URL: server.url.origin,
+        AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: 'browser',
+        OIDC_PUBLIC_ORIGIN: 'https://app.example',
+        LEDGER_OAUTH_ALLOW_HTTP: 'true',
+        TEST_MODE: testMode,
+      }),
+    });
   for (const scenario of [
     'success',
     'profile',
@@ -112,16 +126,7 @@ describe('OIDC callbacks and tenant permissions', () => {
     test(scenario, async () => {
       tokenEndpointUnavailable = scenario === 'provider-unavailable';
       advertiseLogout = scenario === 'success';
-      const application = readApplicationConfig({
-        AUTH_MODE: 'oauth2',
-        APP_PROVIDER_PARTY: 'configured-party',
-        AUTH_APP_PROVIDER_ISSUER_URL: server.url.origin,
-        AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: 'browser',
-        OIDC_PUBLIC_ORIGIN: 'https://app.example',
-        LEDGER_OAUTH_ALLOW_HTTP: 'true',
-        TEST_MODE: scenario === 'profile' ? 'on' : 'off',
-      });
-      const app = createApp({ ...appDependencies, application });
+      const app = createOidcApp(scenario === 'profile' ? 'on' : 'off');
       /** Sends a browser request through the app with the cookie from the previous step. */
       const get = (path: string, cookie = '') =>
         app.handle(new Request(`http://internal${path}`, { headers: { cookie } }));
@@ -415,4 +420,27 @@ describe('OIDC callbacks and tenant permissions', () => {
       }
     });
   }
+
+  test('logout after the session ended checks the CSRF cookie and clears both cookies', async () => {
+    const app = createOidcApp();
+    const logout = (headers: Record<string, string>) =>
+      app.handle(new Request('http://internal/logout', { method: 'POST', headers }));
+    // A cross-site form POST carries neither the SameSite=Lax cookies nor the header.
+    const forged = await logout({ 'content-type': 'application/x-www-form-urlencoded' });
+    expect(forged.status).toBe(403);
+    expect(forged.headers.has('set-cookie')).toBe(false);
+    const csrf = crypto.randomUUID();
+    const ended = await logout({
+      cookie: `JSESSIONID=${crypto.randomUUID()}; XSRF-TOKEN=${csrf}`,
+      'content-type': 'application/json',
+      'X-XSRF-TOKEN': csrf,
+    });
+    expect(ended.status).toBe(302);
+    expect(ended.headers.get('location')).toBe('/');
+    for (const name of ['JSESSIONID', 'XSRF-TOKEN']) {
+      expect(
+        ended.headers.getSetCookie().find((header) => header.startsWith(`${name}=`)),
+      ).toContain('Max-Age=0');
+    }
+  });
 });
