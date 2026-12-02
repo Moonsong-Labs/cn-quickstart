@@ -11,6 +11,7 @@ import {
   listAppInstalls,
   rejectAppInstallRequest,
 } from '../../modules/app-installations';
+import { problem } from '../plugins/errors';
 
 /** Paths shared by the HTTP routes and their OpenAPI operations. */
 export const appInstallRequestsPath = '/app-install-requests';
@@ -181,10 +182,9 @@ function hasMetadataShape(value: unknown) {
 
 /** Sends a sanitized error for an installation action and disables caching even on parse errors. */
 function installationActionProblem(status: number, message: string) {
-  return Response.json(
-    { message },
-    { status, headers: { 'content-type': problemMediaType, 'cache-control': 'no-store' } },
-  );
+  const response = problem(status, message);
+  response.headers.set('cache-control', 'no-store');
+  return response;
 }
 
 /** Maps invalid input and unexpected failures to the installation API's problem responses. */
