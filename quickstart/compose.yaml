@@ -20,6 +20,14 @@ services:
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT}:${BACKEND_PORT}"
+    healthcheck:
+      # Public in both auth modes, so the probe needs no token.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:${BACKEND_PORT}/feature-flags"]
+      interval: 10s
+      start_interval: 1s
+      start_period: 120s
+      timeout: 5s
+      retries: 3
     depends_on:
       pqs-app-provider:
         condition: service_started
@@ -40,7 +48,7 @@ services:
     entrypoint: [ "/entrypoint.sh", "--exit-on-finish" ]
     depends_on:
       backend-service:
-        condition: service_started
+        condition: service_healthy
 
   nginx:
     volumes:
@@ -51,7 +59,7 @@ services:
       - BACKEND_PORT=${BACKEND_PORT}
     depends_on:
       backend-service:
-        condition: service_started
+        condition: service_healthy
 
   splice-onboarding:
     env_file:
