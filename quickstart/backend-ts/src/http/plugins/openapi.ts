@@ -18,6 +18,8 @@ import {
   expireLicensePath,
   licensesPath,
   listLicensesOperation,
+  renewLicenseOperation,
+  renewLicensePath,
 } from '../routes/licenses.ts';
 
 export function createApiDocumentation() {
@@ -40,6 +42,7 @@ export function createApiDocumentation() {
         [createLicensePath]: { post: createLicenseOperation },
         [licensesPath]: { get: listLicensesOperation },
         [expireLicensePath]: { post: expireLicenseOperation },
+        [renewLicensePath]: { post: renewLicenseOperation },
       },
     },
   });

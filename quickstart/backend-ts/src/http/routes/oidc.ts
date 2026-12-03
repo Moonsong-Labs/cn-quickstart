@@ -5,6 +5,8 @@ import { createAdminBearerVerifier } from '../../auth/admin-bearer.ts';
 import { Sessions } from '../../auth/sessions.ts';
 import type { ApplicationConfig } from '../../config/application.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import type { RenewalRegistry } from '../../modules/licenses/index.ts';
+
 import { redirectTo } from '../redirect.ts';
 import { appInstallationRoutes } from './app-installations.ts';
 import { licenseRoutes } from './licenses.ts';
@@ -47,6 +49,7 @@ export function oidcRoutes(
   options: NonNullable<ApplicationConfig['oidc']>,
   pqs: Pool,
   ledger: LedgerConnection,
+  registry?: RenewalRegistry,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -174,7 +177,16 @@ export function oidcRoutes(
         authorizeAppProvider,
       ),
     )
-    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
+    .use(
+      licenseRoutes(
+        pqs,
+        ledger,
+        provider.partyId,
+        authenticatedParty,
+        authorizeAppProvider,
+        registry,
+      ),
+    )
     .use(
       oidcTenantRoutes(
         registrations,
