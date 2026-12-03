@@ -139,6 +139,89 @@ test('Discovery without jwks_uri leaves the tenant available for an identical re
   }
 });
 
+/** Client and issuer fields shared by an OIDC create response and its list entry. */
+type CreatedOidcTenant = {
+  clientId: string;
+  issuerUrl: string;
+};
+
+/** Registers two tenants that share a client id on different issuers and keeps both in the list. */
+test('Two OIDC tenants with the same clientId on different issuers are created and listed', async () => {
+  /** Serves discovery for two issuers on one local HTTP server. */
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    /** Returns metadata whose issuer matches the path used in the registration. */
+    fetch(request) {
+      const url = new URL(request.url);
+      const issuerPath = url.pathname.match(/^(\/[^/]+)\/\.well-known\/openid-configuration$/);
+      if (!issuerPath) return new Response(null, { status: 404 });
+      const issuer = `${url.origin}${issuerPath[1]}`;
+      return Response.json({
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        jwks_uri: `${issuer}/keys`,
+      });
+    },
+  });
+  /** Holds the built-in provider plus tenants created by this test. */
+  const registrations = initialRegistrations(
+    { tenantId: 'AppProvider', partyId: 'provider', internal: true },
+    { issuer: new URL('https://provider.example'), clientId: 'provider-client' },
+  );
+  /** Exposes the admin registration routes with HTTP discovery enabled. */
+  const app = oidcTenantRoutes(
+    registrations,
+    true,
+    (issuer, clientId) =>
+      oidc.discovery(issuer, clientId, undefined, oidc.None(), {
+        execute: [oidc.allowInsecureRequests],
+      }),
+    async () => 200,
+    () => {},
+  );
+  /** Identifies the client both tenants are allowed to share. */
+  const clientId = 'shared-client';
+  /** Builds the registration that the Tenants form sends for one issuer. */
+  const payload = (tenantId: string, issuerPath: string) => ({
+    tenantId,
+    partyId: `${tenantId}-party`,
+    clientId,
+    issuerUrl: `${server.url.origin}${issuerPath}`,
+    users: [],
+  });
+  try {
+    /** Submits one tenant registration and returns its JSON body. */
+    const register = async (body: ReturnType<typeof payload>): Promise<CreatedOidcTenant> => {
+      const response = await app.handle(
+        new Request(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+      expect(response.status).toBe(201);
+      return (await response.json()) as CreatedOidcTenant;
+    };
+    /** Creates both tenants before reading the list a reload would fetch. */
+    const created = [
+      await register(payload('TenantA', '/issuer-a')),
+      await register(payload('TenantB', '/issuer-b')),
+    ];
+    expect(created.map((tenant) => tenant.clientId)).toEqual([clientId, clientId]);
+    expect(new Set(created.map((tenant) => tenant.issuerUrl)).size).toBe(2);
+    /** Reads the directory after both creations. */
+    const listed = await app.handle(new Request(endpoint));
+    expect(listed.status).toBe(200);
+    const tenants = await listed.json();
+    expect(tenants).toContainEqual(created[0]);
+    expect(tenants).toContainEqual(created[1]);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test('A relative authorization_endpoint rejects registration and allows a corrected retry', async () => {
   const fixture = setup(true);
   try {

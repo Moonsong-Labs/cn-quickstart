@@ -5,6 +5,9 @@ import { test } from '../fixtures/workflow';
 import { Button as TenantButton } from '../pages/sections/tenants.tab';
 import { WALLET_URL } from './global.ts';
 
+/** Second OIDC issuer available from LocalNet Keycloak. */
+const APP_USER_ISSUER = 'http://keycloak.localhost:8082/realms/AppUser';
+
 test.describe('Tenant Registrations (E2E)', () => {
   test.beforeEach(async ({ provider }) => {
     await provider.tenants.stubConfirmAlwaysTrue();
@@ -58,6 +61,72 @@ test.describe('Tenant Registrations (E2E)', () => {
       await provider.waitForSuccessMessage('Tenant registration deleted');
       await provider.tenants.assertNoMatchingRowExists();
     });
+  });
+
+  test('two tenants that share a client id both appear and remain after reload', async ({
+    provider,
+  }) => {
+    /** Chooses OAuth fields or local users for the auth mode this run started with. */
+    const authMode = await provider.tenants.getAuthMode();
+    /** Keeps tenant ids, local users, and the shared client id unique for this run. */
+    const stamp = Date.now();
+    /** Client id used by both OIDC tenants. Shared-secret mode does not display it. */
+    const clientId = `shared-client-${stamp}`;
+    /** First tenant. In OIDC mode it uses the AppProvider issuer. */
+    const first = {
+      tenantId: `e2e-tenant-a-${stamp}`,
+      partyId: `party-a-${stamp}`,
+      walletUrl: WALLET_URL,
+    };
+    /** Second tenant. In OIDC mode it reuses the client id on the AppUser issuer. */
+    const second = {
+      tenantId: `e2e-tenant-b-${stamp}`,
+      partyId: `party-b-${stamp}`,
+      walletUrl: WALLET_URL,
+    };
+
+    await provider.tenants.goto();
+    await provider.tenants.fillCommon(first);
+    if (authMode === 'oauth2') {
+      await provider.tenants.fillOAuth2({ clientId });
+    } else {
+      await provider.tenants.fillSharedSecret({ users: `alice-${stamp}` });
+    }
+    await provider.tenants.clickSubmit();
+    await provider.waitForSuccessMessage('Tenant registration created');
+
+    await provider.tenants.fillCommon(second);
+    if (authMode === 'oauth2') {
+      // The second tenant reuses the client id on the AppUser issuer.
+      await provider.tenants.fillOAuth2({ clientId, issuerUrl: APP_USER_ISSUER });
+    } else {
+      await provider.tenants.fillSharedSecret({ users: `bob-${stamp}` });
+    }
+    await provider.tenants.clickSubmit();
+    await provider.waitForSuccessMessage('Tenant registration created');
+    await provider.tenants.withRowMatching(first.tenantId, async () => {
+      await provider.tenants.assertMatchingRowCountIs(1);
+    });
+    await provider.tenants.withRowMatching(second.tenantId, async () => {
+      await provider.tenants.assertMatchingRowCountIs(1);
+    });
+
+    await provider.tenants.goto();
+    await provider.tenants.withRowMatching(first.tenantId, async () => {
+      await provider.tenants.assertMatchingRowCountIs(1);
+    });
+    await provider.tenants.withRowMatching(second.tenantId, async () => {
+      await provider.tenants.assertMatchingRowCountIs(1);
+    });
+
+    /** Removes both tenants so later tests start from the same directory. */
+    for (const tenantId of [second.tenantId, first.tenantId]) {
+      await provider.tenants.withRowMatching(tenantId, async () => {
+        await provider.tenants.clickButton(TenantButton.Delete);
+        await provider.waitForSuccessMessage('Tenant registration deleted');
+        await provider.tenants.assertNoMatchingRowExists();
+      });
+    }
   });
 
   test('409 conflict on duplicate tenantId -> shows reason + delete confirmation flow', async ({

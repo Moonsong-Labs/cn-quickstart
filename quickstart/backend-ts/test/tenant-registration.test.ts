@@ -55,7 +55,12 @@ test('Only admins can onboard a tenant and failed registration reserves no users
   expect(await login('alice')).toBe('');
   const created = await register(admin, tenant);
   expect(created.status).toBe(201);
-  expect(await created.json()).toEqual({ ...tenant, internal: false, issuerUrl: null });
+  expect(await created.json()).toEqual({
+    ...tenant,
+    internal: false,
+    clientId: null,
+    issuerUrl: null,
+  });
   expect((await register(admin, tenant)).status).toBe(409);
 
   // Even though the request asked for internal: true, alice should only have regular user access.
@@ -255,24 +260,6 @@ test('Shared-secret registration rejects an empty username', async () => {
   expect(await response.json()).toEqual({ message: 'Username must not be empty' });
 });
 
-/** Rejects malformed optional issuer metadata in shared-secret mode. */
-test('Shared-secret registration rejects an invalid nonempty issuer URL', async () => {
-  /** Provides an isolated application and its registration helpers. */
-  const { login, register } = setup();
-  /** Authenticates the administrator submitting the invalid registration. */
-  const admin = await login('app-provider');
-  /** Captures the rejected registration response through the HTTP endpoint. */
-  const response = await register(admin, {
-    tenantId: 'AppUser',
-    partyId: 'customer::123',
-    users: ['Alice'],
-    issuerUrl: 'not a URL',
-  });
-
-  expect(response.status).toBe(400);
-  expect(await response.json()).toEqual({ message: 'Invalid issuer URL' });
-});
-
 /** Checks that registration, listing, and login expose the same optional wallet URL. */
 test.each(['', ' ', 'https://wallet.example/pay'])(
   'Shared-secret wallet URL stays consistent for "%s"',
@@ -307,6 +294,63 @@ test.each(['', ' ', 'https://wallet.example/pay'])(
   },
 );
 
+/** Shared-secret create and list agree on null client and issuer fields, even when the request supplies them. */
+test('Shared-secret creation returns the same null client and issuer as the list', async () => {
+  /** Provides an isolated application and its registration helpers. */
+  const { login, register, list } = setup();
+  /** Authenticates the administrator allowed to register tenants. */
+  const admin = await login('app-provider');
+  /** Sends a client id and a malformed issuer. Shared-secret mode stores neither. */
+  const first = {
+    tenantId: 'TenantA',
+    partyId: 'party-a',
+    users: ['alice'],
+    walletUrl: 'http://wallet.localhost:2000',
+    clientId: 'shared-client',
+    issuerUrl: 'not a URL',
+  };
+  /** Sends the empty client and issuer the Tenants form submits in shared-secret mode. */
+  const second = {
+    tenantId: 'TenantB',
+    partyId: 'party-b',
+    users: ['bob'],
+    clientId: '',
+    issuerUrl: '',
+  };
+  /** Creates the first tenant through the same endpoint the Tenants page uses. */
+  const createdFirst = await register(admin, first);
+  expect(createdFirst.status).toBe(201);
+  /** Captures the creation body so the list can be compared with it. */
+  const firstBody = await createdFirst.json();
+  expect(firstBody).toEqual({
+    tenantId: first.tenantId,
+    partyId: first.partyId,
+    users: first.users,
+    walletUrl: first.walletUrl,
+    internal: false,
+    clientId: null,
+    issuerUrl: null,
+  });
+  /** Creates a second tenant that would share the request's client id. */
+  const createdSecond = await register(admin, second);
+  expect(createdSecond.status).toBe(201);
+  /** Captures the second creation body, including its null wallet. */
+  const secondBody = await createdSecond.json();
+  expect(secondBody).toEqual({
+    tenantId: second.tenantId,
+    partyId: second.partyId,
+    users: second.users,
+    walletUrl: null,
+    internal: false,
+    clientId: null,
+    issuerUrl: null,
+  });
+  /** Reads the directory a reload would fetch. */
+  const registrations = await (await list(admin)).json();
+  expect(registrations).toContainEqual(firstBody);
+  expect(registrations).toContainEqual(secondBody);
+});
+
 /** Invalid fields take precedence over an existing tenant ID without changing saved registrations. */
 test('Shared-secret validates input before reporting a tenant ID conflict', async () => {
   /** Uses isolated registrations and HTTP helpers for this scenario. */
@@ -323,10 +367,6 @@ test('Shared-secret validates input before reporting a tenant ID conflict', asyn
   expect(await missingUsers.json()).toEqual({
     message: 'At least one User is required in shared-secret mode',
   });
-  /** A malformed optional issuer must also be validated before the ID conflict. */
-  const invalidIssuer = await register(admin, { ...tenant, issuerUrl: 'not a URL' });
-  expect(invalidIssuer.status).toBe(400);
-  expect(await invalidIssuer.json()).toEqual({ message: 'Invalid issuer URL' });
   /** Valid input still reports the existing tenant ID as a conflict. */
   const duplicate = await register(admin, tenant);
   expect(duplicate.status).toBe(409);
