@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { Sessions } from '../../auth/sessions';
 import { resolveSharedSecretUser } from '../../auth/shared-secret-user';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
+import type { RenewalRegistry } from '../../modules/licenses';
 import type { SharedSecretTenant } from '../../modules/tenants';
 
 import { appInstallationRoutes } from './app-installations';
@@ -14,6 +15,7 @@ export function sharedSecretRoutes(
   provider: SharedSecretTenant,
   pqs: Pool,
   ledger: LedgerConnection,
+  registry?: RenewalRegistry,
 ) {
   /** Holds the provider and the tenants registered through the admin API. */
   const tenants = [provider];
@@ -41,6 +43,13 @@ export function sharedSecretRoutes(
 
   function authenticatedParty(_request: Request, sessionId: unknown) {
     return sessionUser(sessionId)?.partyId ?? null;
+  }
+
+  /** Only the internal provider's active session can perform administrative writes. */
+  function authorizeAppProvider(_request: Request, sessionId: unknown) {
+    const user = sessionUser(sessionId);
+    if (!user) return 401;
+    return user.isAdmin && user.partyId === provider.partyId ? 200 : 403;
   }
 
   return new Elysia({ name: 'shared-secret' })
@@ -89,15 +98,19 @@ export function sharedSecretRoutes(
         ledger,
         provider.partyId,
         authenticatedParty,
-        (_request, sessionId) => {
-          /** Only the internal provider's current session can mutate installation requests. */
-          const user = sessionUser(sessionId);
-          if (!user) return 401;
-          return user.isAdmin && user.partyId === provider.partyId ? 200 : 403;
-        },
+        authorizeAppProvider,
       ),
     )
-    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
+    .use(
+      licenseRoutes(
+        pqs,
+        ledger,
+        provider.partyId,
+        authenticatedParty,
+        authorizeAppProvider,
+        registry,
+      ),
+    )
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
       sessions.invalidate(JSESSIONID.value);

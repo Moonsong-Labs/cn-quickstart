@@ -7,7 +7,11 @@ import { Allocation } from '../build/generated-daml-bindings/splice-api-token-al
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { License, LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing';
-import { findActiveLicenses, type listLicenses } from '../src/modules/licenses';
+import {
+  findActiveLicenses,
+  type listLicenses,
+  type RenewalRegistry,
+} from '../src/modules/licenses';
 import { appDependencies } from './fixtures/dependencies';
 
 const pools: Pool[] = [];
@@ -71,7 +75,11 @@ function row(
   };
 }
 
-function licenseApp(rows: ReturnType<typeof row>[] = [], ledger = appDependencies.ledger) {
+function licenseApp(
+  rows: ReturnType<typeof row>[] = [],
+  ledger = appDependencies.ledger,
+  registry?: RenewalRegistry,
+) {
   const { pool, query } = poolWithRows();
   query.mockImplementation((_sql: unknown, values?: unknown) => {
     const party = Array.isArray(values) ? values[4] : undefined;
@@ -85,7 +93,7 @@ function licenseApp(rows: ReturnType<typeof row>[] = [], ledger = appDependencie
     AUTH_MODE: 'shared-secret',
     APP_PROVIDER_PARTY: 'provider::test',
   });
-  const app = createApp({ ...appDependencies, application, ledger, pqs: pool });
+  const app = createApp({ ...appDependencies, application, ledger, pqs: pool, registry });
   const request = (path: string, options?: RequestInit) =>
     app.handle(new Request(`http://localhost${path}`, options));
   async function login(username: string) {
@@ -397,6 +405,172 @@ test('Returns 404 if the license is absent or was already archived on the ledger
   expect(archived.status).toBe(404);
   expect(await archived.json()).toEqual({ message: 'License not found' });
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+const renewalContractId = 'license-to-renew';
+const renewalCommandId = 'renew+command';
+const renewalBody = `{
+  "licenseFeeCc": 987654321012345678.1234567890,
+  "licenseExtensionDuration": "P1DT0.000002S",
+  "settleBeforeDuration": "PT2H0.000003S",
+  "description": "Extend the license"
+}`;
+
+function renewalApp() {
+  const getRegistryAdminId = mock(async () => 'registry::test');
+  const post = mock(async (_path: string, _body: unknown) => ({
+    transaction: {
+      updateId: 'renewal-update',
+      events: [
+        {
+          ExercisedEvent: {
+            contractId: renewalContractId,
+            choice: License.License_Renew.choiceName,
+            nodeId: 0,
+            exerciseResult: 'new-renewal-request',
+          },
+        },
+      ],
+    },
+  }));
+  const { request, login, register, query } = licenseApp(
+    [],
+    {
+      ...appDependencies.ledger,
+      client: { post } as unknown as typeof appDependencies.ledger.client,
+    },
+    { getRegistryAdminId },
+  );
+
+  function seedLicense(provider = 'provider::test') {
+    query.mockResolvedValueOnce({
+      rows: [
+        { contract_id: renewalContractId, payload: licensePayload(provider, 'user::test', '1') },
+      ],
+    } as never);
+  }
+
+  function renew(cookie: string, body = renewalBody, commandId: string | null = renewalCommandId) {
+    const search = commandId === null ? '' : `?commandId=${encodeURIComponent(commandId)}`;
+    return request(`/licenses/${renewalContractId}:renew${search}`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json; charset=utf-8' },
+      body,
+    });
+  }
+
+  return { login, register, renew, query, post, getRegistryAdminId, seedLicense };
+}
+
+test('Requests a renewal as AppProvider with the exact fee, deadlines and command ID', async () => {
+  const { login, renew, seedLicense, post, getRegistryAdminId } = renewalApp();
+  seedLicense();
+  const cookie = await login('app-provider');
+  const clock = spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T12:00:00.125Z'));
+  getRegistryAdminId.mockImplementationOnce(async () => {
+    clock.mockReturnValue(Date.parse('2026-12-03T12:00:05.125Z'));
+    return 'registry::test';
+  });
+  try {
+    const response = await renew(cookie);
+    expect(response.status).toBe(201);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.text()).toBe('');
+  } finally {
+    clock.mockRestore();
+  }
+  expect(getRegistryAdminId).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith(
+    '/v2/commands/submit-and-wait-for-transaction',
+    expect.objectContaining({
+      commands: {
+        userId: appDependencies.ledger.ledgerUserId,
+        commandId: renewalCommandId,
+        actAs: ['provider::test'],
+        readAs: ['provider::test'],
+        commands: [
+          {
+            ExerciseCommand: {
+              contractId: renewalContractId,
+              templateId: License.templateId,
+              choice: License.License_Renew.choiceName,
+              choiceArgument: {
+                requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+                licenseFeeInstrumentId: { admin: 'registry::test', id: 'Amulet' },
+                licenseFeeAmount: '987654321012345678.1234567890',
+                licenseExtensionDuration: { microseconds: '86400000002' },
+                requestedAt: '2026-12-03T12:00:05.125000Z',
+                settleBefore: '2026-12-03T14:00:05.125003Z',
+                description: 'Extend the license',
+              },
+            },
+          },
+        ],
+      },
+    }),
+    undefined,
+    expect.any(Object),
+  );
+});
+
+test('Checks admin access before parsing or reading PQS for a renewal', async () => {
+  const { query, getRegistryAdminId, post, login, register, renew } = renewalApp();
+  expect((await renew('', '{', null)).status).toBe(401);
+  const admin = await login('app-provider');
+  expect((await register(admin, 'customer', 'provider::test')).status).toBe(201);
+  expect((await renew(await login('customer'), '{', null)).status).toBe(403);
+  expect((await renew(admin, '{')).status).toBe(400);
+  expect((await renew(admin, renewalBody, null)).status).toBe(400);
+  expect(query).not.toHaveBeenCalled();
+  expect(getRegistryAdminId).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('Stops a renewal when the license is missing, owned by another provider or archived', async () => {
+  const { login, renew, seedLicense, getRegistryAdminId, post } = renewalApp();
+  const admin = await login('app-provider');
+  expect((await renew(admin)).status).toBe(404);
+  seedLicense('other-provider::test');
+  expect((await renew(admin)).status).toBe(403);
+  expect(getRegistryAdminId).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  seedLicense();
+  post.mockRejectedValueOnce({
+    code: 'CONTRACT_NOT_FOUND',
+    cause: 'The license has already been archived',
+    context: {},
+    errorCategory: 11,
+    grpcCodeValue: 5,
+  } satisfies JsCantonError);
+  const archived = await renew(admin);
+  expect(archived.status).toBe(404);
+  expect(await archived.json()).toEqual({ message: 'License not found' });
+});
+
+test('Reports an unavailable Registry without submitting a renewal', async () => {
+  const { login, renew, seedLicense, getRegistryAdminId, post } = renewalApp();
+  seedLicense();
+  getRegistryAdminId.mockRejectedValueOnce(new Error('Sensitive registry details'));
+  const response = await renew(await login('app-provider'));
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('Rejects an impossible settlement deadline before contacting any dependency', async () => {
+  const { login, renew, seedLicense, query, getRegistryAdminId, post } = renewalApp();
+  seedLicense();
+  getRegistryAdminId.mockRejectedValueOnce(new Error('Registry offline'));
+
+  const body = renewalBody.replace('PT2H0.000003S', 'P3650000D');
+  const response = await renew(await login('app-provider'), body);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ message: 'Invalid settleBeforeDuration' });
+  expect(query).not.toHaveBeenCalled();
+  expect(getRegistryAdminId).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
 });
 
 test('groups joined rows by license while retaining absent renewals and every allocation match', async () => {

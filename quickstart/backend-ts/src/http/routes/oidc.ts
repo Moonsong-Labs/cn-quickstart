@@ -9,6 +9,7 @@ import {
   fetchLocalhostAlias,
   isLocalhostSubdomain,
 } from '../../integrations/oauth/localhost-fetch';
+import type { RenewalRegistry } from '../../modules/licenses';
 
 import { appInstallationRoutes } from './app-installations';
 import { licenseRoutes } from './licenses';
@@ -51,6 +52,7 @@ export function oidcRoutes(
   options: NonNullable<ApplicationConfig['oidc']>,
   pqs: Pool,
   ledger: LedgerConnection,
+  registry?: RenewalRegistry,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -172,7 +174,16 @@ export function oidcRoutes(
         authorizeAppProvider,
       ),
     )
-    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
+    .use(
+      licenseRoutes(
+        pqs,
+        ledger,
+        provider.partyId,
+        authenticatedParty,
+        authorizeAppProvider,
+        registry,
+      ),
+    )
     .use(
       oidcTenantRoutes(
         registrations,

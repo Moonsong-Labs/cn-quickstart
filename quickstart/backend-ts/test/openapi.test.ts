@@ -77,6 +77,12 @@ test.each([
   ['/app-installs/{contractId}:cancel', 'cancelAppInstall', 204, ['meta']],
   ['/app-installs/{contractId}:create-license', 'createLicense', 201, ['params']],
   ['/licenses/{contractId}:expire', 'expireLicense', 200, ['meta']],
+  [
+    '/licenses/{contractId}:renew',
+    'renewLicense',
+    201,
+    ['licenseFeeCc', 'licenseExtensionDuration', 'settleBeforeDuration', 'description'],
+  ],
 ] as const)(
   'OpenAPI documents the public %s path and command ID',
   async (path, operationId, success, required) => {
@@ -110,7 +116,8 @@ test.each([
         500: { content: { 'application/problem+json': {} } },
       },
     });
-    if (success === 204) expect(operation?.responses?.[success]).not.toHaveProperty('content');
+    if (success === 204 || operationId === 'renewLicense')
+      expect(operation?.responses?.[success]).not.toHaveProperty('content');
     else
       expect(operation?.responses?.[success]).toHaveProperty(
         success === 200 ? 'content.text/plain' : 'content.application/json',
