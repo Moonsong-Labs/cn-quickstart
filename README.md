@@ -73,10 +73,10 @@ java -version
 
 ### dpm
 
-The installer installs Daml SDK 3.7.1 through dpm. Put the `dpm` binary on `PATH`. 3.7.1 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI follows the same steps as the installer below. `make build` runs `dpm build --all`.
+The installer installs Daml SDK 3.7.3 through dpm. Put the `dpm` binary on `PATH`. 3.7.3 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI runs the same installer below and checks the SDK tarball checksum. `make build` runs `dpm build --all`.
 
 ```bash
-curl -fsSL https://get.digitalasset.com/install/install.sh | sh -s 3.7.1
+curl -fsSL https://get.digitalasset.com/install/install.sh | sh -s 3.7.3
 ```
 
 The installer writes dpm under `~/.dpm` by default. Add `~/.dpm/bin` to `PATH`, then check the active SDK version:
@@ -85,7 +85,7 @@ The installer writes dpm under `~/.dpm` by default. Add `~/.dpm/bin` to `PATH`, 
 dpm version --active
 ```
 
-That prints `3.7.1`. `dpm --version` prints the dpm CLI version, a different number (for example `1.0.x`). `qs doctor` runs `dpm version --active`, or `$DPM_PATH version --active` when `DPM_PATH` is set, and reports that SDK version as `Daml SDK`. It warns when that SDK is not installed or differs from the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. It also runs `dpm --version` and reports that CLI version on a separate `dpm CLI` line.
+That prints `3.7.3`. `dpm --version` prints the dpm CLI version, a different number (for example `1.0.x`). `qs doctor` runs `dpm version --active`, or `$DPM_PATH version --active` when `DPM_PATH` is set, and reports that SDK version as `Daml SDK`. It warns when that SDK is not installed or differs from the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. It also runs `dpm --version` and reports that CLI version on a separate `dpm CLI` line.
 
 ### Check the install
 
@@ -154,11 +154,13 @@ See [LocalNet](https://docs.canton.network/sdks-tools/development-tools/localnet
 
 Don't run `make start-localnet` and `make start` at the same time: both use the same ports.
 
+LocalNet's Postgres data directory is `/var/lib/postgresql` (Postgres 18). A volume created by an older LocalNet will not start; run `make clean-localnet` before starting again.
+
 ### Versions
 
-`quickstart/.env` pins the versions this project builds and runs with. `SPLICE_VERSION` sets the LocalNet images, and `DAML_RUNTIME_VERSION` sets the Daml libraries the Java backend builds against.
-This fork pins Daml SDK 3.7.1 in each `daml.yaml` and in dpm, ledger API proto `DAML_RUNTIME_VERSION` 3.7.3, and Splice `SPLICE_VERSION` 0.10.2. PQS and daml-shell images are 3.7.0. Those pins stay ahead of the Canton 3.6 / Splice 0.9 versions on upstream `main`.
-They can still differ from the versions running on DevNet, TestNet and MainNet.
+`quickstart/.env` pins the versions this project builds and runs with: `SPLICE_VERSION` is `0.10.3` (the LocalNet images) and `DAML_RUNTIME_VERSION` is `3.7.4` (the Canton ledger API libraries the Java backend builds against).
+Each `daml.yaml` and the dpm install pin Daml SDK `3.7.3`. The PQS image is `3.7.2` and the daml-shell image is `3.7.0`. These follow DevNet.
+These can still differ from the versions running on DevNet, TestNet and MainNet.
 Before you deploy to a shared network, check the [Version Compatibility Dashboard](https://docs.canton.network/shared/version-compatibility-dashboard).
 
 ## Debugging TL;DR
@@ -341,7 +343,7 @@ The `AppUser` organization is registered on the Quickstart startup by calling th
 
 # Port mappings
 
-Published ports bind to `127.0.0.1`. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That value publishes every Quickstart port on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated, and the JVM debug port on 5005.
+Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the JVM debug port, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
 
 ## Web UIs
 
