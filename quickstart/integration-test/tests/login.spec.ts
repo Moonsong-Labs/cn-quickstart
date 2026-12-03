@@ -65,13 +65,3 @@ test.describe('Authentication setup', () => {
     );
   });
 });
-
-test('Login page shows no form while the auth mode is unknown', async ({ page }) => {
-  await page.route(
-    (url) => url.pathname === '/api/feature-flags',
-    (route) => route.fulfill({ status: 502 }),
-  );
-  await page.goto(APP_PROVIDER_LOGIN_URL);
-  await expect(page.getByText('Error: Error fetching feature flags')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
-});

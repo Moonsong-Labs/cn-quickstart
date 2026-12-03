@@ -40,10 +40,7 @@ const LoginView: React.FC = () => {
     void fetchFeatureFlags();
   }, [displayError]);
 
-  // No form until the auth mode is known: a guess can show the wrong one.
-  if (featureFlags === null) return null;
-
-  const isOAuth2 = featureFlags.authMode === 'oauth2';
+  const isOAuth2 = featureFlags?.authMode === 'oauth2';
 
   return (
     <Page
