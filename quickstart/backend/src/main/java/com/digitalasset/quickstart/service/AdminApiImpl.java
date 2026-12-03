@@ -138,13 +138,22 @@ public class AdminApiImpl implements AdminApi {
         tenantPropertiesRepository.addTenant(request.getTenantId(), props);
     }
 
+    /**
+     * Builds the creation response. Shared-secret mode sets clientId and issuerUrl to null,
+     * matching the list endpoint, which does not store those fields.
+     */
     private TenantRegistration buildResponse(TenantRegistrationRequest request) {
         TenantRegistration response = new TenantRegistration();
         response.setTenantId(request.getTenantId());
         response.setPartyId(request.getPartyId());
-        response.setClientId(request.getClientId());
-        if (request.getIssuerUrl() != null && !request.getIssuerUrl().isBlank()) {
-            response.setIssuerUrl(URI.create(request.getIssuerUrl()));
+        if (auth.isOAuth2Enabled()) {
+            response.setClientId(request.getClientId());
+            if (request.getIssuerUrl() != null && !request.getIssuerUrl().isBlank()) {
+                response.setIssuerUrl(URI.create(request.getIssuerUrl()));
+            }
+        } else {
+            response.setClientId(null);
+            response.setIssuerUrl(null);
         }
         if (request.getWalletUrl() != null && !request.getWalletUrl().isBlank()) {
             response.setWalletUrl(URI.create(request.getWalletUrl()));

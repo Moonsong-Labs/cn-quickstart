@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { test } from '../fixtures/workflow';
+import { expect, test } from '../fixtures/workflow';
 import {
   Button as InstallButton,
   Status as InstallStatus,
@@ -26,16 +26,16 @@ test.describe('AppInstall and Licensing workflow', () => {
   test('AppProvider can accept an AppInstallRequest', async ({ requestTag, provider }) => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
-      await provider.installs.assertStatus(InstallStatus.AwaitingAcceptance);
+      await provider.installs.assertStatus(InstallStatus.Requested);
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
+      await provider.installs.assertStatus(InstallStatus.Installed);
     });
   });
 
   test('AppProvider can reject an AppInstallRequest', async ({ requestTag, provider }) => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
-      await provider.installs.assertStatus(InstallStatus.AwaitingAcceptance);
+      await provider.installs.assertStatus(InstallStatus.Requested);
       await provider.installs.clickButton(InstallButton.Reject);
       await provider.installs.assertNoMatchingRowExists();
     });
@@ -44,10 +44,10 @@ test.describe('AppInstall and Licensing workflow', () => {
   test('AppProvider can cancel an AppInstall', async ({ requestTag, provider }) => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
-      await provider.installs.assertStatus(InstallStatus.AwaitingAcceptance);
+      await provider.installs.assertStatus(InstallStatus.Requested);
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
-      await provider.installs.clickButton(InstallButton.Cancel);
+      await provider.installs.assertStatus(InstallStatus.Installed);
+      await provider.installs.clickButton(InstallButton.CancelInstallation);
       await provider.installs.assertNoMatchingRowExists();
     });
   });
@@ -56,7 +56,7 @@ test.describe('AppInstall and Licensing workflow', () => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
+      await provider.installs.assertStatus(InstallStatus.Installed);
     });
     await user.installs.goto();
     await user.installs.assertMatchingRowCountIs(1, user.installs.findRowBy(requestTag));
@@ -66,12 +66,12 @@ test.describe('AppInstall and Licensing workflow', () => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
+      await provider.installs.assertStatus(InstallStatus.Installed);
     });
 
     await user.installs.goto();
     await user.installs.withRowMatching(requestTag, async () => {
-      await user.installs.clickButton(InstallButton.Cancel);
+      await user.installs.clickButton(InstallButton.CancelInstallation);
       await user.installs.assertNoMatchingRowExists();
     });
   });
@@ -80,7 +80,7 @@ test.describe('AppInstall and Licensing workflow', () => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
+      await provider.installs.assertStatus(InstallStatus.Installed);
       await provider.installs.clickButton(InstallButton.CreateLicense);
       await provider.installs.captureLicenseId();
       await provider.installs.assertLicenseCountIs(1);
@@ -95,7 +95,7 @@ test.describe('AppInstall and Licensing workflow', () => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
+      await provider.installs.assertStatus(InstallStatus.Installed);
       await provider.installs.clickButton(InstallButton.CreateLicense);
       licenseIds[0] = await provider.installs.captureLicenseId();
       await provider.installs.assertLicenseCountIs(1);
@@ -115,7 +115,7 @@ test.describe('AppInstall and Licensing workflow', () => {
     await provider.installs.goto();
     await provider.installs.withRowMatching(requestTag, async () => {
       await provider.installs.clickButton(InstallButton.Accept);
-      await provider.installs.assertStatus(InstallStatus.Accepted);
+      await provider.installs.assertStatus(InstallStatus.Installed);
       await provider.installs.clickButton(InstallButton.CreateLicense);
       licenseIds[0] = await provider.installs.captureLicenseId();
       await provider.installs.assertLicenseCountIs(1);
@@ -134,6 +134,48 @@ test.describe('AppInstall and Licensing workflow', () => {
     });
   });
 
+  for (const { field, selector } of [
+    { field: 'fee', selector: '#renew-fee' },
+    { field: 'extension', selector: '#renew-extension' },
+    { field: 'settlement duration', selector: '#renew-settle' },
+  ]) {
+    test(`AppProvider cannot issue a renewal with zero ${field}`, async ({
+      requestTag,
+      provider,
+    }) => {
+      const installs = provider.installs;
+      await installs.goto();
+      let licenseId!: string;
+      await installs.withRowMatching(requestTag, async () => {
+        await installs.clickButton(InstallButton.Accept);
+        await installs.assertStatus(InstallStatus.Installed);
+        await installs.clickButton(InstallButton.CreateLicense);
+        licenseId = await installs.captureLicenseId();
+      });
+
+      const licenses = provider.licenses;
+      await licenses.goto();
+      await licenses.withRowMatching(licenseId, async () => {
+        await licenses.clickButton(LicenseButton.Renewals);
+        const renewals = licenses.renewalsModal;
+        await renewals.clickButton(RenewalsModalButton.New, renewals.modal);
+        const form = renewals.issueRenewalModal;
+        await form.fillDescription('Renewal validation');
+        const submit = form.button(IssueRenewalModalButton.IssueLicenseRenewalRequest);
+        await expect(submit).toBeEnabled();
+
+        const input = form.page.locator(selector);
+        const validValue = await input.inputValue();
+        await input.fill('0');
+        await expect(input).toHaveValue('0');
+        await expect(submit).toBeDisabled({ timeout: 2_000 });
+
+        await input.fill(validValue);
+        await expect(submit).toBeEnabled();
+      });
+    });
+  }
+
   test('Full License Lifecycle should pass', async ({
     requestTag,
     keycloak,
@@ -146,7 +188,7 @@ test.describe('AppInstall and Licensing workflow', () => {
       await provider.installs.goto();
       await provider.installs.withRowMatching(requestTag, async () => {
         await provider.installs.clickButton(InstallButton.Accept);
-        await provider.installs.assertStatus(InstallStatus.Accepted);
+        await provider.installs.assertStatus(InstallStatus.Installed);
         await provider.installs.clickButton(InstallButton.CreateLicense);
         licenseId = await provider.installs.captureLicenseId();
       });
@@ -192,13 +234,31 @@ test.describe('AppInstall and Licensing workflow', () => {
 
     await test.step('AppProvider can complete License Renewal', async () => {
       const licenses = provider.licenses;
+      const original = (await licenses.list()).find((license) => license.contractId === licenseId);
+      if (!original) throw new Error('Original license is missing');
+      let replacementId!: string;
       await licenses.withRowMatching(licenseId, async () => {
         const renewals = licenses.renewalsModal;
         await renewals.withRowMatching(renewalRequestId, async () => {
-          await renewals.clickButton(RenewalsModalButton.CompleteRenewal);
+          replacementId = await renewals.completeRenewal(licenseId);
           await provider.waitForSuccessMessage('License renewal completed successfully');
         });
       });
+      expect(replacementId).not.toBe(licenseId);
+      await expect
+        .poll(async () => {
+          const active = (await licenses.list()).filter(
+            (license) => license.uuid === original.uuid,
+          );
+          return active.map((license) => ({
+            id: license.contractId,
+            extended: Date.parse(license.expiresAt) > Date.parse(original.expiresAt),
+            pending: license.renewalRequests.some(
+              (request) => request.requestId === renewalRequestId,
+            ),
+          }));
+        })
+        .toEqual([{ id: replacementId, extended: true, pending: false }]);
     });
   });
 });
