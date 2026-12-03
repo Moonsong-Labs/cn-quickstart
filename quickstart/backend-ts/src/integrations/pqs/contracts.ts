@@ -6,6 +6,18 @@ export interface Contract<T> {
   payload: T;
 }
 
+/** Classifies contract reads without exposing their underlying database or decoder error. */
+export class PqsContractError extends Error {
+  constructor(
+    readonly operation: 'query' | 'decode',
+    message: string,
+    cause: unknown,
+  ) {
+    super(message, { cause });
+    this.name = 'PqsContractError';
+  }
+}
+
 interface ContractRow {
   contract_id: string;
   payload: unknown;
@@ -21,9 +33,11 @@ export function decodeContract<T extends object, K>(
       payload: template.decoder.runWithException(row.payload),
     };
   } catch (cause) {
-    throw new Error(`Failed to decode PQS contract ${row.contract_id} for ${template.templateId}`, {
+    throw new PqsContractError(
+      'decode',
+      `Failed to decode PQS contract ${row.contract_id} for ${template.templateId}`,
       cause,
-    });
+    );
   }
 }
 
@@ -36,7 +50,11 @@ export async function listActive<T extends object, K>(
   const { rows } = await pool
     .query<ContractRow>('SELECT contract_id, payload FROM active($1)', [name])
     .catch((cause: unknown) => {
-      throw new Error(`Failed to list active PQS contracts for ${template.templateId}`, { cause });
+      throw new PqsContractError(
+        'query',
+        `Failed to list active PQS contracts for ${template.templateId}`,
+        cause,
+      );
     });
   return rows.map((row) => decodeContract(template, row));
 }

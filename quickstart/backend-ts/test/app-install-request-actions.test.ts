@@ -329,18 +329,45 @@ test('Returns 404 when PQS still lists an installation request already accepted 
   expect(await response.json()).toEqual({ message: 'Installation request not found' });
 });
 
-test('Returns a sanitized ledger error when acceptance fails', async () => {
-  /** Simulates an unexpected failure from the Ledger API. */
-  const { app, login, submissions } = setup(
-    [requestRow(contractId, providerParty, 'customer-party')],
-    new Error('private ledger response details'),
-  );
-  /** Exercises the route under a valid AppProvider session. */
-  const response = await accept(app, await login('app-provider'));
-  expect(response.status).toBe(500);
-  expect(await response.text()).not.toContain('private ledger response details');
-  expect(submissions).toHaveLength(1);
-});
+test.each([
+  ['transport failure', new Error('private ledger response details'), {}],
+  [
+    'Canton rejection',
+    {
+      code: 'DAML_AUTHORIZATION_ERROR',
+      cause: 'private ledger response details',
+      context: {},
+      errorCategory: 8,
+      grpcCodeValue: 7,
+    } satisfies JsCantonError,
+    { code: 'DAML_AUTHORIZATION_ERROR' },
+  ],
+])(
+  'Logs only safe details when acceptance fails with %s',
+  async (_case, failure, expectedFields) => {
+    const { app, login, submissions, ledgerResult } = setup([
+      requestRow(contractId, providerParty, 'customer-party'),
+    ]);
+    ledgerResult.mockRejectedValueOnce(failure);
+    const provider = await login('app-provider');
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await accept(app, provider);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+      expect(submissions).toHaveLength(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith('Processing installation action failed', {
+        errorName: 'LedgerApiError',
+        commandId,
+        updateId: undefined,
+        ...expectedFields,
+      });
+    } finally {
+      log.mockRestore();
+    }
+  },
+);
 
 test('Logs the command and update IDs when the confirmed acceptance result cannot be decoded', async () => {
   const ledgerResponse = exerciseResponse(

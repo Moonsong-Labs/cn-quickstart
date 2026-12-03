@@ -187,7 +187,7 @@ test('Rejects when the participant becomes unreachable after initialization', as
   expect(state.requests).toHaveLength(0);
 });
 
-test('Rejects a connection lost after receipt without reporting success or resubmitting', async () => {
+test('Reports a lost ledger response as a LedgerApiError', async () => {
   const submissions: string[] = [];
   const server = createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/v2/version') {

@@ -11,10 +11,9 @@ export function problemResponse(description: string) {
 }
 
 export function actionProblem(status: number, message: string) {
-  return Response.json(
-    { message },
-    { status, headers: { 'content-type': problemMediaType, 'cache-control': 'no-store' } },
-  );
+  const response = problem(status, message);
+  response.headers.set('cache-control', 'no-store');
+  return response;
 }
 
 /** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */
@@ -37,6 +36,7 @@ export function actionError(
     ...(error instanceof LedgerApiError && {
       commandId: error.commandId,
       updateId: error.updateId,
+      ...(isJsCantonError(error.cause) && { code: error.cause.code }),
     }),
   });
   return actionProblem(500, 'Internal Server Error');

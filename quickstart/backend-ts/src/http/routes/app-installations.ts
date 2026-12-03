@@ -2,6 +2,7 @@ import { type Context, Elysia, status, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
+import { PqsContractError } from '../../integrations/pqs/contracts';
 import {
   acceptAppInstallRequest,
   cancelAppInstall,
@@ -235,7 +236,10 @@ export function appInstallationRoutes(
         }
         return await list(pqs, party);
       } catch (error) {
-        console.error(failureMessage, error instanceof Error ? error.name : 'unknown error');
+        console.error(failureMessage, {
+          errorName: error instanceof Error ? error.name : 'unknown error',
+          ...(error instanceof PqsContractError && { pqsOperation: error.operation }),
+        });
         set.headers['content-type'] = problemMediaType;
         return status(500, { message: 'Internal Server Error' });
       }
@@ -248,12 +252,10 @@ export function appInstallationRoutes(
       listForParty(listAppInstallRequests, 'Listing installation requests failed'),
       {
         response: { 200: requestListResponse, 401: errorResponse, 500: errorResponse },
-        detail: listAppInstallRequestsOperation,
       },
     )
     .get(appInstallsPath, listForParty(listAppInstalls, 'Listing installations failed'), {
       response: { 200: installListResponse, 401: errorResponse, 500: errorResponse },
-      detail: listAppInstallsOperation,
     })
     .post(
       `${appInstallRequestsPath}/:contractAction`,

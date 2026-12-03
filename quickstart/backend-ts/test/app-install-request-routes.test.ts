@@ -179,20 +179,37 @@ test('Rejects unauthenticated requests without querying PQS', async () => {
   expect(query).not.toHaveBeenCalled();
 });
 
-test('Hides PQS details when listing installation requests fails', async () => {
-  const { app, login, query } = setup([]);
-  query.mockImplementation(() => Promise.reject(new Error('private database details')) as never);
+test.each(['query', 'decode'] as const)(
+  'Identifies PQS %s failures without exposing the cause',
+  async (pqsOperation) => {
+    const { app, login, query } = setup([
+      { contract_id: 'invalid-request', payload: 'private malformed payload' },
+    ]);
+    if (pqsOperation === 'query')
+      query.mockImplementation(
+        () => Promise.reject(new Error('private database details')) as never,
+      );
 
-  const response = await app.handle(
-    new Request('http://localhost/app-install-requests', {
-      headers: { cookie: await login('app-provider') },
-    }),
-  );
+    const cookie = await login('app-provider');
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await app.handle(
+        new Request('http://localhost/app-install-requests', { headers: { cookie } }),
+      );
 
-  expect(response.status).toBe(500);
-  expect(response.headers.get('content-type')).toContain('application/problem+json');
-  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-});
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toBe('application/problem+json');
+      expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith('Listing installation requests failed', {
+        errorName: 'PqsContractError',
+        pqsOperation,
+      });
+    } finally {
+      log.mockRestore();
+    }
+  },
+);
 
 test('Lists only the installations visible to each party with their exact license counts', async () => {
   /** Mixes provider-owned, customer-visible and unrelated active installations. */
