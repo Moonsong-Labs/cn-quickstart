@@ -39,6 +39,79 @@ test('OpenAPI describes the health endpoint and its response', async () => {
   });
 });
 
+test.each(['/app-install-requests', '/app-installs'])(
+  'OpenAPI documents problem JSON for errors from %s',
+  async (path) => {
+    /** Fetches the generated spec through the running application's documentation route. */
+    const response = await createApp(appDependencies, docsConfig).handle(
+      new Request('http://localhost/openapi/json'),
+    );
+    expect(response.status).toBe(200);
+
+    /** Reads the responses exposed to consumers of the listing operation. */
+    const document = (await response.json()) as OpenAPIV3_1.Document;
+    /** Confirms error media types without masking an accidental change to the success response. */
+    const responses = document.paths?.[path]?.get?.responses;
+    for (const [status, mediaType] of [
+      [200, 'application/json'],
+      [401, 'application/problem+json'],
+      [500, 'application/problem+json'],
+    ] as const) {
+      /** Looks up each response by its documented HTTP status. */
+      const response = responses?.[status];
+      expect(
+        Object.keys(response && 'content' in response ? (response.content ?? {}) : {}),
+      ).toEqual([mediaType]);
+    }
+  },
+);
+
+test.each([
+  [
+    '/app-install-requests/{contractId}:accept',
+    'acceptAppInstallRequest',
+    201,
+    ['installMeta', 'meta'],
+  ],
+  ['/app-install-requests/{contractId}:reject', 'rejectAppInstallRequest', 204, ['meta']],
+  ['/app-installs/{contractId}:cancel', 'cancelAppInstall', 204, ['meta']],
+] as const)(
+  'OpenAPI documents the public %s path and command ID',
+  async (path, operationId, success, required) => {
+    /** Fetches the generated spec exposed by the backend. */
+    const response = await createApp(appDependencies, docsConfig).handle(
+      new Request('http://localhost/openapi/json'),
+    );
+    /** Reads the operation that clients use rather than the internal dispatch path. */
+    const document = (await response.json()) as OpenAPIV3_1.Document;
+    expect(document.paths?.['/app-install-requests/{contractAction}']).toBeUndefined();
+    expect(document.paths?.['/app-installs/{contractAction}']).toBeUndefined();
+    /** Verifies the contract and command IDs are documented as distinct required inputs. */
+    const operation = document.paths?.[path]?.post;
+    expect(operation).toMatchObject({
+      operationId,
+      parameters: [
+        { name: 'contractId', in: 'path', required: true },
+        { name: 'commandId', in: 'query', required: true },
+      ],
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { required } } },
+      },
+      responses: {
+        [success]: { description: expect.any(String) },
+        400: { content: { 'application/problem+json': {} } },
+        401: { content: { 'application/problem+json': {} } },
+        403: { content: { 'application/problem+json': {} } },
+        404: { content: { 'application/problem+json': {} } },
+        500: { content: { 'application/problem+json': {} } },
+      },
+    });
+    if (success === 204) expect(operation?.responses?.[success]).not.toHaveProperty('content');
+    else expect(operation?.responses?.[success]).toHaveProperty('content.application/json');
+  },
+);
+
 test('Serves documentation from independent application instances', async () => {
   for (const app of [
     createApp(appDependencies, docsConfig),

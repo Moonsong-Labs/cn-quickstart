@@ -1,5 +1,7 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { SignJWT } from 'jose';
+import { Pool } from 'pg';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { appDependencies } from './fixtures/dependencies';
@@ -98,9 +100,10 @@ describe('OIDC callbacks and tenant permissions', () => {
   });
   afterAll(() => server.stop(true));
   /** Builds the app with the AppProvider registration on the test provider. */
-  const createOidcApp = (testMode = 'off') =>
+  const createOidcApp = (testMode = 'off', pqs = appDependencies.pqs) =>
     createApp({
       ...appDependencies,
+      pqs,
       application: readApplicationConfig({
         AUTH_MODE: 'oauth2',
         APP_PROVIDER_PARTY: 'configured-party',
@@ -126,7 +129,16 @@ describe('OIDC callbacks and tenant permissions', () => {
     test(scenario, async () => {
       tokenEndpointUnavailable = scenario === 'provider-unavailable';
       advertiseLogout = scenario === 'success';
-      const app = createOidcApp(scenario === 'profile' ? 'on' : 'off');
+      /** Supplies one active request per effective party without a database connection. */
+      const pqs = new Pool();
+      /** Tracks whether a request reaches the database boundary. */
+      const query = spyOn(pqs, 'query').mockResolvedValue({
+        rows: ['configured-party', 'test-party', 'customer'].map((party) => ({
+          contract_id: party,
+          payload: { provider: 'other-provider', user: party, meta: { values: {} } },
+        })),
+      } as never);
+      const app = createOidcApp(scenario === 'profile' ? 'on' : 'off', pqs);
       /** Sends a browser request through the app with the cookie from the previous step. */
       const get = (path: string, cookie = '') =>
         app.handle(new Request(`http://internal${path}`, { headers: { cookie } }));
@@ -151,6 +163,14 @@ describe('OIDC callbacks and tenant permissions', () => {
         expect(response.headers.get('location')).toBe('/');
         expect(session).toBeTruthy();
         const providerIdToken = issuedIdToken;
+        const providerAccessToken = await new SignJWT({
+          iss: server.url.origin,
+          aud: 'https://canton.network.global',
+          azp: 'app-provider-validator',
+        })
+          .setExpirationTime('5m')
+          .setProtectedHeader({ alg: 'RS256', kid: 'provider' })
+          .sign(trusted.privateKey);
         const party = scenario === 'profile' ? 'test-party' : 'configured-party';
         const user = await get('/user', session);
         expect(user.status).toBe(200);
@@ -164,6 +184,40 @@ describe('OIDC callbacks and tenant permissions', () => {
             scenario === 'profile' ? ['AppProvider', party] : ['ROLE_ADMIN', 'AppProvider', party],
           walletUrl: null,
         });
+
+        /** Reads requests using the current OIDC browser session. */
+        const requests = await get('/app-install-requests', session);
+        expect(requests.status).toBe(200);
+        expect(await requests.json()).toEqual([
+          { contractId: party, provider: 'other-provider', user: party, meta: { data: {} } },
+        ]);
+        /** A trusted bearer maps to the configured AppProvider instead of using the browser party. */
+        const bearerRequests = await app.handle(
+          new Request('http://internal/app-install-requests', {
+            headers: { authorization: `Bearer ${providerAccessToken}`, cookie: session ?? '' },
+          }),
+        );
+        expect(bearerRequests.status).toBe(200);
+        expect(await bearerRequests.json()).toEqual([
+          {
+            contractId: 'configured-party',
+            provider: 'other-provider',
+            user: 'configured-party',
+            meta: { data: {} },
+          },
+        ]);
+
+        if (scenario === 'success') {
+          query.mockClear();
+          /** Confirms an invalid explicit bearer cannot fall back to the working browser session. */
+          const deniedList = await app.handle(
+            new Request('http://internal/app-install-requests', {
+              headers: { cookie: session ?? '', authorization: 'Bearer invalid' },
+            }),
+          );
+          expect(deniedList.status).toBe(401);
+          expect(query).not.toHaveBeenCalled();
+        }
 
         // The browser session grants admin access, but cannot rescue an invalid bearer.
         const path = '/admin/tenant-registrations';
@@ -208,6 +262,48 @@ describe('OIDC callbacks and tenant permissions', () => {
             }),
           );
         const cookies = `${session}; ${csrfCookie}`;
+        if (scenario === 'success') {
+          for (const action of ['accept', 'reject'] as const) {
+            /** Exercises the authorization gate before a request reaches the participant. */
+            function mutate(headers: Record<string, string>) {
+              return app.handle(
+                new Request(
+                  `http://internal/app-install-requests/missing:${action}?commandId=action-test`,
+                  {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', ...headers },
+                    body: JSON.stringify(
+                      action === 'accept' ? { installMeta: {}, meta: {} } : { meta: {} },
+                    ),
+                  },
+                ),
+              );
+            }
+
+            query.mockClear();
+            expect((await mutate({ cookie: cookies })).status).toBe(403);
+            expect((await mutate({ cookie: cookies, 'X-XSRF-TOKEN': 'wrong' })).status).toBe(403);
+            expect(
+              (
+                await mutate({
+                  cookie: cookies,
+                  'X-XSRF-TOKEN': token,
+                  authorization: 'Bearer invalid',
+                })
+              ).status,
+            ).toBe(401);
+            expect(query).not.toHaveBeenCalled();
+
+            // For both credential types, reaching PQS with a missing contract gives a 404.
+            query.mockResolvedValueOnce({ rows: [] } as never);
+            expect((await mutate({ cookie: cookies, 'X-XSRF-TOKEN': token })).status).toBe(404);
+            query.mockResolvedValueOnce({ rows: [] } as never);
+            expect((await mutate({ authorization: `Bearer ${providerAccessToken}` })).status).toBe(
+              404,
+            );
+            expect(query).toHaveBeenCalledTimes(2);
+          }
+        }
         /** Exercises a tenant ID that collides with the reserved administrator role. */
         const customerTenantId = scenario === 'reserved-tenant-id' ? 'ROLE_ADMIN' : 'AppUser';
         const customerIssuer =
@@ -287,11 +383,86 @@ describe('OIDC callbacks and tenant permissions', () => {
             isAdmin: false,
             roles: scenario === 'reserved-tenant-id' ? ['customer'] : ['AppUser', 'customer'],
           });
+          if (scenario === 'success') {
+            query.mockResolvedValueOnce({
+              rows: [
+                {
+                  contract_id: 'customer-install',
+                  payload: {
+                    provider: 'configured-party',
+                    user: 'customer',
+                    meta: { values: {} },
+                    numLicensesCreated: '2',
+                  },
+                },
+              ],
+            } as never);
+            /** Lists installations through the external tenant's OIDC session. */
+            const installs = await get('/app-installs', browserCookies);
+            expect(installs.status).toBe(200);
+            expect(await installs.json()).toEqual([
+              {
+                contractId: 'customer-install',
+                provider: 'configured-party',
+                user: 'customer',
+                meta: { data: {} },
+                numLicensesCreated: 2,
+                licenseNum: null,
+              },
+            ]);
+          }
+          expect(await (await get('/app-install-requests', browserCookies)).json()).toEqual([
+            {
+              contractId: 'customer',
+              provider: 'other-provider',
+              user: 'customer',
+              meta: { data: {} },
+            },
+          ]);
           const customerCsrf = done.headers
             .getSetCookie()
             .find((h) => h.startsWith('XSRF-TOKEN='))
             ?.split(';')[0]
             .slice('XSRF-TOKEN='.length);
+          if (scenario === 'success') {
+            /** Exercises cancellation authentication without submitting a ledger command. */
+            function cancel(headers: Record<string, string>) {
+              return app.handle(
+                new Request('http://internal/app-installs/missing:cancel?commandId=cancel-test', {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json', ...headers },
+                  body: JSON.stringify({ meta: {} }),
+                }),
+              );
+            }
+
+            query.mockClear();
+            expect((await cancel({ cookie: browserCookies })).status).toBe(403);
+            expect((await cancel({ cookie: browserCookies, 'X-XSRF-TOKEN': token })).status).toBe(
+              403,
+            );
+            expect(
+              (
+                await cancel({
+                  cookie: browserCookies,
+                  'X-XSRF-TOKEN': customerCsrf ?? '',
+                  authorization: 'Bearer invalid',
+                })
+              ).status,
+            ).toBe(401);
+            expect(query).not.toHaveBeenCalled();
+
+            // A valid customer session or provider bearer passes auth and reaches the PQS lookup.
+            query.mockResolvedValueOnce({ rows: [] } as never);
+            expect(
+              (await cancel({ cookie: browserCookies, 'X-XSRF-TOKEN': customerCsrf ?? '' })).status,
+            ).toBe(404);
+            query.mockResolvedValueOnce({ rows: [] } as never);
+            expect((await cancel({ authorization: `Bearer ${providerAccessToken}` })).status).toBe(
+              404,
+            );
+            expect(query).toHaveBeenCalledTimes(2);
+          }
           /** Returns the response to a customer callback with its original attempt cookie. */
           function finish(attempt: Awaited<ReturnType<typeof startCustomer>>) {
             return get(

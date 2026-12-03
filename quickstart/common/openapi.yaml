@@ -184,6 +184,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AppInstall'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -210,6 +212,8 @@ paths:
       responses:
         '204':
           description: AppInstallRequest rejected
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -287,6 +291,8 @@ paths:
       responses:
         '204':
           description: AppInstall canceled
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -646,6 +652,8 @@ components:
           type: integer
         licenseNum:
           type: integer
+          nullable: true
+          description: Legacy field. Installation responses return null.
 
     AppInstallCreateLicenseRequest:
       type: object

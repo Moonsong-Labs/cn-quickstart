@@ -1,13 +1,16 @@
 import { Elysia, t } from 'elysia';
 import * as oidc from 'openid-client';
+import type { Pool } from 'pg';
 import { createAdminBearerVerifier } from '../../auth/admin-bearer';
 import { Sessions } from '../../auth/sessions';
 import type { ApplicationConfig } from '../../config/application';
+import type { LedgerConnection } from '../../integrations/ledger/connect';
 import {
   fetchLocalhostAlias,
   isLocalhostSubdomain,
 } from '../../integrations/oauth/localhost-fetch';
 
+import { appInstallationRoutes } from './app-installations';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants';
 
 const loginLifetimeSeconds = 300;
@@ -45,6 +48,8 @@ function isLoginRejection(error: unknown): boolean {
 export function oidcRoutes(
   provider: ApplicationConfig['appProvider'],
   options: NonNullable<ApplicationConfig['oidc']>,
+  pqs: Pool,
+  ledger: LedgerConnection,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -110,38 +115,68 @@ export function oidcRoutes(
     );
   }
 
+  /** Verifies an explicit bearer using the configured AppProvider issuer. */
+  async function authenticateBearer(authorization: string) {
+    /** Discovered metadata for the trusted issuer. */
+    const config = await discover();
+    verifyBearer ??= createAdminBearerVerifier(
+      config.serverMetadata(),
+      provider,
+      options.adminBearer,
+    );
+    return verifyBearer(authorization);
+  }
+
+  /** Requires the session's CSRF token in both the cookie and header on mutations. */
+  function hasValidCsrf(request: Request, csrfCookie: unknown, sessionToken: string) {
+    return (
+      request.method === 'GET' ||
+      request.method === 'HEAD' ||
+      (sessionToken === csrfCookie && sessionToken === request.headers.get('x-xsrf-token'))
+    );
+  }
+
+  /** Authorizes a trusted AppProvider bearer or a provider session with CSRF on mutations. */
+  async function authorizeAppProvider(request: Request, sessionId: unknown, csrfCookie: unknown) {
+    /** An explicit bearer takes precedence over a session cookie. */
+    const authorization = request.headers.get('authorization');
+    if (authorization !== null) return (await authenticateBearer(authorization)) ? 200 : 401;
+    /** The session must belong to the trusted issuer and configured provider party. */
+    const session = sessions.read(sessionId);
+    if (!session) return 401;
+    if (!isAppProviderAdmin(session)) return 403;
+    if (!hasValidCsrf(request, csrfCookie, session.csrf)) return 403;
+    return 200;
+  }
+
   return new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
     .use(
+      appInstallationRoutes(
+        pqs,
+        ledger,
+        provider.partyId,
+        async (request, sessionId, csrfCookie) => {
+          /** Explicit bearer credentials take precedence over a browser session. */
+          const authorization = request.headers.get('authorization');
+          if (authorization !== null)
+            return (await authenticateBearer(authorization))?.partyId ?? null;
+          /** Browser sessions require CSRF for writes, including customer cancellations. */
+          const session = sessions.read(sessionId);
+          if (!session) return null;
+          return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
+        },
+        authorizeAppProvider,
+      ),
+    )
+    .use(
       oidcTenantRoutes(
         registrations,
         options.allowHttp,
         discoverClient,
-        /** Authorizes an explicit AppProvider bearer or an admin session with CSRF on mutations. */
-        async (request, sessionId, csrfCookie) => {
-          const authorization = request.headers.get('authorization');
-          if (authorization !== null) {
-            const config = await discover();
-            verifyBearer ??= createAdminBearerVerifier(
-              config.serverMetadata(),
-              provider,
-              options.adminBearer,
-            );
-            return (await verifyBearer(authorization)) ? 200 : 401;
-          }
-          const session = sessions.read(sessionId);
-          if (!session) return 401;
-          if (!isAppProviderAdmin(session)) return 403;
-          if (
-            request.method !== 'GET' &&
-            request.method !== 'HEAD' &&
-            (session.csrf !== csrfCookie || session.csrf !== request.headers.get('x-xsrf-token'))
-          )
-            return 403;
-          return 200;
-        },
+        authorizeAppProvider,
         /** Revokes sessions and unfinished browser logins belonging to this registration. */
         (registration) => {
           sessions.revokeWhere((session) => session.registration === registration);
