@@ -1,9 +1,7 @@
 import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
-import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
 import {
   AllocationRequest,
   type AllocationRequestView,
@@ -11,13 +9,8 @@ import {
 import {
   Allocation,
   type AllocationSpecification,
-  SettlementFactory,
   type SettlementInfo,
 } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import {
-  ChoiceContext,
-  type ExtraArgs,
-} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { readPostgresConfig } from '../src/config/postgres';
@@ -32,6 +25,10 @@ import { connectLedger } from '../src/integrations/ledger/connect';
 import { exerciseChoice } from '../src/integrations/ledger/exercise';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
+import {
+  createTokenRegistry,
+  mergeDisclosedContracts,
+} from '../src/integrations/token-registry/client';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 import { findActiveLicenses } from '../src/modules/licenses';
 import { waitForPqs } from './fixtures/pqs';
@@ -689,21 +686,6 @@ function epochMicros(timestamp: string): number {
   return Date.parse(timestamp) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
 }
 
-type FactoryContext = {
-  factoryId: string;
-  choiceContext: {
-    choiceContextData: unknown;
-    disclosedContracts: LedgerCommonSchemas['DisclosedContract'][];
-  };
-};
-
-function extraArgsFromFactory({ choiceContext }: FactoryContext): ExtraArgs {
-  return {
-    context: ChoiceContext.decoder.runWithException(choiceContext.choiceContextData),
-    meta: { values: {} },
-  };
-}
-
 function toWalletAllocationV2Request(
   settlement: SettlementInfo,
   allocation: AllocationSpecification,
@@ -734,9 +716,9 @@ function toWalletAllocationV2Request(
 
 test('Matches a real wallet allocation and observes completed renewal in PQS', async () => {
   const walletUrl = process.env.APP_USER_WALLET_API_URL;
-  const registryUrl = process.env.TOKEN_REGISTRY_URL;
+  const registry = createTokenRegistry();
   const token = process.env.APP_USER_TOKEN;
-  if (!walletUrl || !registryUrl || !token) throw new Error('Missing integration token services');
+  if (!walletUrl || !token) throw new Error('Missing integration wallet settings');
 
   const requestId = await createRequest();
   const installId = await exerciseChoice(provider, {
@@ -762,10 +744,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
-    const { adminId } = await tokenApi<{ adminId: string }>(
-      registryUrl,
-      '/registry/metadata/v1/info',
-    );
+    const adminId = await registry.getRegistryAdminId();
     const renewalArgument = {
       requestId: randomUUID(),
       licenseFeeInstrumentId: { admin: adminId, id: 'Amulet' },
@@ -853,72 +832,48 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       instrumentId: side.instrumentId,
       meta: side.meta,
     };
-    const emptyExtraArgs = { context: { values: {} }, meta: { values: {} } };
-    const settlementContext = await tokenApi<FactoryContext>(
-      registryUrl,
-      '/registry/allocation/v2/settlement-factory',
-      {
-        choiceArguments: {
-          settlement: allocation.payload.settlement,
-          transferLegs: [transferLeg],
-          allocations: [
-            { allocationCid: allocationId, extraTransferLegSides: [], nextIterationFunding: null },
+    const [allocationContext, settlementContext] = await Promise.all([
+      registry.getAllocationFactoryContext({
+        settlement: allocation.payload.settlement,
+        allocation: {
+          ...specification,
+          authorizer: { owner: providerParty, provider: null, id: '' },
+          transferLegSides: [
+            {
+              ...side,
+              side: 'ReceiverSide',
+              otherside: specification.authorizer,
+            },
           ],
-          actors: [providerParty],
-          extraArgs: emptyExtraArgs,
         },
-        excludeDebugFields: true,
-      },
-    );
-    const allocationFactoryContext = await tokenApi<FactoryContext>(
-      registryUrl,
-      '/registry/allocation-instruction/v2/allocation-factory',
-      {
-        choiceArguments: {
-          settlement: allocation.payload.settlement,
-          allocation: {
-            ...specification,
-            authorizer: { owner: providerParty, provider: null, id: '' },
-            transferLegSides: [
-              {
-                ...side,
-                side: 'ReceiverSide',
-                otherside: specification.authorizer,
-              },
-            ],
-          },
-          inputHoldingCids: [],
-          requestedAt: new Date().toISOString(),
-          actors: [providerParty],
-          extraArgs: emptyExtraArgs,
-        },
-        excludeDebugFields: true,
-      },
-    );
-    const disclosures = Array.from(
-      new Map(
-        [
-          ...settlementContext.choiceContext.disclosedContracts,
-          ...allocationFactoryContext.choiceContext.disclosedContracts,
-        ].map((disclosure) => [disclosure.contractId, disclosure]),
-      ).values(),
-    );
+        inputHoldingCids: [],
+        requestedAt: new Date().toISOString(),
+        actors: [providerParty],
+      }),
+      registry.getSettlementFactoryContext({
+        settlement: allocation.payload.settlement,
+        transferLegs: [transferLeg],
+        allocations: [
+          { allocationCid: allocationId, extraTransferLegSides: [], nextIterationFunding: null },
+        ],
+        actors: [providerParty],
+      }),
+    ]);
     const replacementId = await exerciseChoice(provider, {
       contractId: renewalId,
       choice: LicenseRenewalRequest.LicenseRenewalRequest_CompleteRenewal,
       argument: {
         allocationCid: allocationId,
-        allocationFactory: ContractId(AllocationFactory).decoder.runWithException(
-          allocationFactoryContext.factoryId,
-        ),
-        allocationExtraArgs: extraArgsFromFactory(allocationFactoryContext),
-        settlementFactory: ContractId(SettlementFactory).decoder.runWithException(
-          settlementContext.factoryId,
-        ),
+        allocationFactory: allocationContext.factoryId,
+        allocationExtraArgs: allocationContext.extraArgs,
+        settlementFactory: settlementContext.factoryId,
         licenseCid: licenseId,
-        extraArgs: extraArgsFromFactory(settlementContext),
+        extraArgs: settlementContext.extraArgs,
       },
-      disclosedContracts: disclosures,
+      disclosedContracts: mergeDisclosedContracts(
+        allocationContext.disclosedContracts,
+        settlementContext.disclosedContracts,
+      ),
       commandId: randomUUID(),
       actAs: [providerParty],
     });
