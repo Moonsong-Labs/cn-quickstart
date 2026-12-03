@@ -749,27 +749,106 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
-    const adminId = await registry.getRegistryAdminId();
-    const renewalArgument = {
-      requestId: randomUUID(),
-      licenseFeeInstrumentId: { admin: adminId, id: 'Amulet' },
-      licenseFeeAmount: '1.0000000000',
-      licenseExtensionDuration: { microseconds: '86400000000' },
-      requestedAt: original.payload.expiresAt,
-      settleBefore: new Date(Date.now() + 7_200_000).toISOString(),
-      description: 'Real allocation integration',
-    };
-    const renewalId = await exerciseChoice(provider, {
-      contractId: licenseId,
-      choice: License.License_Renew,
-      argument: renewalArgument,
-      commandId: randomUUID(),
-      actAs: [providerParty],
+    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+    const app = createApp(
+      { ledger: provider, application, pqs, registry },
+      { port: 8081, apiDocsEnabled: false },
+    );
+    const login = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        body: new URLSearchParams({ username: 'app-provider' }),
+      }),
+    );
+    expect(login.status).toBe(302);
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+
+    const renewalDescription = `HTTP renewal integration ${randomUUID()}`;
+    const renewalStartedAt = Date.now();
+    const renewalCommandId = randomUUID();
+    const renewalResponse = await app.handle(
+      new Request(
+        `http://localhost/licenses/${encodeURIComponent(licenseId)}:renew?commandId=${renewalCommandId}`,
+        {
+          method: 'POST',
+          headers: { cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            licenseFeeCc: 1.25,
+            licenseExtensionDuration: 'P1D',
+            settleBeforeDuration: 'PT2H',
+            description: renewalDescription,
+          }),
+        },
+      ),
+    );
+    expect(renewalResponse.status).toBe(201);
+    expect(await renewalResponse.text()).toBe('');
+
+    await waitForPqs(`renewal request ${renewalDescription}`, async () => {
+      const licenses = await findActiveLicenses(pqs, providerParty);
+      return licenses.some(
+        ({ license, renewals }) =>
+          license.contractId === licenseId &&
+          renewals.some(({ renewal }) => renewal.payload.description === renewalDescription),
+      );
     });
+    const requestedRenewal = (await findActiveLicenses(pqs, providerParty))
+      .find(({ license }) => license.contractId === licenseId)
+      ?.renewals.find(({ renewal }) => renewal.payload.description === renewalDescription);
+    if (!requestedRenewal) throw new Error('Renewal request missing from PQS after HTTP response');
+    const expectedRequestedAt = requestedRenewal.renewal.payload.requestedAt;
+    const expectedSettleBefore = requestedRenewal.renewal.payload.settleBefore;
+    expect(requestedRenewal.renewal.payload.licenseFeeAmount).toBe('1.2500000000');
+    expect(requestedRenewal.renewal.payload.licenseExtensionDuration.microseconds).toBe(
+      '86400000000',
+    );
+    expect(Date.parse(expectedRequestedAt)).toBeGreaterThanOrEqual(renewalStartedAt - 1_000);
+    expect(Date.parse(expectedRequestedAt)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(expectedSettleBefore) - Date.parse(expectedRequestedAt)).toBe(7_200_000);
+
+    const licensesResponse = await app.handle(
+      new Request('http://localhost/licenses', { headers: { cookie } }),
+    );
+    expect(licensesResponse.status).toBe(200);
+    const licensesBody = (await licensesResponse.json()) as Array<{
+      contractId: string;
+      renewalRequests: Array<{
+        licenseFeeAmount: number;
+        licenseExtensionDuration: string;
+        requestedAt: string;
+        settleBefore: string;
+        description: string;
+        requestId: string;
+      }>;
+    }>;
+    const licenseResponse = licensesBody.find(({ contractId }) => contractId === licenseId);
+    const renewalResponseBody = licenseResponse?.renewalRequests.find(
+      ({ description }) => description === renewalDescription,
+    );
+    expect(renewalResponseBody).toMatchObject({
+      licenseFeeAmount: 1.25,
+      licenseExtensionDuration: '1 days',
+      requestedAt: expectedRequestedAt,
+      settleBefore: expectedSettleBefore,
+      description: renewalDescription,
+    });
+    expect(renewalResponseBody?.requestId).toEqual(expect.any(String));
+
+    const renewalId = requestedRenewal.renewal.contractId;
+    const terms = requestedRenewal.renewal.payload;
     const siblingId = await exerciseChoice(provider, {
       contractId: licenseId,
       choice: License.License_Renew,
-      argument: renewalArgument,
+      argument: {
+        requestId: terms.requestId,
+        licenseFeeInstrumentId: terms.licenseFeeInstrumentId,
+        licenseFeeAmount: terms.licenseFeeAmount,
+        licenseExtensionDuration: terms.licenseExtensionDuration,
+        requestedAt: terms.requestedAt,
+        settleBefore: terms.settleBefore,
+        description: terms.description,
+      },
       commandId: randomUUID(),
       actAs: [providerParty],
     });
@@ -899,6 +978,27 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(
       renewed?.renewals.map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]),
     ).toEqual(pending.filter(([id]) => id !== renewalId));
+
+    /** Exercises the expiry route against the same authenticated provider session. */
+    const expiration = await app.handle(
+      new Request(
+        `http://localhost/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
+        {
+          method: 'POST',
+          headers: { cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ meta: {} }),
+        },
+      ),
+    );
+    expect(expiration.status).toBe(500);
+    expect(expiration.headers.get('content-type')).toMatch(/^application\/problem\+json/);
+    expect(await expiration.json()).toEqual({ message: 'Internal Server Error' });
+    expect(await findActiveById(pqs, License, replacementId)).toBeDefined();
+    expect(
+      (await snapshot(provider, providerParty, License.templateId)).some(
+        ({ contractId }) => contractId === replacementId,
+      ),
+    ).toBe(true);
   } finally {
     await pqs.end();
   }
