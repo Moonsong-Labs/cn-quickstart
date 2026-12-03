@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
-import { DatabaseError, Pool } from 'pg';
+import { Pool } from 'pg';
 import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
 import {
   AllocationRequest,
@@ -31,10 +31,10 @@ import { createLedgerClient } from '../src/integrations/ledger/client';
 import { connectLedger } from '../src/integrations/ledger/connect';
 import { exerciseChoice } from '../src/integrations/ledger/exercise';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { SqlState } from '../src/integrations/postgres/sqlstate';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 import { findActiveLicenses } from '../src/modules/licenses';
+import { waitForPqs } from './fixtures/pqs';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
@@ -100,34 +100,23 @@ async function snapshot(
 }
 
 // Only wait for updates that PQS indexes. The global ledger end also counts other updates.
-async function waitForPqs(
+async function waitForActivePqsContracts(
   pool: Pool,
   contractIds: string[],
   timeoutMs = PQS_VISIBILITY_TIMEOUT_MS,
 ) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    // An active contract may also appear through one or more interface views.
-    const contracts = await pool
-      .query('SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])', [
-        contractIds,
-      ])
-      .catch((error: unknown) => {
-        if (!(error instanceof DatabaseError)) throw error;
-        if (error.code === SqlState.UNDEFINED_TABLE || error.code === SqlState.UNDEFINED_FUNCTION)
-          return { rows: [] };
-        // PQS can replace active() while PostgreSQL is planning the first lookup.
-        if (
-          error.code === SqlState.INTERNAL_ERROR &&
-          /^cache lookup failed for function \d+$/.test(error.message)
-        )
-          return { rows: [] };
-        throw error;
-      });
-    if (contracts.rows.length === contractIds.length) return;
-    await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
-  }
-  throw new Error('Contracts did not become active in PQS');
+  await waitForPqs(
+    `active contracts ${contractIds.join(', ')}`,
+    async () => {
+      // An active contract may also appear through one or more interface views.
+      const { rows } = await pool.query(
+        'SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])',
+        [contractIds],
+      );
+      return rows.length === contractIds.length;
+    },
+    { timeoutMs, pollIntervalMs: VISIBILITY_POLL_INTERVAL_MS, retrySchemaErrors: 'standard' },
+  );
 }
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
@@ -226,7 +215,7 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
   const app = createApp({ ledger: provider, application, pqs }, { port: 0, apiDocsEnabled: false });
   try {
     // Wait for both fixtures independently of the endpoint whose party filter is under test.
-    await waitForPqs(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
+    await waitForActivePqsContracts(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
     app.listen({ hostname: '127.0.0.1', port: 0 });
     const origin = app.server?.url;
     if (!origin) throw new Error('The backend did not start listening');
@@ -342,7 +331,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
   const pqs = new Pool(readPostgresConfig());
   try {
     // The first indexed test contract also proves PQS has caught up with onboarding.
-    await waitForPqs(pqs, [created.licenseId], PQS_STARTUP_TIMEOUT_MS);
+    await waitForActivePqsContracts(pqs, [created.licenseId], PQS_STARTUP_TIMEOUT_MS);
     const licenseKey = { provider: providerParty, user: userParty, uuid: payload.uuid };
     let activeLicenses = await listActiveByKey(pqs, License, licenseKey);
     const pqsLicense = activeLicenses.find(({ contractId }) => contractId === created.licenseId);
@@ -389,7 +378,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       user: userParty,
       requestId: renewalArgument.requestId,
     };
-    await waitForPqs(pqs, renewalIds);
+    await waitForActivePqsContracts(pqs, renewalIds);
     const activeRenewals = await listActiveByKey(pqs, LicenseRenewalRequest, renewalKey);
     expect(activeRenewals.map(({ contractId }) => contractId.toString()).sort()).toEqual(
       renewalIds.map(String).sort(),
@@ -769,7 +758,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
   });
   const pqs = new Pool(readPostgresConfig());
   try {
-    await waitForPqs(pqs, [licenseId]);
+    await waitForActivePqsContracts(pqs, [licenseId]);
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
@@ -800,7 +789,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       commandId: randomUUID(),
       actAs: [providerParty],
     });
-    await waitForPqs(pqs, [renewalId, siblingId]);
+    await waitForActivePqsContracts(pqs, [renewalId, siblingId]);
     const before = (await findActiveLicenses(pqs, providerParty)).find(
       ({ license }) => license.contractId === licenseId,
     );
@@ -839,7 +828,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const returnedId = allocated.output.allocation_cid;
     if (!returnedId) throw new Error('Wallet did not return a completed allocation');
     const allocationId = ContractId(Allocation).decoder.runWithException(returnedId);
-    await waitForPqs(pqs, [allocationId]);
+    await waitForActivePqsContracts(pqs, [allocationId]);
     const allocation = await findActiveById(pqs, Allocation, allocationId);
     if (!allocation) throw new Error('Funded V2 allocation missing from PQS');
     expect(allocation.payload.settlement).toEqual(settlement);
@@ -934,7 +923,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       actAs: [providerParty],
     });
     expect(replacementId).not.toBe(licenseId);
-    await waitForPqs(pqs, [replacementId]);
+    await waitForActivePqsContracts(pqs, [replacementId]);
     const replacement = await findActiveById(pqs, License, replacementId);
     expect(replacement?.payload).toEqual({ ...original.payload, expiresAt: expect.any(String) });
     expect(Date.parse(replacement?.payload.expiresAt ?? '')).toBeGreaterThanOrEqual(

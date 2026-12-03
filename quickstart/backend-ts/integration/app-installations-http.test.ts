@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { DatabaseError, Pool } from 'pg';
+import { Pool } from 'pg';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { readPostgresConfig } from '../src/config/postgres';
@@ -8,19 +8,8 @@ import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing';
 import { createLedgerClient } from '../src/integrations/ledger/client';
 import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { SqlState } from '../src/integrations/postgres/sqlstate';
 import { createAppInstallRequest } from '../src/modules/app-installations';
-
-/** Waits for PQS to index the ledger transition under test. */
-async function waitForPqs(description: string, check: () => Promise<boolean>, timeoutMs = 30_000) {
-  /** Gives a slow indexer time to observe the relevant transaction. */
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await Bun.sleep(250);
-  }
-  throw new Error(`PQS did not index ${description} within ${timeoutMs} ms`);
-}
+import { waitForPqs } from './fixtures/pqs';
 
 /** Checks a known contract ID without requiring PQS to have indexed its template yet. */
 async function isActiveInPqs(pqs: Pool, contractId: string) {
@@ -159,27 +148,10 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
       expect(matches).toHaveLength(1);
       /** Uses the real contract ID in all subsequent HTTP operations. */
       const contractId = matches[0].contractId;
-      await waitForPqs(
-        'the new installation request',
-        () =>
-          isActiveInPqs(pqs, contractId).catch((error: unknown) => {
-            if (!(error instanceof DatabaseError)) throw error;
-            if (
-              error.code === SqlState.UNDEFINED_TABLE ||
-              error.code === SqlState.UNDEFINED_COLUMN ||
-              error.code === SqlState.UNDEFINED_FUNCTION
-            )
-              return false;
-            // PQS can replace active() while PostgreSQL is planning the first lookup.
-            if (
-              error.code === SqlState.INTERNAL_ERROR &&
-              /^cache lookup failed for function \d+$/.test(error.message)
-            )
-              return false;
-            throw error;
-          }),
+      await waitForPqs('the new installation request', () => isActiveInPqs(pqs, contractId), {
         timeoutMs,
-      );
+        retrySchemaErrors: 'include-undefined-column',
+      });
       return { contractId, provider: providerParty, user: userParty, meta: { data: metadata } };
     }
 
