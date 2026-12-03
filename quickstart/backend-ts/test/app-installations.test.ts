@@ -220,7 +220,7 @@ test('Reports a lost ledger response as a LedgerApiError', async () => {
     ).catch((error: unknown) => error);
     if (!(result instanceof LedgerApiError)) throw new Error('Expected a ledger failure');
     expect(result.commandId).toBe('lost-response-command');
-    expect(result.cause).toBeDefined();
+    expect(result.cause).toBeInstanceOf(Error);
     expect(submissions).toEqual(['POST /v2/commands/submit-and-wait']);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
