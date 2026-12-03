@@ -260,24 +260,6 @@ test('Shared-secret registration rejects an empty username', async () => {
   expect(await response.json()).toEqual({ message: 'Username must not be empty' });
 });
 
-/** Rejects malformed optional issuer metadata in shared-secret mode. */
-test('Shared-secret registration rejects an invalid nonempty issuer URL', async () => {
-  /** Provides an isolated application and its registration helpers. */
-  const { login, register } = setup();
-  /** Authenticates the administrator submitting the invalid registration. */
-  const admin = await login('app-provider');
-  /** Captures the rejected registration response through the HTTP endpoint. */
-  const response = await register(admin, {
-    tenantId: 'AppUser',
-    partyId: 'customer::123',
-    users: ['Alice'],
-    issuerUrl: 'not a URL',
-  });
-
-  expect(response.status).toBe(400);
-  expect(await response.json()).toEqual({ message: 'Invalid issuer URL' });
-});
-
 /** Checks that registration, listing, and login expose the same optional wallet URL. */
 test.each(['', ' ', 'https://wallet.example/pay'])(
   'Shared-secret wallet URL stays consistent for "%s"',
@@ -318,14 +300,14 @@ test('Shared-secret creation returns the same null client and issuer as the list
   const { login, register, list } = setup();
   /** Authenticates the administrator allowed to register tenants. */
   const admin = await login('app-provider');
-  /** Sends a client and issuer that shared-secret mode does not store. */
+  /** Sends a client id and a malformed issuer. Shared-secret mode stores neither. */
   const first = {
     tenantId: 'TenantA',
     partyId: 'party-a',
     users: ['alice'],
     walletUrl: 'http://wallet.localhost:2000',
     clientId: 'shared-client',
-    issuerUrl: 'https://issuer.example/realms/a',
+    issuerUrl: 'not a URL',
   };
   /** Sends the empty client and issuer the Tenants form submits in shared-secret mode. */
   const second = {
@@ -385,10 +367,6 @@ test('Shared-secret validates input before reporting a tenant ID conflict', asyn
   expect(await missingUsers.json()).toEqual({
     message: 'At least one User is required in shared-secret mode',
   });
-  /** A malformed optional issuer must also be validated before the ID conflict. */
-  const invalidIssuer = await register(admin, { ...tenant, issuerUrl: 'not a URL' });
-  expect(invalidIssuer.status).toBe(400);
-  expect(await invalidIssuer.json()).toEqual({ message: 'Invalid issuer URL' });
   /** Valid input still reports the existing tenant ID as a conflict. */
   const duplicate = await register(admin, tenant);
   expect(duplicate.status).toBe(409);

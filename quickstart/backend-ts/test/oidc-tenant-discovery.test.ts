@@ -183,12 +183,13 @@ test('Two OIDC tenants with the same clientId on different issuers are created a
   );
   /** Identifies the client both tenants are allowed to share. */
   const clientId = 'shared-client';
-  /** Builds a registration for one issuer. */
+  /** Builds the registration that the Tenants form sends for one issuer. */
   const payload = (tenantId: string, issuerPath: string) => ({
     tenantId,
     partyId: `${tenantId}-party`,
     clientId,
     issuerUrl: `${server.url.origin}${issuerPath}`,
+    users: [],
   });
   try {
     /** Submits one tenant registration and returns its JSON body. */

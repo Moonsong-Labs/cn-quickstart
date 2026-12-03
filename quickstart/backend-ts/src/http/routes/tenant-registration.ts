@@ -3,7 +3,6 @@ import type { resolveSharedSecretUser } from '../../auth/shared-secret-user';
 import {
   assertTenantIdAvailable,
   externalTenantFields,
-  optionalTenantUrl,
   type SharedSecretTenant,
   validateSharedSecretUsers,
 } from '../../modules/tenants';
@@ -60,8 +59,6 @@ export function tenantRegistrationRoutes(
       ({ body }) => {
         /** Validates the tenant identity and optional wallet shared by both modes. */
         const fields = externalTenantFields(body);
-        /** Rejects a malformed issuer, then returns null for it so create matches the list. */
-        optionalTenantUrl(body.issuerUrl, 'issuer');
         /** Validates local users before checking whether the tenant ID is available. */
         const users = validateSharedSecretUsers(body.users, tenants);
         assertTenantIdAvailable(fields.tenantId, tenants);

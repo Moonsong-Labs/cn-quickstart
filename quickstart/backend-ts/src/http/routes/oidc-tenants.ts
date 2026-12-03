@@ -107,7 +107,8 @@ export function oidcTenantRoutes(
         // Another request may have registered the same tenant while discovery was in flight.
         assertOidcTenantAvailable(entry, registrationId, registrations);
         registrations.set(registrationId, { tenant: entry, config });
-        return status(201, { ...entry, users: body.users ?? null });
+        /** Returns null users so create matches the list. The Tenants form sends an empty array. */
+        return status(201, { ...entry, users: null });
       },
       {
         body: t.Object({
