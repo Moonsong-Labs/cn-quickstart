@@ -10,17 +10,12 @@ import { Page, PageBody } from '../components/Page';
 import type { Client, FeatureFlags, LoginLink } from '../openapi';
 import { useToast } from '../stores/toastStore';
 
-const RETRY_DELAY_MS = 2000;
-
 const LoginView: React.FC = () => {
   const [loginLinks, setLoginLinks] = useState<LoginLink[]>([]);
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null);
   const { displayError } = useToast();
 
   useEffect(() => {
-    let unmounted = false;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let reported = false;
     const fetchLoginLinks = async () => {
       try {
         const client: Client = await api.getClient();
@@ -34,25 +29,15 @@ const LoginView: React.FC = () => {
       try {
         const client: Client = await api.getClient();
         const response = await client.getFeatureFlags();
-        if (unmounted) return;
         setFeatureFlags(response.data);
         if (response.data.authMode === 'oauth2') {
           await fetchLoginLinks();
         }
       } catch {
-        if (unmounted) return;
-        if (!reported) {
-          displayError('Error fetching feature flags');
-          reported = true;
-        }
-        retry = setTimeout(() => void fetchFeatureFlags(), RETRY_DELAY_MS);
+        displayError('Error fetching feature flags');
       }
     };
     void fetchFeatureFlags();
-    return () => {
-      unmounted = true;
-      clearTimeout(retry);
-    };
   }, [displayError]);
 
   // No form until the auth mode is known: a guess can show the wrong one.

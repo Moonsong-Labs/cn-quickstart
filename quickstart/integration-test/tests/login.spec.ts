@@ -66,23 +66,12 @@ test.describe('Authentication setup', () => {
   });
 });
 
-test('Login page waits for the auth mode after a failed feature-flags query', async ({ page }) => {
-  let failed = false;
+test('Login page shows no form while the auth mode is unknown', async ({ page }) => {
   await page.route(
     (url) => url.pathname === '/api/feature-flags',
-    (route) => {
-      if (failed) return route.continue();
-      failed = true;
-      return route.fulfill({ status: 502 });
-    },
-  );
-  const failure = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/feature-flags' && response.status() === 502,
+    (route) => route.fulfill({ status: 502 }),
   );
   await page.goto(APP_PROVIDER_LOGIN_URL);
-  await failure;
-  // Count once. An auto-retrying assertion passes when the next query replaces a guessed form.
-  expect(await page.getByRole('button', { name: 'Sign in', exact: true }).count()).toBe(0);
-  await expect(page.getByRole('link', { name: 'AppProvider' })).toBeVisible();
+  await expect(page.getByText('Error: Error fetching feature flags')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
 });
