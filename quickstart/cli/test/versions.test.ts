@@ -411,6 +411,7 @@ describe('runVersionsSync', () => {
     await writeFile(join(source, 'vendored.dar'), 'new');
     await writeFile(join(source, 'unused.dar'), 'unused');
     await writeFile(join(target, 'vendored.dar'), 'old');
+    /** Context with a scripted tag lookup so the Splice bump updates `links.csv` before copying DARs. */
     const context: CommandContext = {
       io: scriptedIo([]).io,
       env: {},
@@ -418,7 +419,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
