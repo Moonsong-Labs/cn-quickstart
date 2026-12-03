@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ContractId } from '@daml/types';
 import type { Pool } from 'pg';
 import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
@@ -6,6 +7,11 @@ import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
+import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
+import { type RenewalInput, renewalTimestamps } from './renewal-input.ts';
+
+/** Resolves the administrator of the instrument used to pay the renewal fee. */
+export type RenewalRegistry = Pick<ReturnType<typeof createTokenRegistry>, 'getRegistryAdminId'>;
 
 export interface LicenseRenewalRequestWithAllocationCid {
   renewal: Contract<LicenseRenewalRequest>;
@@ -213,4 +219,42 @@ export async function expireLicense(
     readAs: [providerParty],
   });
   return 'expired';
+}
+
+/** Creates a renewal request without consuming the license. */
+export async function requestLicenseRenewal(
+  pool: Pool,
+  ledger: LedgerConnection,
+  registry: RenewalRegistry | undefined,
+  providerParty: string,
+  contractId: string,
+  commandId: string,
+  input: RenewalInput,
+) {
+  if (!renewalTimestamps(input.settlementMicros)) return 'invalid-deadline';
+  const license = await findActiveById(pool, License, contractId);
+  if (!license) return 'missing';
+  if (license.payload.provider !== providerParty) return 'forbidden';
+  if (!registry) throw new Error('Token Registry is not configured');
+
+  const admin = await registry.getRegistryAdminId();
+  // Start the settlement window after retrieving the contracts and registry metadata.
+  const timestamps = renewalTimestamps(input.settlementMicros);
+  if (!timestamps) return 'invalid-deadline';
+  await exerciseChoice(ledger, {
+    contractId: license.contractId,
+    choice: License.License_Renew,
+    argument: {
+      requestId: randomUUID(),
+      licenseFeeInstrumentId: { admin, id: 'Amulet' },
+      licenseFeeAmount: input.feeAmount,
+      licenseExtensionDuration: { microseconds: input.extensionMicros },
+      ...timestamps,
+      description: input.description,
+    },
+    commandId,
+    actAs: [providerParty],
+    readAs: [providerParty],
+  });
+  return 'created';
 }

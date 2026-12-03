@@ -5,6 +5,7 @@ import { loadConfig } from './config/env.ts';
 import { readPostgresConfig } from './config/postgres.ts';
 import { connectLedger } from './integrations/ledger/connect.ts';
 import { LedgerApiError } from './integrations/ledger/error.ts';
+import { createTokenRegistry } from './integrations/token-registry/client.ts';
 
 /**
  * Loads configuration, connects to the Ledger, and verifies that the authenticated user
@@ -14,6 +15,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   const config = loadConfig(env);
   const application = readApplicationConfig(env);
   const postgres = readPostgresConfig(env);
+  const registry = env.TOKEN_REGISTRY_URL === undefined ? undefined : createTokenRegistry(env);
   const ledger = await connectLedger(env);
   const { user } = await ledger.client.get('/v2/authenticated-user').catch((cause: unknown) => {
     throw new LedgerApiError('Failed to verify Ledger API identity', { cause });
@@ -32,7 +34,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
       .catch((cause: unknown) => {
         throw new Error('Failed to verify PQS database', { cause });
       });
-    return { app: createApp({ ledger, application, pqs }, config), config, pqs };
+    return { app: createApp({ ledger, application, pqs, registry }, config), config, pqs };
   } catch (error) {
     await pqs.end();
     throw error;

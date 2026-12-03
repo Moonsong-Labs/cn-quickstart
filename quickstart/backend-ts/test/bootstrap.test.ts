@@ -97,6 +97,10 @@ test('Rejects invalid startup settings before contacting the Ledger API', async 
     [{ PORT: '0' }, 'PORT must be an integer'],
     [{ APP_PROVIDER_PARTY: undefined }, 'APP_PROVIDER_PARTY is required'],
     [{ POSTGRES_HOST: undefined }, 'POSTGRES_HOST is required'],
+    [
+      { TOKEN_REGISTRY_URL: 'ftp://example.test' },
+      'TOKEN_REGISTRY_URL must be an absolute HTTP or HTTPS URL',
+    ],
     [{ LEDGER_API_URL: undefined }, 'LEDGER_API_URL is required'],
     [{ APP_PROVIDER_BACKEND_USER_TOKEN: undefined }, 'APP_PROVIDER_BACKEND_USER_TOKEN is required'],
   ] as const) {
