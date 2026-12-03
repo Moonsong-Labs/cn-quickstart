@@ -31,6 +31,7 @@ import { createLedgerClient } from '../src/integrations/ledger/client';
 import { connectLedger } from '../src/integrations/ledger/connect';
 import { exerciseChoice } from '../src/integrations/ledger/exercise';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
+import { SqlState } from '../src/integrations/postgres/sqlstate';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 import { findActiveLicenses } from '../src/modules/licenses';
@@ -113,9 +114,13 @@ async function waitForPqs(
       ])
       .catch((error: unknown) => {
         if (!(error instanceof DatabaseError)) throw error;
-        if (error.code === '42P01' || error.code === '42883') return { rows: [] };
+        if (error.code === SqlState.UNDEFINED_TABLE || error.code === SqlState.UNDEFINED_FUNCTION)
+          return { rows: [] };
         // PQS can replace active() while PostgreSQL is planning the first lookup.
-        if (error.code === 'XX000' && /^cache lookup failed for function \d+$/.test(error.message))
+        if (
+          error.code === SqlState.INTERNAL_ERROR &&
+          /^cache lookup failed for function \d+$/.test(error.message)
+        )
           return { rows: [] };
         throw error;
       });

@@ -8,6 +8,7 @@ import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing';
 import { createLedgerClient } from '../src/integrations/ledger/client';
 import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
+import { SqlState } from '../src/integrations/postgres/sqlstate';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 
 /** Waits for PQS to index the ledger transition under test. */
@@ -163,10 +164,15 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
         () =>
           isActiveInPqs(pqs, contractId).catch((error: unknown) => {
             if (!(error instanceof DatabaseError)) throw error;
-            if (['42P01', '42703', '42883'].includes(error.code ?? '')) return false;
+            if (
+              error.code === SqlState.UNDEFINED_TABLE ||
+              error.code === SqlState.UNDEFINED_COLUMN ||
+              error.code === SqlState.UNDEFINED_FUNCTION
+            )
+              return false;
             // PQS can replace active() while PostgreSQL is planning the first lookup.
             if (
-              error.code === 'XX000' &&
+              error.code === SqlState.INTERNAL_ERROR &&
               /^cache lookup failed for function \d+$/.test(error.message)
             )
               return false;
