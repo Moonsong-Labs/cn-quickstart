@@ -1,18 +1,18 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { expect, test } from 'bun:test';
 import { ContractId } from '@daml/types';
-import type { AllocationFactory_Allocate } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
+import { expect, test } from 'vitest';
+import type { AllocationFactory_Allocate } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
   Allocation,
   type SettlementFactory_SettleBatch,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import { readTokenRegistryUrl } from '../src/config/token-registry';
+} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
+import { readTokenRegistryUrl } from '../src/config/token-registry.ts';
 import {
   createTokenRegistry,
   mergeDisclosedContracts,
-} from '../src/integrations/token-registry/client';
+} from '../src/integrations/token-registry/client.ts';
 
 const adminId = 'registry::namespace';
 const meta = { values: {} };

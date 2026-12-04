@@ -6,12 +6,12 @@ import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-t
 import { Allocation } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
-import { License, LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing.ts';
 import {
-  findActiveLicenses,
-  type listLicenses,
-  type RenewalRegistry,
-} from '../src/modules/licenses/index.ts';
+  License,
+  LicenseRenewalRequest,
+  RenewalSettlementReference,
+} from '../src/daml/licensing.ts';
+import { findActiveLicenses, type RenewalRegistry } from '../src/modules/licenses/index.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
 
 const pools: Pool[] = [];
