@@ -20,3 +20,55 @@ services:
       - onboarding:/onboarding:ro
     entrypoint: ["/bin/sh"]
     command: ["/app/start-ts.sh"]
+    depends_on:
+      pqs-ready:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - --no-env-file
+        - -e
+        - |
+          const response = await fetch('http://127.0.0.1:' + process.env.PORT + '/health');
+          if (!response.ok) process.exit(1);
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+
+  nginx:
+    depends_on:
+      backend-service:
+        condition: service_healthy
+
+  register-app-user-tenant:
+    depends_on:
+      backend-service:
+        condition: service_healthy
+
+  pqs-ready:
+    image: "postgres:${POSTGRES_VERSION}"
+    env_file:
+      - ./docker/backend-service/env/app.env
+    environment:
+      PGCONNECT_TIMEOUT: "2"
+      PGOPTIONS: "-c statement_timeout=2000"
+    depends_on:
+      pqs-app-provider:
+        condition: service_started
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        for attempt in $$(seq 1 60); do
+          if psql -X -w -v ON_ERROR_STOP=1 \
+            -h "$$POSTGRES_HOST" -p "$$POSTGRES_PORT" \
+            -U "$$POSTGRES_USERNAME" -d "$$POSTGRES_DATABASE" \
+            -c 'SELECT contract_id, payload, contract_key FROM active() LIMIT 0' >/dev/null 2>&1; then
+            exit 0
+          fi
+          sleep 2
+        done
+        echo 'Timed out waiting for the AppProvider PQS schema (active()).' >&2
+        exit 1
