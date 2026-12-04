@@ -273,9 +273,9 @@ describe('OIDC callbacks and tenant permissions', () => {
             { ...browser, 'x-xsrf-token': token },
             { authorization: `Bearer ${providerAccessToken}` },
           ];
-          for (const [action, body] of [
+          for (const [path, body] of [
             [
-              'renew',
+              '/licenses/missing:renew',
               {
                 licenseFeeCc: 1,
                 licenseExtensionDuration: 'P1D',
@@ -284,28 +284,29 @@ describe('OIDC callbacks and tenant permissions', () => {
               },
             ],
             [
-              'complete-renewal',
+              '/licenses/missing:complete-renewal',
               { renewalRequestContractId: 'missing', allocationContractId: 'allocation' },
             ],
+            ['/license-renewal-requests/missing:withdraw', undefined],
           ] as const) {
-            const renew = (headers: Record<string, string>) =>
+            const mutate = (headers: Record<string, string>) =>
               app.handle(
-                new Request(`http://internal/licenses/missing:${action}?commandId=renew`, {
+                new Request(`http://internal${path}?commandId=renewal-action`, {
                   method: 'POST',
-                  headers: { 'content-type': 'application/json', ...headers },
+                  headers: body ? { 'content-type': 'application/json', ...headers } : headers,
                   body: JSON.stringify(body),
                 }),
               );
             query.mockClear();
-            expect((await renew(browser)).status).toBe(403);
+            expect((await mutate(browser)).status).toBe(403);
             expect(
-              (await renew({ ...browser, 'x-xsrf-token': token, authorization: 'Bearer invalid' }))
+              (await mutate({ ...browser, 'x-xsrf-token': token, authorization: 'Bearer invalid' }))
                 .status,
             ).toBe(401);
             expect(query).not.toHaveBeenCalled();
             for (const headers of authorizedHeaders) {
               query.mockResolvedValueOnce({ rows: [] } as never);
-              expect((await renew(headers)).status).toBe(404);
+              expect((await mutate(headers)).status).toBe(404);
             }
             expect(query).toHaveBeenCalledTimes(2);
           }

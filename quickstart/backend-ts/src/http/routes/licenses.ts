@@ -17,6 +17,7 @@ import {
   problemResponse,
 } from '../plugins/errors.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
+import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
 
 export const licensesPath = '/licenses';
 const expireSuffix = ':expire';
@@ -167,6 +168,7 @@ export function licenseRoutes(
   registry?: RenewalRegistry,
 ) {
   return new Elysia({ name: 'licenses' })
+    .use(licenseRenewalRequestRoutes(pqs, ledger, providerParty, authorizeAppProvider))
     .get(
       licensesPath,
       async ({ request, cookie: { JSESSIONID }, set }) => {
