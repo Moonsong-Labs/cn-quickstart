@@ -1,8 +1,8 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import {
@@ -15,8 +15,9 @@ import {
 } from '../lib/docker.ts';
 import { damlSdkVersion, dpmExecutable } from '../lib/dpm.ts';
 import type { Captured } from '../lib/exec.ts';
+import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
-import { readProject } from '../lib/project.ts';
+import { type Project, readProject } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { paint } from '../lib/style.ts';
@@ -72,7 +73,7 @@ function pinnedBun(projectDir: string): string | null {
 }
 
 /**
- * Check Docker, Compose, the Splice pin, and the advisory tools.
+ * Check Docker, Compose, the Splice pin, the LocalNet pin, and the advisory tools.
  * Required failures return 1. Warnings return 0. Every check is printed either way.
  */
 export async function runDoctor(ctx: CommandContext): Promise<number> {
@@ -108,6 +109,8 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
     checks.push({ kind: 'ok', name: 'Splice', detail: project.settings.splice });
   }
 
+  checks.push(localnetCheck(project));
+
   if (!project.hasEnvLocal) {
     checks.push({ kind: 'warn', name: '.env.local', detail: 'missing. Run qs setup' });
   } else if (!project.settings.partyHint) {
@@ -123,6 +126,36 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
 
   for (const check of checks) report(ctx, check);
   return checks.some((check) => check.kind === 'bad') ? 1 : 0;
+}
+
+/**
+ * Where LocalNet comes from. An explicit `LOCALNET_DIR` passes and is shown as is.
+ * Otherwise the `localnet` row of `links.csv` must be fetchable; a bad or missing row is a
+ * required failure, because `qs start` cannot fetch LocalNet. A valid pin shows its commit
+ * and whether the cache already holds it. Nothing is fetched.
+ */
+function localnetCheck(project: Project): Check {
+  if (project.settings.localnetDirExplicit) {
+    return { kind: 'ok', name: 'LocalNet', detail: `LOCALNET_DIR ${project.settings.localnetDir}` };
+  }
+  /** Reason the pin cannot be fetched, or null. */
+  const problem = localnetPinProblem(project.dir);
+  if (problem !== null) {
+    return {
+      kind: 'bad',
+      name: 'LocalNet',
+      detail: `${problem} Fix the localnet row in links.csv, or set LOCALNET_DIR`,
+    };
+  }
+  /** Pinned commit, which is the cache directory's name. */
+  const sha = basename(project.settings.localnetDir).slice(0, 12);
+  /** True when the cache already holds the pinned commit. */
+  const cached = existsSync(project.settings.localnetDir);
+  return {
+    kind: 'ok',
+    name: 'LocalNet',
+    detail: `${sha} ${cached ? 'cached' : 'fetched on the next start'}`,
+  };
 }
 
 /**

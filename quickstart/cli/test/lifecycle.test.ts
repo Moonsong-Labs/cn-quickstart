@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: 0BSD
 
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runInstallRequest } from '../src/commands/demo.ts';
-import { runClean, runRestart, runStart } from '../src/commands/stack.ts';
+import { runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
 /** Temp checkouts for this file. */
@@ -156,6 +156,20 @@ describe('runRestart', () => {
     expect(noted()).toContain('Unknown service: nope');
     expect(noted()).toContain('nginx');
   });
+
+  test('skips service validation during a cold-cache dry-run and prints the planned commands', async () => {
+    /** Recording runner whose capture must not be invoked when the LocalNet cache is absent. */
+    const fake = fakeRunner([{ code: 1 }]);
+    /** Cold-cache checkout configured for dry-run service restart. */
+    const { context, dir, noted } = await ctx(fake.runner);
+    context.dryRun = true;
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    expect(await runRestart(context, 'nginx')).toBe(0);
+    expect(noted()).toContain('Skipping service validation during dry-run');
+    expect(fake.calls.some((call) => call.cmd.includes('--services'))).toBe(false);
+    expect(fake.calls.some((call) => call.cmd.includes('rm'))).toBe(true);
+    expect(fake.calls.some((call) => call.cmd.includes('up'))).toBe(true);
+  });
 });
 
 /**
@@ -256,6 +270,24 @@ describe('runClean', () => {
     expect(downs[0]?.cmd).not.toContain('docker/create-app-install-request/compose.yaml');
     expect(downs[1]?.cmd).toContain('docker/create-app-install-request/compose.yaml');
     expect(downs[1]?.cmd.slice(-2)).toEqual(['down', '-v']);
+  });
+
+  test('stop and clean docker work by project name without fetching when the LocalNet cache is missing', async () => {
+    /** Docker info succeeds. Every later command succeeds. */
+    const fake = fakeRunner([{ code: 0 }]);
+    /** Checkout whose pinned cache was removed, as after a commit bump while offline. */
+    const { context, dir } = await ctx(fake.runner);
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    expect(await runStop(context)).toBe(0);
+    expect(await runClean(context, 'docker', false)).toBe(0);
+    expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
+    /** Every Compose `down`, in order: stop, then the two stacks of `clean docker`. */
+    const downs = fake.calls.filter((call) => call.cmd.includes('down')).map((call) => call.cmd);
+    expect(downs).toEqual([
+      ['docker', 'compose', '-p', 'quickstart', 'down'],
+      ['docker', 'compose', '-p', 'quickstart', 'down', '-v'],
+      ['docker', 'compose', '-p', 'create-app-install-request', 'down', '-v'],
+    ]);
   });
 
   test('clean docker stops when the app stack down fails', async () => {
@@ -433,7 +465,7 @@ describe('console and shell', () => {
     expect(cmd.slice(0, 2)).toEqual(['docker', 'compose']);
     expect(cmd).toContain('compose.yaml');
     expect(cmd.slice(-5)).toEqual(['run', '--rm', '--name', 'canton-console', 'console']);
-    expect(cmd).toContain(`${dir}/docker/modules/localnet/resource-constraints.yaml`);
+    expect(cmd).toContain(`${dir}/.cache/localnet/${TEST_LOCALNET_SHA}/resource-constraints.yaml`);
   });
 
   test('shell names the container and uses the daml-shell files', async () => {

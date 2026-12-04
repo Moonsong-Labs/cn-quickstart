@@ -3,7 +3,7 @@
 
 import type { Command } from 'commander';
 import { Argument } from 'commander';
-import { compose } from '../lib/compose.ts';
+import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild } from '../lib/dpm.ts';
@@ -121,7 +121,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
       const docker = await ensureDocker(ctx);
       if (docker !== 0) return docker;
       const status = await step(ctx.io, 'Building images', 'Images built', () =>
-        compose(ctx, project, ['build']),
+        composeFetched(ctx, project, ['build']),
       );
       if (status !== 0) return status;
     }

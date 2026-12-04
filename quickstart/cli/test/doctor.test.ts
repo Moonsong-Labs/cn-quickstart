@@ -9,7 +9,12 @@ import type { CommandContext } from '../src/lib/context.ts';
 import { dpmExecutable } from '../src/lib/dpm.ts';
 import { type Runner, realRunner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import {
+  projectCleaner,
+  TEST_LOCALNET_REPO,
+  TEST_LOCALNET_SHA,
+  tempProject,
+} from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
 /** Temp checkouts for this file. */
@@ -74,6 +79,37 @@ describe('runDoctor', () => {
     expect(noted()).toContain('1.0.21');
     expect(noted()).not.toContain('pinned');
     expect(noted()).toContain('✓ JDK');
+    expect(noted()).toContain(`✓ LocalNet      ${TEST_LOCALNET_SHA.slice(0, 12)} cached`);
+  });
+
+  test('fails with the reason and keeps checking when the localnet row in links.csv is invalid', async () => {
+    const { context, noted } = await ctx([
+      { code: 0 },
+      { stdout: '29.8.2\n' },
+      { stdout: '5.5.0\n' },
+      { stdout: '1.4.4\n' },
+      { stdout: '3.7.1\n' },
+      installedJson('3.7.1'),
+      { stdout: 'version: 1.0.21\nbuild: abc\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
+    ]);
+    /** Short commit, which git cannot fetch. */
+    await writeFile(
+      join(context.project ?? '', 'links.csv'),
+      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
+    );
+    expect(await runDoctor(context)).toBe(1);
+    expect(noted()).toContain("✗ LocalNet      Vendor commit 'e214318' is not a full hex sha.");
+    expect(noted()).toContain('set LOCALNET_DIR');
+    expect(noted()).toContain('✓ JDK');
+  });
+
+  test('accepts an explicit LOCALNET_DIR whatever links.csv says', async () => {
+    const { context, noted } = await ctx([{ code: 0 }]);
+    await writeFile(join(context.project ?? '', 'links.csv'), 'not,a,valid\n');
+    context.env = { LOCALNET_DIR: '/offline/localnet' };
+    await runDoctor(context);
+    expect(noted()).toContain('✓ LocalNet      LOCALNET_DIR /offline/localnet');
   });
 
   test('probes DPM_PATH when it is set', async () => {
