@@ -28,7 +28,7 @@ runs:
       with:
         distribution: temurin
         java-version: '21'
-        cache: gradle
+        cache: ${{ env.BACKEND != 'ts' && 'gradle' || '' }}
         cache-dependency-path: |
           quickstart/**/*.gradle*
           quickstart/**/*.gradle.kts
@@ -42,10 +42,6 @@ runs:
       shell: bash
       working-directory: quickstart
       run: make ci-install-playwright
-    - name: Build
-      shell: bash
-      working-directory: quickstart
-      run: make build
     - name: Start
       shell: bash
       working-directory: quickstart
@@ -62,19 +58,19 @@ runs:
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
-        name: compose-logs
+        name: compose-logs-${{ env.BACKEND || 'java' }}
         path: ${{ runner.temp }}/compose-logs.txt
         if-no-files-found: ignore
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
-        name: playwright-report
+        name: playwright-report-${{ env.BACKEND || 'java' }}
         path: quickstart/integration-test/playwright-report/
         if-no-files-found: ignore
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
-        name: playwright-results
+        name: playwright-results-${{ env.BACKEND || 'java' }}
         path: |
           quickstart/integration-test/test-results/
           quickstart/integration-test/results.xml
@@ -82,6 +78,6 @@ runs:
     - uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
       if: always() && inputs.is-fork-pr != 'true' && hashFiles('quickstart/integration-test/results.xml') != ''
       with:
-        name: Integration tests
+        name: Integration tests${{ env.BACKEND == 'ts' && ' (TypeScript)' || '' }}
         path: quickstart/integration-test/results.xml
         reporter: java-junit
