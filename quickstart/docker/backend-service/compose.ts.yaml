@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  backend-service:
+    build:
+      context: ..
+      dockerfile: quickstart/backend-ts/Dockerfile
+    init: true
+    environment:
+      AUTH_MODE: "${AUTH_MODE}"
+      PORT: "${BACKEND_PORT}"
+      APP_PROVIDER_UI_PORT: "${APP_PROVIDER_UI_PORT}"
+      LEDGER_API_URL: "http://canton:3${PARTICIPANT_JSON_API_PORT_SUFFIX}"
+      LEDGER_API_ALLOW_HTTP: "true"
+      LEDGER_OAUTH_ALLOW_HTTP: "true"
+      TOKEN_REGISTRY_URL: "${TOKEN_REGISTRY_URL:-}"
+    volumes: !override
+      - ./docker/backend-service/start-ts.sh:/app/start-ts.sh:ro
+      - onboarding:/onboarding:ro
+    entrypoint: ["/bin/sh"]
+    command: ["/app/start-ts.sh"]
+    depends_on:
+      pqs-ready:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+
+  nginx:
+    depends_on:
+      backend-service:
+        condition: service_healthy
+
+  register-app-user-tenant:
+    depends_on:
+      backend-service:
+        condition: service_healthy
+
+  pqs-ready:
+    image: "postgres:${POSTGRES_VERSION}"
+    env_file:
+      - ./docker/backend-service/env/app.env
+    environment:
+      PGCONNECT_TIMEOUT: "2"
+      PGOPTIONS: "-c statement_timeout=2000"
+    depends_on:
+      pqs-app-provider:
+        condition: service_started
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        for attempt in $$(seq 1 60); do
+          if psql -X -w -v ON_ERROR_STOP=1 \
+            -h "$$POSTGRES_HOST" -p "$$POSTGRES_PORT" \
+            -U "$$POSTGRES_USERNAME" -d "$$POSTGRES_DATABASE" \
+            -c 'SELECT contract_id, payload, contract_key FROM active() LIMIT 0' >/dev/null 2>&1; then
+            exit 0
+          fi
+          sleep 2
+        done
+        echo 'Timed out waiting for the AppProvider PQS schema (active()).' >&2
+        exit 1
