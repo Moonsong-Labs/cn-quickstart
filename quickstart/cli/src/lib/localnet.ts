@@ -224,6 +224,31 @@ function rowProblem(projectDir: string, row: VendorRow): string | null {
   }
 }
 
+/**
+ * Variables that point git at a repository. Git exports them to hooks, `rebase -x`, `bisect run`
+ * and `!` aliases (an absolute `GIT_DIR` in a linked worktree), and `git -C` does not override them.
+ */
+const REPO_GIT_VARS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+];
+
+/**
+ * Caller environment without `REPO_GIT_VARS`, so the fetch and patch steps work only on the
+ * directory they are given, never on the caller's repository. Other variables, such as proxy
+ * and SSH settings, pass through.
+ */
+function gitEnv(env: Record<string, string | undefined>): Record<string, string> {
+  /** Defined caller variables, minus the repository pointers. */
+  const child = definedEnv(env);
+  for (const name of REPO_GIT_VARS) delete child[name];
+  return child;
+}
+
 /** Git commands that perform a shallow sparse checkout of one `links.csv` row into `tmp`. */
 function vendorGitSteps(tmp: string, repo: string, source: string, sha: string): string[][] {
   return [
@@ -388,7 +413,7 @@ export async function fetchVendorRow(
       /** Status of this git command. Later commands are skipped after a failure. */
       const status = await loggedRun(ctx.io, ctx.runner, cmd, {
         cwd: projectDir,
-        env: definedEnv(ctx.env),
+        env: gitEnv(ctx.env),
       });
       if (status !== 0) return status;
     }
@@ -413,7 +438,7 @@ export async function fetchVendorRow(
         vendorPatchCmd(tmp, row.source, patchFile),
         {
           cwd: projectDir,
-          env: definedEnv(ctx.env),
+          env: gitEnv(ctx.env),
         },
       );
       if (status !== 0) {

@@ -152,6 +152,16 @@ describe('runLocalnet', () => {
     expect(stop).toEqual(['docker', 'compose', '-p', 'mine', 'down']);
   });
 
+  test('does not pass the caller GIT_DIR to the fetch', async () => {
+    const { dir, fake, context } = await setup(undefined, { GIT_DIR: '/elsewhere/.git' });
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await runLocalnet(context, 'start').catch(() => undefined);
+    /** Git commands the fetch ran. */
+    const git = fake.calls.filter((call) => call.cmd[0] === 'git');
+    expect(git.length).toBeGreaterThan(0);
+    expect(git.filter((call) => call.env?.GIT_DIR !== undefined)).toEqual([]);
+  });
+
   test('keeps its own project when .env.local names the app project', async () => {
     const { fake, context } = await setup('COMPOSE_PROJECT_NAME=quickstart-fork\n');
     expect(await runLocalnet(context, 'clean')).toBe(0);
