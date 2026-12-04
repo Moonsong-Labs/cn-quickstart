@@ -123,9 +123,61 @@ describe('runBuild', () => {
     expect(await runBuild(context, 'backend')).toBe(0);
     expect(fake.calls[0]?.cmd).toEqual(['./gradlew', ':backend:build']);
   });
+
+  test('builds the TypeScript backend with Bun and the checkout SDK', async () => {
+    const fake = fakeRunner();
+    const { context, dir } = await ctx(fake.runner);
+    context.env.BACKEND = 'ts';
+    context.env.DPM_PATH = '/opt/tools/dpm';
+    expect(await runBuild(context, 'backend')).toBe(0);
+    expect(fake.calls).toEqual([
+      {
+        cmd: ['bun', '--no-env-file', 'run', 'build'],
+        cwd: join(dir, 'backend-ts'),
+        env: { BACKEND: 'ts', DPM_PATH: '/opt/tools/dpm', DPM_SDK_VERSION: '3.7.1' },
+      },
+    ]);
+  });
+
+  test('reuses the full Daml build for TypeScript bindings and still builds the images', async () => {
+    const fake = fakeRunner([{ code: 0 }]);
+    const { context, dir } = await ctx(fake.runner);
+    context.env.BACKEND = 'ts';
+    expect(await runBuild(context)).toBe(0);
+    expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual([
+      'bun',
+      'bun',
+      'dpm',
+      'bun',
+      'docker',
+      'docker',
+    ]);
+    expect(fake.calls[2]?.cmd).toEqual(['dpm', 'build', '--all']);
+    expect(fake.calls[3]?.cmd).toEqual([
+      'bun',
+      '--no-env-file',
+      'run',
+      '--sequential',
+      'codegen:bindings',
+      'build:bundle',
+    ]);
+    expect(fake.calls[3]?.cwd).toBe(join(dir, 'backend-ts'));
+    expect(fake.calls.at(-1)?.cmd.at(-1)).toBe('build');
+  });
 });
 
 describe('runStart', () => {
+  test.each([false, true])(
+    'rejects an invalid BACKEND before launching tools (no-build=%s)',
+    async (noBuild) => {
+      const fake = fakeRunner();
+      const { context } = await ctx(fake.runner);
+      context.env.BACKEND = 'typescript';
+      await expect(runStart(context, noBuild)).rejects.toThrow('BACKEND must be java or ts.');
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
+
   test('--no-build only starts the containers', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, noted } = await ctx(fake.runner);

@@ -88,7 +88,11 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
     '-f',
     `${settings.modulesDir}/pqs/compose.yaml`,
   );
-  if (settings.debug) files.push('-f', './docker/backend-service/debug.yaml');
+  if (settings.backend === 'ts') {
+    files.push('-f', './docker/backend-service/compose.ts.yaml');
+  } else if (settings.debug) {
+    files.push('-f', './docker/backend-service/debug.yaml');
+  }
   for (const extra of settings.extraComposeFiles) files.push('-f', extra);
 
   /** Env files shared with the other stacks, then any extras from `.env.local`. */
