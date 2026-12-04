@@ -20,7 +20,7 @@ All `make` commands run from the `quickstart/` directory.
 
 ```bash
 cd quickstart
-make start-localnet   # needs only Docker and git
+make start-localnet   # needs Docker, git and Bun
 make status-localnet
 make clean-localnet   # stop and remove data when done
 ```

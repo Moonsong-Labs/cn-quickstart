@@ -97,130 +97,26 @@ restart: ## Restart the application
 	$(QS) restart
 
 # LocalNet only: the Splice LocalNet network without the Quickstart application.
-# Needs only Docker and git: no `make setup`, no `make build`, and no Bun, JDK, or Node.js.
+# No `make setup` and no `make build`. qs reads LOCALNET_DIR, MODULES_DIR and the other settings
+# from the shell, .env and .env.local, like every other qs command. start-localnet fetches the pinned
+# LocalNet when needed; the other targets never fetch, so they work offline.
 # Don't run it at the same time as `make start`; both bind the same ports.
-# The application constraint files also list application modules, so use LocalNet's file only.
-QUICKSTART_DIR := $(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-LOCALNET_ROW := $(shell awk -F, '/^[[:space:]]*\043/ || /^[[:space:]]*$$/ { next } { s = $$3; gsub(/^[[:space:]]+|[[:space:]]+$$/, "", s); sub(/\/+$$/, "", s); n = split(s, p, "/"); if (p[n] == "localnet") { print; exit } }' "$(QUICKSTART_DIR)/links.csv")
-LOCALNET_REPO := $(shell printf '%s\n' '$(LOCALNET_ROW)' | awk -F, '{ gsub(/^[[:space:]]+|[[:space:]]+$$/, "", $$1); print $$1 }')
-LOCALNET_SHA := $(shell printf '%s\n' '$(LOCALNET_ROW)' | awk -F, '{ gsub(/^[[:space:]]+|[[:space:]]+$$/, "", $$2); print $$2 }')
-LOCALNET_SOURCE := $(shell printf '%s\n' '$(LOCALNET_ROW)' | awk -F, '{ gsub(/^[[:space:]]+|[[:space:]]+$$/, "", $$3); sub(/\/+$$/, "", $$3); print $$3 }')
-LOCALNET_DEST := $(shell printf '%s\n' '$(LOCALNET_ROW)' | awk -F, '{ gsub(/^[[:space:]]+|[[:space:]]+$$/, "", $$4); sub(/\/+$$/, "", $$4); print $$4 }')
-LOCALNET_CACHE_DIR := $(QUICKSTART_DIR)/$(LOCALNET_DEST)/localnet/$(LOCALNET_SHA)
-ifeq ($(strip $(LOCALNET_DIR)),)
-  LOCALNET_DIR_EXPLICIT := false
-  override LOCALNET_DIR := $(LOCALNET_CACHE_DIR)
-else
-  LOCALNET_DIR_EXPLICIT := true
-endif
-# Modules directory for the LocalNet overrides, resolved the way qs resolves it:
-# MODULES_DIR when it is non-empty (a relative value is taken from this directory),
-# otherwise docker/modules. MODULES_DIR itself is left unchanged for the recipes.
-ifeq ($(strip $(MODULES_DIR)),)
-  LOCALNET_MODULES_DIR := $(QUICKSTART_DIR)/docker/modules
-else ifeq ($(filter /%,$(strip $(MODULES_DIR))),)
-  LOCALNET_MODULES_DIR := $(abspath $(QUICKSTART_DIR)/$(strip $(MODULES_DIR)))
-else
-  LOCALNET_MODULES_DIR := $(abspath $(strip $(MODULES_DIR)))
-endif
-LOCALNET_OVERRIDES_DIR := $(LOCALNET_MODULES_DIR)/localnet-overrides
-SPLICE_VERSION := $(shell sed -n 's/^SPLICE_VERSION=//p' .env)
-IMAGE_TAG ?= $(SPLICE_VERSION)
-RESOURCE_CONSTRAINTS_ENABLED ?= true
-ifeq ($(RESOURCE_CONSTRAINTS_ENABLED),true)
-  LOCALNET_ONLY_RESOURCE_CONSTRAINTS := -f $(LOCALNET_DIR)/resource-constraints.yaml
-endif
-# Compose project for the LocalNet-only stack. Pinned so it does not follow the cache
-# directory name, which changes with the commit in links.csv. COMPOSE_PROJECT_NAME still wins.
-LOCALNET_PROJECT_NAME := $(or $(COMPOSE_PROJECT_NAME),localnet)
-LOCALNET_ONLY_COMPOSE = LOCALNET_DIR="$(LOCALNET_DIR)" IMAGE_TAG="$(IMAGE_TAG)" docker compose \
-	-p $(LOCALNET_PROJECT_NAME) \
-	--env-file $(LOCALNET_DIR)/compose.env \
-	--env-file $(LOCALNET_DIR)/env/common.env \
-	--env-file $(LOCALNET_OVERRIDES_DIR)/localnet.env \
-	-f $(LOCALNET_DIR)/compose.yaml \
-	-f $(LOCALNET_OVERRIDES_DIR)/compose.yaml $(LOCALNET_ONLY_RESOURCE_CONSTRAINTS) \
-	--profile sv --profile app-provider --profile app-user
-# Compose for targets that act on running containers. Never fetches. Uses the LocalNet files
-# when LOCALNET_DIR exists; otherwise works from the project name alone, which Compose resolves
-# from the containers' labels. So these targets work offline and after the pinned commit changes.
-LOCALNET_EXISTING_COMPOSE = $(if $(wildcard $(LOCALNET_DIR)),$(LOCALNET_ONLY_COMPOSE),docker compose -p $(LOCALNET_PROJECT_NAME))
-
-# Fetch the pinned Splice LocalNet tree into the cache when using the default LOCALNET_DIR.
-# Refreshes when the cache directory is missing or when localnet-overrides/patches/*.patch changed.
-# Uses the same git commands and arguments as `qs vendor` so this path stays free of Bun.
-.PHONY: ensure-localnet
-ensure-localnet:
-	@if [ "$(LOCALNET_DIR_EXPLICIT)" = "false" ]; then \
-	  set -euo pipefail; \
-	  LC_ALL=C; export LC_ALL; shopt -s nullglob; \
-	  patch_stamp=""; \
-	  for patch in "$(LOCALNET_OVERRIDES_DIR)"/patches/*.patch; do \
-	    patch_stamp+="$$(basename "$$patch"):$$(git hash-object "$$patch")"$$'\n'; \
-	  done; \
-	  recorded_stamp=""; \
-	  if [ -f "$(LOCALNET_DIR).patches" ]; then \
-	    recorded_stamp="$$(cat "$(LOCALNET_DIR).patches")"; \
-	    if [ -n "$$recorded_stamp" ]; then recorded_stamp+=$$'\n'; fi; \
-	  fi; \
-	  if [ ! -d "$(LOCALNET_DIR)" ] || [ "$$recorded_stamp" != "$$patch_stamp" ]; then \
-	    if ! [[ "$(LOCALNET_SHA)" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$$ ]]; then \
-	      echo "Invalid LocalNet commit SHA in links.csv: $(LOCALNET_SHA)" >&2; exit 1; \
-	    fi; \
-	    if [ -z "$(LOCALNET_REPO)" ] || [[ "$(LOCALNET_REPO)" == -* ]]; then \
-	      echo "Invalid LocalNet repo in links.csv: $(LOCALNET_REPO)" >&2; exit 1; \
-	    fi; \
-	    if [ -z "$(LOCALNET_SOURCE)" ] || [[ "$(LOCALNET_SOURCE)" == -* ]] || [[ "$(LOCALNET_SOURCE)" == /* ]] || [[ "/$(LOCALNET_SOURCE)/" == */../* ]]; then \
-	      echo "Invalid LocalNet source path in links.csv: $(LOCALNET_SOURCE)" >&2; exit 1; \
-	    fi; \
-	    if [ -z "$(LOCALNET_DEST)" ] || [[ "$(LOCALNET_DEST)" == -* ]] || [[ "$(LOCALNET_DEST)" == /* ]] || [[ "/$(LOCALNET_DEST)/" == */../* ]]; then \
-	      echo "Invalid LocalNet destination path in links.csv: $(LOCALNET_DEST)" >&2; exit 1; \
-	    fi; \
-	    cache_parent="$$(dirname "$(LOCALNET_DIR)")"; \
-	    mkdir -p "$$cache_parent"; \
-	    tmp=$$(mktemp -d "$$cache_parent/.qs-vendor-XXXXXX"); \
-	    trap 'rm -rf "$$tmp"' EXIT; \
-	    git init --quiet "$$tmp"; \
-	    git -C "$$tmp" remote add origin "$(LOCALNET_REPO)"; \
-	    git -C "$$tmp" sparse-checkout set --cone "$(LOCALNET_SOURCE)"; \
-	    git -C "$$tmp" fetch --depth 1 --filter=blob:none origin "$(LOCALNET_SHA)"; \
-	    git -C "$$tmp" checkout --quiet --detach FETCH_HEAD; \
-	    if [ ! -d "$$tmp/$(LOCALNET_SOURCE)" ]; then \
-	      echo "Checkout has no '$(LOCALNET_SOURCE)' at $(LOCALNET_SHA)." >&2; exit 1; \
-	    fi; \
-	    for patch in "$(LOCALNET_OVERRIDES_DIR)"/patches/*.patch; do \
-	      git -C "$$tmp" apply --directory="$(LOCALNET_SOURCE)" "$$patch"; \
-	    done; \
-	    if [ -d "$(LOCALNET_DIR)" ]; then \
-	      mv "$(LOCALNET_DIR)" "$$tmp/.old"; \
-	    fi; \
-	    if ! mv "$$tmp/$(LOCALNET_SOURCE)" "$(LOCALNET_DIR)"; then \
-	      if [ -d "$$tmp/.old" ]; then mv "$$tmp/.old" "$(LOCALNET_DIR)"; fi; \
-	      exit 1; \
-	    fi; \
-	    printf '%s' "$$patch_stamp" > "$(LOCALNET_DIR).patches"; \
-	  fi; \
-	fi
-
 .PHONY: start-localnet
-start-localnet: ensure-localnet ## Start only Splice LocalNet, without building or starting the application
-	@docker info >/dev/null
-	$(LOCALNET_ONLY_COMPOSE) up -d
+start-localnet: ## Start only Splice LocalNet, without building or starting the application
+	$(INSTALL_WORKSPACE)
+	$(QS) localnet start
 
 .PHONY: stop-localnet
 stop-localnet: ## Stop LocalNet started with start-localnet, keeping its data
-	@docker info >/dev/null
-	$(LOCALNET_EXISTING_COMPOSE) down
+	$(QS) localnet stop
 
 .PHONY: clean-localnet
 clean-localnet: ## Stop LocalNet started with start-localnet and remove its data
-	@docker info >/dev/null
-	$(LOCALNET_EXISTING_COMPOSE) down -v
+	$(QS) localnet clean
 
 .PHONY: status-localnet
 status-localnet: ## Show status of LocalNet started with start-localnet
-	@docker info >/dev/null
-	$(LOCALNET_EXISTING_COMPOSE) ps
+	$(QS) localnet status
 
 # Utility targets
 .PHONY: status

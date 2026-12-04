@@ -131,8 +131,10 @@ You may change this later by running `make setup`.
 ## LocalNet only
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
-This needs only Docker and `git`: no `make setup`, no `make build`, and no Bun, JDK, or Node.js.
-The first run fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/`; offline users can set `LOCALNET_DIR` to an existing copy.
+This needs Docker, `git` and [Bun](#setup): no `make setup`, no `make build`, and no JDK or dpm.
+The make targets call `qs localnet start|stop|clean|status`, so they read `LOCALNET_DIR`, `MODULES_DIR` and the other settings from the shell, `.env` and `.env.local` like every other `qs` command.
+`start-localnet` fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
+The other targets never fetch, so you can stop or clean LocalNet offline.
 
 ```bash
 $ cd quickstart

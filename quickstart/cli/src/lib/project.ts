@@ -39,6 +39,11 @@ export type Settings = {
   localnetDir: string;
   /** True when `LOCALNET_DIR` was explicitly set in the environment or env files rather than defaulted. */
   localnetDirExplicit?: boolean;
+  /**
+   * Compose project for `qs localnet`: `COMPOSE_PROJECT_NAME` from the environment or env files,
+   * otherwise `localnet`. Fixed so it does not follow the cache folder, whose name is the pinned commit.
+   */
+  localnetProject: string;
   /** Extra Compose files from `QS_EXTRA_COMPOSE_FILES`, in listed order. */
   extraComposeFiles: string[];
   /** Extra env files from `QS_EXTRA_ENV_FILES`, in listed order. */
@@ -234,6 +239,7 @@ export function readProject(
       modulesDir,
       localnetDir,
       localnetDirExplicit,
+      localnetProject: firstNonEmpty(pick('COMPOSE_PROJECT_NAME')) ?? 'localnet',
       extraComposeFiles: colonList(pick('QS_EXTRA_COMPOSE_FILES')),
       extraEnvFiles: colonList(pick('QS_EXTRA_ENV_FILES')),
     },

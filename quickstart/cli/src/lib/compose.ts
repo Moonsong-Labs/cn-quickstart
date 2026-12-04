@@ -10,8 +10,9 @@ import type { Project, Settings } from './project.ts';
 /**
  * Which Compose project a command runs.
  * `app` is the Quickstart stack. `daml-shell` and `install-request` are the two one-shot projects.
+ * `localnet` is Splice LocalNet on its own, without the application, for `qs localnet`.
  */
-export type ComposeStack = 'app' | 'daml-shell' | 'install-request';
+export type ComposeStack = 'app' | 'daml-shell' | 'install-request' | 'localnet';
 
 /** Which stack to run, and whether it wants the resource-constraint files. */
 export type ComposeCall = {
@@ -55,14 +56,45 @@ function extraEnvArgs(settings: Settings): string[] {
 }
 
 /**
+ * Arguments for the LocalNet-only stack: the pinned project name, LocalNet's env files and the
+ * override env file, LocalNet's Compose file and the override Compose file, then LocalNet's
+ * constraint file when constraints are on, then the three validator profiles.
+ * Leaves out `.env`, `.env.local`, the application modules and `QS_EXTRA_*`, as the stack has no application.
+ */
+function localnetArgs(settings: Settings, constraints: boolean): string[] {
+  /** Files and env files in merge order. Overrides come after LocalNet's own. */
+  const args = [
+    '-p',
+    settings.localnetProject,
+    '--env-file',
+    `${settings.localnetDir}/compose.env`,
+    '--env-file',
+    `${settings.localnetDir}/env/common.env`,
+    '--env-file',
+    `${settings.modulesDir}/localnet-overrides/localnet.env`,
+    '-f',
+    `${settings.localnetDir}/compose.yaml`,
+    '-f',
+    `${settings.modulesDir}/localnet-overrides/compose.yaml`,
+  ];
+  if (constraints && settings.resourceConstraints) {
+    args.push('-f', `${settings.localnetDir}/resource-constraints.yaml`);
+  }
+  for (const profile of ['sv', 'app-provider', 'app-user']) args.push('--profile', profile);
+  return args;
+}
+
+/**
  * Arguments between `docker compose` and the subcommand.
  * `app` matches the Makefile: files, env files, profiles, then constraint files.
  * `daml-shell` and `install-request` use their own first file and no profiles or constraint files.
+ * `localnet` is described at `localnetArgs`.
  * Extra files from `QS_EXTRA_*` are appended to their own list. Extra Compose files apply to `app` only.
  */
 export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
   /** Project this command runs. The shell and install request do not use the app files. */
   const stack = opts?.stack ?? 'app';
+  if (stack === 'localnet') return localnetArgs(settings, opts?.constraints ?? true);
   if (stack === 'daml-shell') {
     return [
       '-f',
@@ -171,7 +203,8 @@ function normalizeProjectName(name: string): string {
 
 /**
  * Compose project name that `composeArgs` gives `opts`'s stack.
- * A non-empty `COMPOSE_PROJECT_NAME` in `env` wins, as it does in Compose.
+ * A `-p` in those arguments wins, as it does in Compose; only the `localnet` stack has one.
+ * Next, a non-empty `COMPOSE_PROJECT_NAME` in `env`.
  * Otherwise it is the normalized name of the directory holding the first `-f` file,
  * resolved from the checkout: `quickstart` for the app stack, for example.
  */
@@ -180,11 +213,14 @@ export function composeProjectName(
   project: Project,
   opts?: ComposeCall,
 ): string {
+  /** Arguments for this stack. A `-p` value, or else the first `-f` value, decides the name. */
+  const args = composeArgs(project.settings, opts);
+  /** Position of an explicit project name, or -1. */
+  const pinned = args.indexOf('-p');
+  if (pinned !== -1 && args[pinned + 1] !== undefined) return args[pinned + 1] as string;
   /** Name set by the caller's environment. Empty counts as unset. */
   const fromEnv = env.COMPOSE_PROJECT_NAME;
   if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv;
-  /** Arguments for this stack. The first `-f` value decides the default name. */
-  const args = composeArgs(project.settings, opts);
   /** First Compose file, as written in the arguments. */
   const first = args[args.indexOf('-f') + 1] ?? 'compose.yaml';
   return normalizeProjectName(basename(dirname(resolve(project.dir, first))));

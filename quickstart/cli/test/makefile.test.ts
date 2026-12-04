@@ -3,11 +3,6 @@
 
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { composeArgs } from '../src/lib/compose.ts';
-import { vendorGitSteps, vendorPatchCmd } from '../src/lib/localnet.ts';
-import { readProject } from '../src/lib/project.ts';
 import { runCli } from '../src/main.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
@@ -90,172 +85,18 @@ describe('Makefile workspace install', () => {
   });
 });
 
-/**
- * Parse the `git ...;` lines from `ensure-localnet` and normalize shell/Make placeholders
- * to tokens so they can be compared directly against `vendorGitSteps` and `vendorPatchCmd`.
- */
-function makefileGitSteps(makefile: string): string[][] {
-  /** Tab-indented recipe lines of the `ensure-localnet` target. */
-  const recipe = targetRecipe(makefile, 'ensure-localnet');
-  /** Normalized git invocations in recipe order. */
-  const commands: string[][] = [];
-  for (const raw of recipe) {
-    /** Line stripped of trailing Make line continuation and statement terminator. */
-    const cleaned = raw
-      .replace(/\s*\\$/, '')
-      .replace(/;$/, '')
-      .trim();
-    if (!cleaned.startsWith('git ')) continue;
-    /** Normalized token list matching the argv layout used by `localnet.ts`. */
-    const tokens = cleaned
-      .split(/\s+/)
-      .map((token) =>
-        token
-          .replaceAll('"$$tmp"', '<tmp>')
-          .replaceAll('"$(LOCALNET_REPO)"', '<repo>')
-          .replaceAll('"$(LOCALNET_SOURCE)"', '<source>')
-          .replaceAll('"$(LOCALNET_SHA)"', '<sha>')
-          .replaceAll('"$$patch"', '<patch>'),
-      );
-    commands.push(tokens);
-  }
-  return commands;
-}
-
-/** The quickstart checkout that holds the Makefile under test. */
-const QUICKSTART_DIR = resolve(fileURLToPath(new URL('../../', import.meta.url)));
-
-/**
- * Output of `make -n <target>` in the checkout, with `env` over the inherited environment.
- * `-n` prints the recipes without running them, so nothing is fetched and Docker is not called.
- * `MODULES_DIR`, `LOCALNET_DIR` and `COMPOSE_PROJECT_NAME` are removed first, so only `env` sets them.
- */
-function makeDryRun(target: string, env: Record<string, string>): string {
-  /** Inherited environment without the variables under test, then `env`. */
-  const merged: Record<string, string | undefined> = { ...process.env };
-  delete merged.MODULES_DIR;
-  delete merged.LOCALNET_DIR;
-  delete merged.COMPOSE_PROJECT_NAME;
-  Object.assign(merged, env);
-  /** Dry-run of `target`. */
-  const result = Bun.spawnSync(['make', '-n', '-C', QUICKSTART_DIR, target], { env: merged });
-  expect(result.exitCode).toBe(0);
-  return result.stdout.toString();
-}
-
-/**
- * Override files that `make -n start-localnet` passes to Compose with `MODULES_DIR` set to `modulesDir`.
- * `start-localnet` always prints the full file list, whether or not the cache exists.
- * An empty `modulesDir` is a blank variable, which the Makefile treats as unset.
- */
-function makeOverrideFiles(modulesDir: string): string[] {
-  return [
-    ...makeDryRun('start-localnet', { MODULES_DIR: modulesDir }).matchAll(
-      /(?:--env-file|-f) (\S*\/localnet-overrides\/\S+)/g,
-    ),
-  ].map((match) => match[1] ?? '');
-}
-
 describe('Makefile localnet targets', () => {
-  test('localnet targets fetch into the cache, layer overrides, and do not invoke qs', () => {
-    /** Makefile next to this package. LocalNet-only targets must run without Bun. */
+  test('each LocalNet target is one qs localnet call, and start-localnet installs the workspace first', () => {
+    /** Makefile next to this package. qs owns the settings, the fetch and the Compose files. */
     const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
-    /** Assignment of the cache directory derived from `links.csv`. */
-    const cacheDir = /^LOCALNET_CACHE_DIR := (.+)$/m.exec(makefile)?.[1];
-    expect(cacheDir).toBe('$(QUICKSTART_DIR)/$(LOCALNET_DEST)/localnet/$(LOCALNET_SHA)');
-    /** Explicit-override guard so an explicit `LOCALNET_DIR` skips automatic fetching even at the cache path. */
-    expect(makefile).toContain('LOCALNET_DIR_EXPLICIT := false');
-    expect(makefile).toContain('LOCALNET_DIR_EXPLICIT := true');
-    expect(makefile).toContain('override LOCALNET_DIR := $(LOCALNET_CACHE_DIR)');
-    expect(makefile).toContain('@if [ "$(LOCALNET_DIR_EXPLICIT)" = "false" ]; then');
-    /** Assignment of the overrides directory. It follows `MODULES_DIR`; see the parity test below. */
-    const overrides = /^LOCALNET_OVERRIDES_DIR := (.+)$/m.exec(makefile)?.[1];
-    expect(overrides).toBe('$(LOCALNET_MODULES_DIR)/localnet-overrides');
-    /** LocalNet-only Compose invocation. Must layer the override env and compose files after LocalNet's. */
-    expect(makefile).toContain('--env-file $(LOCALNET_DIR)/env/common.env');
-    expect(makefile).toContain('--env-file $(LOCALNET_OVERRIDES_DIR)/localnet.env');
-    expect(makefile.indexOf('--env-file $(LOCALNET_OVERRIDES_DIR)/localnet.env')).toBeGreaterThan(
-      makefile.indexOf('--env-file $(LOCALNET_DIR)/env/common.env'),
-    );
-    expect(makefile).toContain('-f $(LOCALNET_DIR)/compose.yaml');
-    expect(makefile).toContain('-f $(LOCALNET_OVERRIDES_DIR)/compose.yaml');
-    expect(makefile.indexOf('-f $(LOCALNET_OVERRIDES_DIR)/compose.yaml')).toBeGreaterThan(
-      makefile.indexOf('-f $(LOCALNET_DIR)/compose.yaml'),
-    );
-    /** Image tag. It comes from the committed Splice pin, not from `make setup`. */
-    expect(makefile).toContain("SPLICE_VERSION := $(shell sed -n 's/^SPLICE_VERSION=//p' .env)");
-    expect(makefile).toContain('IMAGE_TAG ?= $(SPLICE_VERSION)');
-    /** Pinned project name, so the stack does not follow the commit-keyed cache directory name. */
-    expect(makefile).toContain('LOCALNET_PROJECT_NAME := $(or $(COMPOSE_PROJECT_NAME),localnet)');
-    /**
-     * Each target and the Compose variable it runs. Only `start-localnet` fetches;
-     * the others act on running containers and must work offline.
-     */
-    const targets = [
-      ['start-localnet', '$(LOCALNET_ONLY_COMPOSE)'],
-      ['stop-localnet', '$(LOCALNET_EXISTING_COMPOSE)'],
-      ['clean-localnet', '$(LOCALNET_EXISTING_COMPOSE)'],
-      ['status-localnet', '$(LOCALNET_EXISTING_COMPOSE)'],
-    ] as const;
-    for (const [target, composeVar] of targets) {
-      /** Target header line. Only `start-localnet` depends on `ensure-localnet`. */
-      const header = makefile.split('\n').find((line) => line.startsWith(`${target}:`));
-      expect(header?.includes('ensure-localnet'), target).toBe(target === 'start-localnet');
-      /** Recipe for this target. It checks Docker, then runs Compose. */
-      const recipe = targetRecipe(makefile, target);
-      expect(recipe[0], target).toBe('@docker info >/dev/null');
-      expect(
-        recipe.some((line) => line.includes('$(QS)') || line.includes('$(SETUP_COMMAND)')),
-        target,
-      ).toBe(false);
-      expect(
-        recipe.some((line) => line.includes(composeVar)),
-        target,
-      ).toBe(true);
+    for (const action of ['start', 'stop', 'clean', 'status'] as const) {
+      /** Whole recipe. Anything beyond the qs call would duplicate qs behaviour in Make. */
+      const recipe = targetRecipe(makefile, `${action}-localnet`);
+      /** `start-localnet` is the first command on a fresh clone, so it installs what qs imports. */
+      const expected = [`$(QS) localnet ${action}`];
+      if (action === 'start') expected.unshift('$(INSTALL_WORKSPACE)');
+      expect(recipe, action).toEqual(expected);
     }
-  });
-
-  test.each([
-    ['stop-localnet', 'down'],
-    ['clean-localnet', 'down -v'],
-    ['status-localnet', 'ps'],
-  ])('%s runs by project name without fetching when LOCALNET_DIR is missing', (target, args) => {
-    /** Dry-run output with a LocalNet directory that does not exist. */
-    const out = makeDryRun(target, { LOCALNET_DIR: '/nonexistent/localnet' });
-    expect(out).not.toContain('git ');
-    expect(out).toContain(`docker compose -p localnet ${args}\n`);
-  });
-
-  test('stop-localnet uses the LocalNet files and the pinned project name when LOCALNET_DIR exists', () => {
-    /** Dry-run output with an existing directory standing in for LocalNet. */
-    const out = makeDryRun('stop-localnet', { LOCALNET_DIR: QUICKSTART_DIR });
-    expect(out).not.toContain('git ');
-    expect(out).toContain(`docker compose -p localnet --env-file ${QUICKSTART_DIR}/compose.env`);
-    expect(out).toMatch(/ down\n/);
-  });
-
-  test.each([
-    ['unset', ''],
-    ['absolute', '/opt/my-modules'],
-    ['relative', '../my-modules'],
-  ])('reads LocalNet overrides from the same MODULES_DIR as qs (%s)', (_label, modulesDir) => {
-    /** Override files Make passes to Compose for this `MODULES_DIR`. */
-    const fromMake = makeOverrideFiles(modulesDir);
-    /** Override files qs passes to Compose for the same `MODULES_DIR`, ignoring any local `.env.local`. */
-    const fromQs = composeArgs(
-      readProject(QUICKSTART_DIR, { MODULES_DIR: modulesDir }, 'no-such.env').settings,
-    ).filter((arg) => arg.includes('/localnet-overrides/'));
-    expect(fromMake.length).toBe(2);
-    expect(fromMake.sort()).toEqual(fromQs.sort());
-  });
-
-  test('ensure-localnet runs the exact same git commands and arguments as qs vendor', () => {
-    /** Makefile next to this package. Its sparse fetch must stay aligned with `localnet.ts`. */
-    const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
-    expect(makefileGitSteps(makefile)).toEqual([
-      ...vendorGitSteps('<tmp>', '<repo>', '<source>', '<sha>'),
-      vendorPatchCmd('<tmp>', '<source>', '<patch>'),
-    ]);
   });
 });
 

@@ -10,6 +10,7 @@ import { registerConsole } from './commands/console.ts';
 import { registerDemo } from './commands/demo.ts';
 import { registerDev } from './commands/dev.ts';
 import { registerDoctor } from './commands/doctor.ts';
+import { registerLocalnet } from './commands/localnet.ts';
 import { registerOpen } from './commands/open.ts';
 import { registerSetup, runSetup } from './commands/setup.ts';
 import { registerStack } from './commands/stack.ts';
@@ -144,6 +145,7 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
   registerDoctor(program, deps);
   registerBuild(program, deps);
   registerStack(program, deps);
+  registerLocalnet(program, deps);
   registerOpen(program, deps);
   registerConsole(program, deps);
   registerDemo(program, deps);

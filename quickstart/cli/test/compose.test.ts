@@ -48,6 +48,7 @@ function settingsFor(key: string): Settings {
     dockerNetwork: 'quickstart',
     modulesDir: '<project>/docker/modules',
     localnetDir: '<project>/.cache/localnet/<sha>',
+    localnetProject: 'localnet',
     extraComposeFiles: [],
     extraEnvFiles: [],
   };
@@ -175,6 +176,7 @@ function oneshotSettings(key: string): Settings {
     dockerNetwork: 'quickstart',
     modulesDir: '<project>/docker/modules',
     localnetDir: '<project>/.cache/localnet/<sha>',
+    localnetProject: 'localnet',
     extraComposeFiles: [],
     extraEnvFiles: [],
   };

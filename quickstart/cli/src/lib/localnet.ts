@@ -188,11 +188,8 @@ export function localnetCacheDir(projectDir: string): string | null {
   return vendorDest(projectDir, row).dest;
 }
 
-/**
- * Git commands that perform a shallow sparse checkout of one `links.csv` row into `tmp`.
- * Checked against `quickstart/Makefile` in `makefile.test.ts` so both paths stay aligned.
- */
-export function vendorGitSteps(tmp: string, repo: string, source: string, sha: string): string[][] {
+/** Git commands that perform a shallow sparse checkout of one `links.csv` row into `tmp`. */
+function vendorGitSteps(tmp: string, repo: string, source: string, sha: string): string[][] {
   return [
     ['git', 'init', '--quiet', tmp],
     ['git', '-C', tmp, 'remote', 'add', 'origin', repo],
@@ -202,11 +199,8 @@ export function vendorGitSteps(tmp: string, repo: string, source: string, sha: s
   ];
 }
 
-/**
- * Git command that applies one patch file to the checked-out `source` tree inside `tmp`.
- * Checked against `quickstart/Makefile` in `makefile.test.ts` so both paths stay aligned.
- */
-export function vendorPatchCmd(tmp: string, source: string, patchFile: string): string[] {
+/** Git command that applies one patch file to the checked-out `source` tree inside `tmp`. */
+function vendorPatchCmd(tmp: string, source: string, patchFile: string): string[] {
   return ['git', '-C', tmp, 'apply', `--directory=${source}`, patchFile];
 }
 
@@ -240,14 +234,14 @@ function patchStampPath(dest: string): string {
 
 /**
  * Compute the deterministic patch fingerprint for `patches` as `<basename>:<git-blob-oid>\n` lines.
- * Uses the exact Git blob hash (`sha1("blob <len>\0<bytes>")`) so `quickstart/Makefile` computes
- * the same stamp with `git hash-object`. Returns an empty string when there are no patches.
+ * Each id is the Git blob hash of the raw bytes (`sha1("blob <len>\0<bytes>")`), the value
+ * `git hash-object --no-filters` prints. Returns an empty string when there are no patches.
  */
 export async function computePatchStamp(patches: readonly string[]): Promise<string> {
   /** Formatted `<filename>:<oid>` lines in patch order. */
   const lines: string[] = [];
   for (const patchFile of patches) {
-    /** Raw bytes of the patch file hashed identically to `git hash-object`. */
+    /** Raw bytes of the patch file, hashed as a Git blob. */
     const bytes = await readFile(patchFile);
     /** Git blob object id for `bytes`. */
     const oid = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
