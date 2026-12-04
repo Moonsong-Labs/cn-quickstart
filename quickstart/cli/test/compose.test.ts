@@ -44,6 +44,22 @@ describe('composeArgs', () => {
     }
   });
 
+  test('loads the TypeScript backend before user overrides and skips the Java debugger', () => {
+    const settings = settingsFor('auth=oauth2,constraints=true,debug=true,pqsUser=off,pqsSv=off');
+    settings.backend = 'ts';
+    settings.extraComposeFiles = ['./mine.yaml'];
+    const args = composeArgs(settings);
+    const override = './docker/backend-service/compose.ts.yaml';
+    expect(args).toContain(override);
+    expect(args.indexOf(override)).toBeGreaterThan(
+      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
+    );
+    expect(args.indexOf(override)).toBeLessThan(args.indexOf('./mine.yaml'));
+    expect(args).not.toContain('./docker/backend-service/debug.yaml');
+    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
+    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
+  });
+
   test('appends extra files after the built-in lists', () => {
     /** Base settings with one extra compose file and one extra env file. */
     const settings = settingsFor(
