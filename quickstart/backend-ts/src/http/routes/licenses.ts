@@ -2,20 +2,15 @@ import { Elysia, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { completeLicenseRenewal } from '../../modules/licenses/complete-renewal.ts';
 import {
   expireLicense,
   listLicenses,
   type RenewalRegistry,
   requestLicenseRenewal,
 } from '../../modules/licenses/index.ts';
-import { completeLicenseRenewal } from '../../modules/licenses/complete-renewal.ts';
 import { parseRenewalRequest } from '../../modules/licenses/renewal-input.ts';
-import {
-  actionError,
-  actionProblem,
-  errorResponse,
-  problemResponse,
-} from '../plugins/errors.ts';
+import { actionError, actionProblem, errorResponse, problemResponse } from '../plugins/errors.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
 

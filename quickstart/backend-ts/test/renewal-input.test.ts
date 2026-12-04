@@ -1,8 +1,8 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { expect, test } from 'bun:test';
-import { parseRenewalRequest, renewalTimestamps } from '../src/modules/licenses/renewal-input';
+import { expect, test } from 'vitest';
+import { parseRenewalRequest, renewalTimestamps } from '../src/modules/licenses/renewal-input.ts';
 
 function request(
   licenseFeeCc: string,

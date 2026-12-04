@@ -6,6 +6,7 @@ import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import type { RenewalRegistry } from '../../modules/licenses/index.ts';
 import type { SharedSecretTenant } from '../../modules/tenants/index.ts';
 
+import { redirectTo } from '../redirect.ts';
 import { appInstallationRoutes } from './app-installations.ts';
 import { licenseRoutes } from './licenses.ts';
 import { tenantRegistrationRoutes } from './tenant-registration.ts';

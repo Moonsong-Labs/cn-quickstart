@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
+import { afterEach, expect, test, vi } from 'vitest';
 import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
   Allocation,
@@ -11,7 +11,11 @@ import {
 } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
-import { License, LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing.ts';
+import {
+  License,
+  LicenseRenewalRequest,
+  RenewalSettlementReference,
+} from '../src/daml/licensing.ts';
 import type { RenewalRegistry } from '../src/modules/licenses/index.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
 
@@ -106,40 +110,44 @@ function completionApp(
     password: 'test',
   });
   pools.push(pool);
-  const query = spyOn(pool, 'query').mockImplementation(async (sql: unknown, values?: unknown) => {
-    if (options.failQuery) throw new Error('private PQS diagnostic');
-    const isAllocationLookup = typeof sql === 'string' && sql.includes('matches_renewal');
-    const id = Array.isArray(values) ? String(values[isAllocationLookup ? 3 : 1]) : '';
-    const payload = options.rows?.[id];
-    return {
-      rows:
-        payload === undefined
-          ? []
-          : [
-              {
-                contract_id: id,
-                payload,
-                ...(isAllocationLookup ? { matches_renewal: options.matchesRenewal ?? true } : {}),
-              },
-            ],
-    } as never;
-  });
-  const getAllocationFactoryContext = mock(async () => ({
+  const query = vi
+    .spyOn(pool, 'query')
+    .mockImplementation(async (sql: unknown, values?: unknown) => {
+      if (options.failQuery) throw new Error('private PQS diagnostic');
+      const isAllocationLookup = typeof sql === 'string' && sql.includes('matches_renewal');
+      const id = Array.isArray(values) ? String(values[isAllocationLookup ? 3 : 1]) : '';
+      const payload = options.rows?.[id];
+      return {
+        rows:
+          payload === undefined
+            ? []
+            : [
+                {
+                  contract_id: id,
+                  payload,
+                  ...(isAllocationLookup
+                    ? { matches_renewal: options.matchesRenewal ?? true }
+                    : {}),
+                },
+              ],
+      } as never;
+    });
+  const getAllocationFactoryContext = vi.fn(async () => ({
     factoryId: ContractId(AllocationFactory).decoder.runWithException('allocation-factory-cid'),
     extraArgs: receiptArgs,
     disclosedContracts: [disclosure('shared-disclosure')],
   }));
-  const getSettlementFactoryContext = mock(async () => ({
+  const getSettlementFactoryContext = vi.fn(async () => ({
     factoryId: ContractId(SettlementFactory).decoder.runWithException('settlement-factory-cid'),
     extraArgs: batchArgs,
     disclosedContracts: [disclosure('shared-disclosure'), disclosure('settlement-disclosure')],
   }));
   const registry = {
-    getRegistryAdminId: mock(async () => 'registry::admin'),
+    getRegistryAdminId: vi.fn(async () => 'registry::admin'),
     getAllocationFactoryContext,
     getSettlementFactoryContext,
   } satisfies RenewalRegistry;
-  const post = mock(async () => ({
+  const post = vi.fn(async () => ({
     transaction: {
       updateId: 'complete-update',
       events: [
@@ -363,7 +371,7 @@ test.each([
   const { login, complete, post } = completionApp({
     rows: seededRows({ renewal: { ...renewalPayload, settleBefore } }),
   });
-  const clock = spyOn(Date, 'now').mockReturnValue(Date.parse('2030-12-03T15:00:00.123Z'));
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-12-03T15:00:00.123Z'));
   try {
     expect((await complete(await login('app-provider'))).status).toBe(status);
     expect(post).toHaveBeenCalledTimes(submissions);

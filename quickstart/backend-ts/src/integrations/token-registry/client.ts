@@ -15,16 +15,16 @@ import {
 import {
   AllocationFactory,
   AllocationFactory_Allocate,
-} from '../../../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
+} from '../../../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
   SettlementFactory,
   SettlementFactory_SettleBatch,
-} from '../../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
+} from '../../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import {
   ChoiceContext,
   type ExtraArgs,
-} from '../../../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module';
-import { readTokenRegistryUrl } from '../../config/token-registry';
+} from '../../../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
+import { readTokenRegistryUrl } from '../../config/token-registry.ts';
 
 /** The Registry supplies these identifiers even though the Ledger API makes them optional. */
 type Disclosure = Required<

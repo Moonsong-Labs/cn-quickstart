@@ -735,7 +735,7 @@ function toWalletAllocationV2Request(
   };
 }
 
-test('Matches a real wallet allocation and observes completed renewal in PQS', async () => {
+async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
   const walletUrl = process.env.APP_USER_WALLET_API_URL;
   const registry = createTokenRegistry();
   const token = process.env.APP_USER_TOKEN;
@@ -765,30 +765,41 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
-    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+    const application = readApplicationConfig({ ...process.env, AUTH_MODE: authMode });
     const app = createApp(
       { ledger: provider, application, pqs, registry },
       { port: 8081, apiDocsEnabled: false },
     );
-    const login = await app.handle(
-      new Request('http://localhost/login', {
-        method: 'POST',
-        body: new URLSearchParams({ username: 'app-provider' }),
-      }),
-    );
-    expect(login.status).toBe(302);
-    const cookie = login.headers.get('set-cookie')?.split(';')[0];
-    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+    const origin = application.oidc?.publicOrigin ?? 'http://localhost';
+    const authHeaders = new Headers();
+    if (authMode === 'oauth2') {
+      const adminToken = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;
+      if (!adminToken) throw new Error('Missing integration AppProvider administrator token');
+      authHeaders.set('authorization', `Bearer ${adminToken}`);
+    } else {
+      const login = await app.handle(
+        new Request(`${origin}/login`, {
+          method: 'POST',
+          body: new URLSearchParams({ username: 'app-provider' }),
+        }),
+      );
+      expect(login.status).toBe(302);
+      const cookie = login.headers.get('set-cookie')?.split(';')[0];
+      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+      authHeaders.set('cookie', cookie);
+    }
+    const jsonHeaders = new Headers(authHeaders);
+    jsonHeaders.set('content-type', 'application/json');
 
     const renewalDescription = `HTTP renewal integration ${randomUUID()}`;
     const renewalStartedAt = Date.now();
     const renewalCommandId = randomUUID();
     const renewalResponse = await app.handle(
       new Request(
-        `http://localhost/licenses/${encodeURIComponent(licenseId)}:renew?commandId=${renewalCommandId}`,
+        `${origin}/licenses/${encodeURIComponent(licenseId)}:renew?commandId=${renewalCommandId}`,
         {
           method: 'POST',
-          headers: { cookie, 'content-type': 'application/json' },
+          headers: jsonHeaders,
           body: JSON.stringify({
             licenseFeeCc: 1.25,
             licenseExtensionDuration: 'P1D',
@@ -824,7 +835,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(Date.parse(expectedSettleBefore) - Date.parse(expectedRequestedAt)).toBe(7_200_000);
 
     const licensesResponse = await app.handle(
-      new Request('http://localhost/licenses', { headers: { cookie } }),
+      new Request(`${origin}/licenses`, { headers: authHeaders }),
     );
     expect(licensesResponse.status).toBe(200);
     const licensesBody = (await licensesResponse.json()) as Array<{
@@ -924,10 +935,10 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const completeRenewal = async (requestContractId: string, commandId: string) =>
       app.handle(
         new Request(
-          `http://localhost/licenses/${encodeURIComponent(licenseId)}:complete-renewal?commandId=${commandId}`,
+          `${origin}/licenses/${encodeURIComponent(licenseId)}:complete-renewal?commandId=${commandId}`,
           {
             method: 'POST',
-            headers: { cookie, 'content-type': 'application/json' },
+            headers: jsonHeaders,
             body: JSON.stringify({
               renewalRequestContractId: requestContractId,
               allocationContractId: allocationId,
@@ -952,6 +963,9 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(await findActiveById(pqs, LicenseRenewalRequest, renewalId)).toBeUndefined();
     expect(await findActiveById(pqs, AllocationRequest, renewalId)).toBeUndefined();
     expect(await findActiveById(pqs, Allocation, allocationId)).toBeUndefined();
+    const repeatedCompletion = await completeRenewal(renewalId, randomUUID());
+    expect(repeatedCompletion.status).toBe(404);
+    expect(await repeatedCompletion.json()).toEqual({ message: 'Renewal request not found' });
     const after = await findActiveLicenses(pqs, providerParty);
     expect(after.some(({ license }) => license.contractId === licenseId)).toBe(false);
     const renewed = after.find(({ license }) => license.contractId === replacementId);
@@ -959,13 +973,13 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       renewed?.renewals.map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]),
     ).toEqual(pending.filter(([id]) => id !== renewalId));
 
-    /** Exercises the expiry route against the same authenticated provider session. */
+    // Exercises the expiry route with the same AppProvider credentials.
     const expiration = await app.handle(
       new Request(
-        `http://localhost/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
+        `${origin}/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
         {
           method: 'POST',
-          headers: { cookie, 'content-type': 'application/json' },
+          headers: jsonHeaders,
           body: JSON.stringify({ meta: {} }),
         },
       ),
@@ -982,4 +996,10 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
   } finally {
     await pqs.end();
   }
-}, 180_000);
+}
+
+test.each(['shared-secret', 'oauth2'] as const)(
+  'Settles a wallet renewal with %s',
+  settleWalletRenewal,
+  180_000,
+);

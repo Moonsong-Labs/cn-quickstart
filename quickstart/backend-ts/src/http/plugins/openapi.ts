@@ -13,7 +13,10 @@ import {
   rejectAppInstallRequestOperation,
   rejectAppInstallRequestPath,
 } from '../routes/app-installations.ts';
-import { withdrawRenewalOperation, withdrawRenewalPath } from '../routes/license-renewal-requests.ts';
+import {
+  withdrawRenewalOperation,
+  withdrawRenewalPath,
+} from '../routes/license-renewal-requests.ts';
 import {
   completeRenewalOperation,
   completeRenewalPath,
