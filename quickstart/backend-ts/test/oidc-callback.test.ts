@@ -266,36 +266,47 @@ describe('OIDC callbacks and tenant permissions', () => {
         const csrfCookie = xsrf?.split(';')[0] ?? '';
         const token = csrfCookie.slice('XSRF-TOKEN='.length);
         if (scenario === 'success') {
-          const renew = (headers: Record<string, string>) =>
-            app.handle(
-              new Request('http://internal/licenses/missing:renew?commandId=renew', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json', ...headers },
-                body: JSON.stringify({
-                  licenseFeeCc: 1,
-                  licenseExtensionDuration: 'P1D',
-                  settleBeforeDuration: 'PT1H',
-                  description: '',
-                }),
-              }),
-            );
-          query.mockClear();
           const browser = { cookie: `${session}; ${csrfCookie}` };
-          expect((await renew(browser)).status).toBe(403);
-          expect(
-            (await renew({ ...browser, 'x-xsrf-token': token, authorization: 'Bearer invalid' }))
-              .status,
-          ).toBe(401);
-          expect(query).not.toHaveBeenCalled();
           const authorizedHeaders: Record<string, string>[] = [
             { ...browser, 'x-xsrf-token': token },
             { authorization: `Bearer ${providerAccessToken}` },
           ];
-          for (const headers of authorizedHeaders) {
-            query.mockResolvedValueOnce({ rows: [] } as never);
-            expect((await renew(headers)).status).toBe(404);
+          for (const [action, body] of [
+            [
+              'renew',
+              {
+                licenseFeeCc: 1,
+                licenseExtensionDuration: 'P1D',
+                settleBeforeDuration: 'PT1H',
+                description: '',
+              },
+            ],
+            [
+              'complete-renewal',
+              { renewalRequestContractId: 'missing', allocationContractId: 'allocation' },
+            ],
+          ] as const) {
+            const renew = (headers: Record<string, string>) =>
+              app.handle(
+                new Request(`http://internal/licenses/missing:${action}?commandId=renew`, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json', ...headers },
+                  body: JSON.stringify(body),
+                }),
+              );
+            query.mockClear();
+            expect((await renew(browser)).status).toBe(403);
+            expect(
+              (await renew({ ...browser, 'x-xsrf-token': token, authorization: 'Bearer invalid' }))
+                .status,
+            ).toBe(401);
+            expect(query).not.toHaveBeenCalled();
+            for (const headers of authorizedHeaders) {
+              query.mockResolvedValueOnce({ rows: [] } as never);
+              expect((await renew(headers)).status).toBe(404);
+            }
+            expect(query).toHaveBeenCalledTimes(2);
           }
-          expect(query).toHaveBeenCalledTimes(2);
         }
         /** Reproduces the frontend's empty JSON POST with the browser cookies. */
         const logout = (cookie: string, csrf?: string) =>

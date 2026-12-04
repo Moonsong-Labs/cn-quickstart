@@ -83,6 +83,12 @@ test.each([
     201,
     ['licenseFeeCc', 'licenseExtensionDuration', 'settleBeforeDuration', 'description'],
   ],
+  [
+    '/licenses/{contractId}:complete-renewal',
+    'completeLicenseRenewal',
+    200,
+    ['renewalRequestContractId', 'allocationContractId'],
+  ],
 ] as const)(
   'OpenAPI documents the public %s path and command ID',
   async (path, operationId, success, required) => {
@@ -116,7 +122,15 @@ test.each([
         500: { content: { 'application/problem+json': {} } },
       },
     });
-    if (success === 204 || operationId === 'renewLicense')
+    if (operationId === 'completeLicenseRenewal') {
+      expect(operation?.responses).toMatchObject({
+        200: {
+          content: { 'application/json': { schema: { required: ['licenseId'] } } },
+        },
+        409: { content: { 'application/problem+json': {} } },
+      });
+      expect(operation?.responses?.[201]).toBeUndefined();
+    } else if (success === 204 || operationId === 'renewLicense')
       expect(operation?.responses?.[success]).not.toHaveProperty('content');
     else
       expect(operation?.responses?.[success]).toHaveProperty(

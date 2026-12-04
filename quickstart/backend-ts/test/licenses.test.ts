@@ -439,7 +439,11 @@ function renewalApp() {
       ...appDependencies.ledger,
       client: { post } as unknown as typeof appDependencies.ledger.client,
     },
-    { getRegistryAdminId },
+    {
+      getRegistryAdminId,
+      getAllocationFactoryContext: mock(),
+      getSettlementFactoryContext: mock(),
+    },
   );
 
   function seedLicense(provider = 'provider::test') {
