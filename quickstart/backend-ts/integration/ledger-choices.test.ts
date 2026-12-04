@@ -28,6 +28,7 @@ import { findActiveById, listActive, listActiveByKey } from '../src/integrations
 import { createTokenRegistry } from '../src/integrations/token-registry/client';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 import { findActiveLicenses } from '../src/modules/licenses';
+import { completeLicenseRenewal } from '../src/modules/licenses/complete-renewal';
 import { waitForPqs } from './fixtures/pqs';
 
 const TEST_TIMEOUT_MS = 30_000;
@@ -947,6 +948,53 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     const mismatchedRenewal = await completeRenewal(siblingId, randomUUID());
     expect(mismatchedRenewal.status).toBe(400);
 
+    // The provider sees the allocation, and settlement needs the user's backing holding.
+    let withheldHoldingId: string | undefined;
+    const registryWithoutHolding: typeof registry = {
+      ...registry,
+      async getSettlementFactoryContext(choice) {
+        const context = await registry.getSettlementFactoryContext(choice);
+        const lockedHolding = context.disclosedContracts.find(({ templateId }) =>
+          templateId.endsWith(':Splice.Amulet:LockedAmulet'),
+        );
+        if (!lockedHolding) throw new Error('Settlement context did not disclose a locked holding');
+        withheldHoldingId = lockedHolding.contractId;
+        return {
+          ...context,
+          disclosedContracts: context.disclosedContracts.filter(
+            ({ contractId }) => contractId !== lockedHolding.contractId,
+          ),
+        };
+      },
+    };
+    const rejectedCommandId = randomUUID();
+    const rejected = completeLicenseRenewal(pqs, provider, registryWithoutHolding, providerParty, {
+      licenseId,
+      renewalRequestContractId: renewalId,
+      allocationContractId: allocationId,
+      commandId: rejectedCommandId,
+    });
+    await expect(rejected).rejects.toMatchObject({
+      name: 'LedgerApiError',
+      commandId: rejectedCommandId,
+      updateId: undefined,
+      cause: { grpcCodeValue: GRPC_NOT_FOUND, code: 'CONTRACT_NOT_FOUND' },
+    });
+    if (!withheldHoldingId) throw new Error('The test did not withhold a holding disclosure');
+    await expect(rejected).rejects.toMatchObject({
+      cause: { cause: expect.stringContaining(withheldHoldingId) },
+    });
+    const stillActive = await Promise.all([
+      findActiveById(pqs, License, licenseId),
+      findActiveById(pqs, LicenseRenewalRequest, renewalId),
+      findActiveById(pqs, Allocation, allocationId),
+    ]);
+    expect(stillActive.map((contract) => contract?.contractId)).toEqual([
+      licenseId,
+      renewalId,
+      allocationId,
+    ]);
+
     const completion = await completeRenewal(renewalId, randomUUID());
     expect(completion.status).toBe(200);
     const { licenseId: replacementId } = (await completion.json()) as { licenseId: string };
@@ -997,7 +1045,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
 }
 
 test.each(['shared-secret', 'oauth2'] as const)(
-  'Settles a wallet renewal with %s',
+  'Rejects a missing holding disclosure before settling a wallet renewal with %s',
   settleWalletRenewal,
   180_000,
 );
