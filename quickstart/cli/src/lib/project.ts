@@ -8,6 +8,9 @@ import { expandEnvValue, parseDotEnv } from './env.ts';
 import { localnetCacheDir } from './localnet.ts';
 import { resolveProjectRoot } from './paths.ts';
 
+/** Backend selected for the Quickstart application. */
+export type Backend = 'java' | 'ts';
+
 /**
  * Values that change the Compose files, profiles, and a few commands.
  * A decision flag is true only for the same literal the Makefile compares.
@@ -15,6 +18,8 @@ import { resolveProjectRoot } from './paths.ts';
 export type Settings = {
   /** Overrides the local Compose env file for isolated runs. Defaults to .env.local. */
   localEnvFile?: string;
+  /** `BACKEND` from the shell or env files. Defaults to Java. */
+  backend: Backend;
   /** `oauth2` adds Keycloak. Any other value, including unset, leaves it out. */
   authMode: 'oauth2' | 'shared-secret' | undefined;
   /** Party hint from the files or the environment. Empty when setup has not been run. */
@@ -213,6 +218,11 @@ export function readProject(
     if (raw === undefined || raw.length === 0) return raw;
     return lookup(key);
   };
+  const backend = firstNonEmpty(pick('BACKEND')) ?? 'java';
+  if (backend !== 'java' && backend !== 'ts') {
+    throw new Error('BACKEND must be java or ts.');
+  }
+
   /** `MODULES_DIR`, or `<checkout>/docker/modules`. Relative values are resolved from the checkout. */
   const modulesDir = resolve(dir, firstNonEmpty(pick('MODULES_DIR')) ?? join('docker', 'modules'));
   /** Explicit `LOCALNET_DIR` from the environment or env files, when set. */
@@ -237,6 +247,7 @@ export function readProject(
     hasEnvLocal: localText !== null,
     settings: {
       localEnvFile,
+      backend,
       authMode: authRaw === 'oauth2' || authRaw === 'shared-secret' ? authRaw : undefined,
       partyHint: firstNonEmpty(pick('PARTY_HINT')),
       testMode: testRaw === 'on' || testRaw === 'off' ? testRaw : undefined,

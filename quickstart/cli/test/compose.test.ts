@@ -37,6 +37,7 @@ function settingsFor(key: string): Settings {
   /** `name=value` pairs from the fixture key. */
   const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
   return {
+    backend: 'java',
     authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
     partyHint: undefined,
     testMode: undefined,
@@ -166,6 +167,7 @@ function oneshotSettings(key: string): Settings {
   /** `name=value` pairs from the fixture key. */
   const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
   return {
+    backend: 'java',
     authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
     partyHint: undefined,
     testMode: undefined,
