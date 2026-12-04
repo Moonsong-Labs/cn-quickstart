@@ -123,6 +123,44 @@ describe('runBuild', () => {
     expect(await runBuild(context, 'backend')).toBe(0);
     expect(fake.calls[0]?.cmd).toEqual(['./gradlew', ':backend:build']);
   });
+
+  test('builds the TypeScript backend with Node and the checkout SDK', async () => {
+    const fake = fakeRunner();
+    const { context, dir } = await ctx(fake.runner);
+    context.env.BACKEND = 'ts';
+    context.env.DPM_PATH = '/opt/tools/dpm';
+    expect(await runBuild(context, 'backend')).toBe(0);
+    expect(fake.calls).toEqual([
+      {
+        cmd: ['pnpm', '--dir', join(dir, 'backend-ts'), 'run', 'build'],
+        env: { BACKEND: 'ts', DPM_PATH: '/opt/tools/dpm', DPM_SDK_VERSION: '3.7.1' },
+      },
+    ]);
+  });
+
+  test('reuses the full Daml build for TypeScript bindings and still builds the images', async () => {
+    const fake = fakeRunner([{ code: 0 }]);
+    const { context, dir } = await ctx(fake.runner);
+    context.env.BACKEND = 'ts';
+    expect(await runBuild(context)).toBe(0);
+    expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual([
+      'pnpm',
+      'pnpm',
+      'dpm',
+      'pnpm',
+      'docker',
+      'docker',
+    ]);
+    expect(fake.calls[2]?.cmd).toEqual(['dpm', 'build', '--all']);
+    expect(fake.calls[3]?.cmd).toEqual([
+      'pnpm',
+      '--dir',
+      join(dir, 'backend-ts'),
+      'run',
+      'build:from-dars',
+    ]);
+    expect(fake.calls.at(-1)?.cmd.at(-1)).toBe('build');
+  });
 });
 
 describe('runStart', () => {
