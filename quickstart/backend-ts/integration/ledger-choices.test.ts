@@ -445,30 +445,45 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     ).toEqual(renewalIds.map(String).sort());
     expect(await findActiveById(pqs, AllocationRequest, created.licenseId)).toBeUndefined();
 
-    await exerciseChoice(provider, {
-      contractId: LicenseRenewalRequest.toInterface(AllocationRequest, renewalIds[0]),
-      choice: AllocationRequest.AllocationRequest_Withdraw,
-      argument: {
-        actors: [providerParty],
-        extraArgs: { context: { values: {} }, meta: { values: {} } },
-      },
-      commandId: randomUUID(),
-      actAs: [providerParty],
+    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+    const app = createApp(
+      { ledger: provider, application, pqs },
+      { port: 8081, apiDocsEnabled: false },
+    );
+    const login = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        body: new URLSearchParams({ username: 'app-provider' }),
+      }),
+    );
+    expect(login.status).toBe(302);
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+
+    const withdraw = (contractId: string) =>
+      app.handle(
+        new Request(
+          `http://localhost/license-renewal-requests/${encodeURIComponent(contractId)}:withdraw?commandId=${randomUUID()}`,
+          { method: 'POST', headers: { cookie } },
+        ),
+      );
+    const withdrawResponse = await withdraw(renewalIds[0]);
+    expect(withdrawResponse.status).toBe(204);
+    expect(await withdrawResponse.text()).toBe('');
+
+    await waitForPqs('withdrawn renewal request', async () => {
+      return (
+        (await findActiveById(pqs, AllocationRequest, renewalIds[0])) === undefined &&
+        (await findActiveById(pqs, LicenseRenewalRequest, renewalIds[0])) === undefined
+      );
     });
-    const withdrawalDeadline = Date.now() + PQS_VISIBILITY_TIMEOUT_MS;
-    let withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
-    while (withdrawn !== undefined && Date.now() < withdrawalDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
-      withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
-    }
-    expect(withdrawn).toBeUndefined();
-    expect(await findActiveById(pqs, LicenseRenewalRequest, renewalIds[0])).toBeUndefined();
-    expect(
-      (await listActive(pqs, AllocationRequest)).map(({ contractId }) => String(contractId)),
-    ).not.toContain(renewalIds[0]);
     expect(
       (await findActiveById(pqs, AllocationRequest, renewalIds[1]))?.contractId.toString(),
     ).toBe(renewalIds[1].toString());
+    expect(await findActiveById(pqs, License, created.licenseId)).toBeDefined();
+
+    const repeatedWithdraw = await withdraw(renewalIds[0]);
+    expect(repeatedWithdraw.status).toBe(404);
 
     const afterWithdrawal = (await findActiveLicenses(pqs, providerParty)).find(
       ({ license }) => license.contractId === created.licenseId,
@@ -520,6 +535,13 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
         allocationCid,
       ]),
     ).toEqual([[accepted.contractId, undefined]]);
+
+    expect((await withdraw(renewalIds[1])).status).toBe(404);
+    expect((await withdraw(accepted.contractId)).status).toBe(204);
+    await waitForPqs(
+      'withdrawn replacement of the accepted renewal request',
+      async () => (await findActiveById(pqs, AllocationRequest, accepted.contractId)) === undefined,
+    );
 
     await exerciseChoice(provider, {
       contractId: created.licenseId,
