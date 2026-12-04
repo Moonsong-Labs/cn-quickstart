@@ -25,10 +25,7 @@ import { connectLedger } from '../src/integrations/ledger/connect';
 import { exerciseChoice } from '../src/integrations/ledger/exercise';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
-import {
-  createTokenRegistry,
-  mergeDisclosedContracts,
-} from '../src/integrations/token-registry/client';
+import { createTokenRegistry } from '../src/integrations/token-registry/client';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 import { findActiveLicenses } from '../src/modules/licenses';
 import { waitForPqs } from './fixtures/pqs';
@@ -900,62 +897,26 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       ).toEqual(pending.map(([id, cid]) => [id, id === renewalId ? allocationId : cid]));
     }
 
-    const specification = allocation.payload.allocation;
-    const side = specification.transferLegSides[0];
-    if (!side) throw new Error('Funded allocation has no transfer leg');
-    const transferLeg = {
-      transferLegId: side.transferLegId,
-      sender: specification.authorizer,
-      receiver: side.otherside,
-      amount: side.amount,
-      instrumentId: side.instrumentId,
-      meta: side.meta,
-    };
-    const [allocationContext, settlementContext] = await Promise.all([
-      registry.getAllocationFactoryContext({
-        settlement: allocation.payload.settlement,
-        allocation: {
-          ...specification,
-          authorizer: { owner: providerParty, provider: null, id: '' },
-          transferLegSides: [
-            {
-              ...side,
-              side: 'ReceiverSide',
-              otherside: specification.authorizer,
-            },
-          ],
-        },
-        inputHoldingCids: [],
-        requestedAt: new Date().toISOString(),
-        actors: [providerParty],
-      }),
-      registry.getSettlementFactoryContext({
-        settlement: allocation.payload.settlement,
-        transferLegs: [transferLeg],
-        allocations: [
-          { allocationCid: allocationId, extraTransferLegSides: [], nextIterationFunding: null },
-        ],
-        actors: [providerParty],
-      }),
-    ]);
-    const replacementId = await exerciseChoice(provider, {
-      contractId: renewalId,
-      choice: LicenseRenewalRequest.LicenseRenewalRequest_CompleteRenewal,
-      argument: {
-        allocationCid: allocationId,
-        allocationFactory: allocationContext.factoryId,
-        allocationExtraArgs: allocationContext.extraArgs,
-        settlementFactory: settlementContext.factoryId,
-        licenseCid: licenseId,
-        extraArgs: settlementContext.extraArgs,
-      },
-      disclosedContracts: mergeDisclosedContracts(
-        allocationContext.disclosedContracts,
-        settlementContext.disclosedContracts,
-      ),
-      commandId: randomUUID(),
-      actAs: [providerParty],
-    });
+    const completeRenewal = async (requestContractId: string, commandId: string) =>
+      app.handle(
+        new Request(
+          `http://localhost/licenses/${encodeURIComponent(licenseId)}:complete-renewal?commandId=${commandId}`,
+          {
+            method: 'POST',
+            headers: { cookie, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              renewalRequestContractId: requestContractId,
+              allocationContractId: allocationId,
+            }),
+          },
+        ),
+      );
+    const mismatchedRenewal = await completeRenewal(siblingId, randomUUID());
+    expect(mismatchedRenewal.status).toBe(400);
+
+    const completion = await completeRenewal(renewalId, randomUUID());
+    expect(completion.status).toBe(200);
+    const { licenseId: replacementId } = (await completion.json()) as { licenseId: string };
     expect(replacementId).not.toBe(licenseId);
     await waitForActivePqsContracts(pqs, [replacementId]);
     const replacement = await findActiveById(pqs, License, replacementId);
