@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { Pool } from 'pg';
 import { createApplication } from '../src/bootstrap';
 import { readPostgresConfig } from '../src/config/postgres';
+import { SqlState } from '../src/integrations/postgres/sqlstate';
 
 const TIMEOUT_MS = 10_000;
 const execute = promisify(execFile);
@@ -54,7 +55,9 @@ test('PostgreSQL cancels a slow statement and the pool serves the next query', a
     readPostgresConfig({ ...env, POSTGRES_POOL_MAX: '1', POSTGRES_STATEMENT_TIMEOUT_MS: '1000' }),
   );
   try {
-    await expect(pool.query('SELECT pg_sleep(5)')).rejects.toMatchObject({ code: '57014' });
+    await expect(pool.query('SELECT pg_sleep(5)')).rejects.toMatchObject({
+      code: SqlState.QUERY_CANCELED,
+    });
     expect((await pool.query('SELECT 1 AS value')).rows).toEqual([{ value: 1 }]);
   } finally {
     await pool.end();
@@ -64,7 +67,7 @@ test('PostgreSQL cancels a slow statement and the pool serves the next query', a
 test('Rejects a reachable PostgreSQL database without the PQS schema', async () => {
   await expect(createApplication({ ...env, POSTGRES_DATABASE: 'postgres' })).rejects.toMatchObject({
     message: 'Failed to verify PQS database',
-    cause: { code: '42883' },
+    cause: { code: SqlState.UNDEFINED_FUNCTION },
   });
 });
 

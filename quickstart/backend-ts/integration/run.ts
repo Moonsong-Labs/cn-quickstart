@@ -218,6 +218,7 @@ export async function run(
  */
 export async function runIntegration(
   checkImage?: (project: string, credentialsFile: string) => Promise<void>,
+  { stopExistingLocalNet = true, runLedgerTests = true } = {},
 ) {
   const project = `qs-ledger-it-${randomUUID().slice(0, 8)}`;
   const testContainer = `${project}-tests`;
@@ -254,9 +255,12 @@ export async function runIntegration(
   process.on('SIGTERM', interrupt);
 
   try {
-    console.info('Checking Docker and stopping the current Quickstart LocalNet...');
+    console.info('Checking Docker...');
     await run(['docker', 'info'], { capture: true });
-    if (existsSync(join(quickstart, '.env.local'))) await run(['make', 'stop']);
+    if (stopExistingLocalNet && existsSync(join(quickstart, '.env.local'))) {
+      console.info('Stopping the current Quickstart LocalNet...');
+      await run(['make', 'stop']);
+    }
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     console.info('Building licensing DAR and regenerating bindings...');
@@ -436,36 +440,37 @@ export async function runIntegration(
         .join('\n')}\n`,
       { mode: 0o600 },
     );
-    const bunVersion = (await readFile(join(repository, '.bun-version'), 'utf8')).trim();
-
-    // Java migration comparisons require a host JDK and run through their own command.
-    const testFiles = (await readdir(join(backend, 'integration')))
-      .filter((name) => name.endsWith('.test.ts'))
-      .sort()
-      .map((name) => `./integration/${name}`);
-    console.info('Running ledger tests against the provisioned participants...');
-    await run([
-      'docker',
-      'run',
-      '--rm',
-      '--init',
-      '--name',
-      testContainer,
-      '--network',
-      `${project}-default`,
-      '--env-file',
-      credentialsFile,
-      '--mount',
-      `type=bind,source=${repository},target=/workspace,readonly`,
-      '--workdir',
-      '/workspace/quickstart/backend-ts',
-      `oven/bun:${bunVersion}-slim`,
-      'bun',
-      '--no-env-file',
-      'test',
-      ...testFiles,
-      ...process.argv.slice(2),
-    ]);
+    if (runLedgerTests) {
+      const bunVersion = (await readFile(join(repository, '.bun-version'), 'utf8')).trim();
+      // Java migration comparisons require a host JDK and run through their own command.
+      const testFiles = (await readdir(join(backend, 'integration')))
+        .filter((name) => name.endsWith('.test.ts'))
+        .sort()
+        .map((name) => `./integration/${name}`);
+      console.info('Running ledger tests against the provisioned participants...');
+      await run([
+        'docker',
+        'run',
+        '--rm',
+        '--init',
+        '--name',
+        testContainer,
+        '--network',
+        `${project}-default`,
+        '--env-file',
+        credentialsFile,
+        '--mount',
+        `type=bind,source=${repository},target=/workspace,readonly`,
+        '--workdir',
+        '/workspace/quickstart/backend-ts',
+        `oven/bun:${bunVersion}-slim`,
+        'bun',
+        '--no-env-file',
+        'test',
+        ...testFiles,
+        ...process.argv.slice(2),
+      ]);
+    }
     await checkImage?.(project, credentialsFile);
   } catch (error) {
     cleaningUp = true;

@@ -1,25 +1,15 @@
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { DatabaseError, Pool } from 'pg';
+import { Pool } from 'pg';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { readPostgresConfig } from '../src/config/postgres';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing';
+import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing';
 import { createLedgerClient } from '../src/integrations/ledger/client';
 import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
 import { createAppInstallRequest } from '../src/modules/app-installations';
-
-/** Waits for PQS to index the ledger transition under test. */
-async function waitForPqs(description: string, check: () => Promise<boolean>, timeoutMs = 30_000) {
-  /** Gives a slow indexer time to observe the relevant transaction. */
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await Bun.sleep(250);
-  }
-  throw new Error(`PQS did not index ${description} within ${timeoutMs} ms`);
-}
+import { waitForPqs } from './fixtures/pqs';
 
 /** Checks a known contract ID without requiring PQS to have indexed its template yet. */
 async function isActiveInPqs(pqs: Pool, contractId: string) {
@@ -158,22 +148,10 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
       expect(matches).toHaveLength(1);
       /** Uses the real contract ID in all subsequent HTTP operations. */
       const contractId = matches[0].contractId;
-      await waitForPqs(
-        'the new installation request',
-        () =>
-          isActiveInPqs(pqs, contractId).catch((error: unknown) => {
-            if (!(error instanceof DatabaseError)) throw error;
-            if (error.code === '42P01' || error.code === '42883') return false;
-            // PQS can replace active() while PostgreSQL is planning the first lookup.
-            if (
-              error.code === 'XX000' &&
-              /^cache lookup failed for function \d+$/.test(error.message)
-            )
-              return false;
-            throw error;
-          }),
+      await waitForPqs('the new installation request', () => isActiveInPqs(pqs, contractId), {
         timeoutMs,
-      );
+        retrySchemaErrors: 'include-undefined-column',
+      });
       return { contractId, provider: providerParty, user: userParty, meta: { data: metadata } };
     }
 
@@ -290,23 +268,71 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     expect(await list('/app-installs', providerCookie)).toContainEqual(installation);
     expect(await list('/app-installs', userCookie)).toContainEqual(installation);
 
-    /** Cancels from the non-admin customer's HTTP session. */
-    const cancellation = await action(
+    const licenseMeta = { integrationTest: accepted.meta.data.integrationTest };
+    const issuance = await action(
       '/app-installs',
       installation.contractId,
-      'cancel',
-      userCookie,
+      'create-license',
+      providerCookie,
       {
-        meta: { data: { reason: 'integration cancellation' } },
+        params: { meta: { data: licenseMeta } },
       },
     );
+    expect(issuance.status).toBe(201);
+    const issued = (await issuance.json()) as { installId: string; licenseId: string };
+    expect(issued).toEqual({ installId: installation.contractId, licenseId: expect.any(String) });
+
+    const license = (await activeContracts(ledger, providerParty, License.templateId)).find(
+      ({ contractId }) => contractId === issued.licenseId,
+    );
+    expect(License.decoder.runWithException(license?.createArgument)).toMatchObject({
+      provider: providerParty,
+      user: userParty,
+      params: { meta: { values: licenseMeta } },
+      licenseNum: '1',
+      uuid: expect.any(String),
+    });
+    const successor = (await activeContracts(ledger, providerParty, AppInstall.templateId)).find(
+      ({ createArgument }) =>
+        AppInstall.decoder.runWithException(createArgument).meta.values.integrationTest ===
+        accepted.meta.data.integrationTest,
+    );
+    if (!successor) throw new Error('Issuance did not produce a successor installation');
+    expect(successor.contractId).not.toBe(installation.contractId);
+    await expectArchived(AppInstall.templateId, installation.contractId);
+    await waitForPqs(
+      'the license and successor installation',
+      async () =>
+        (await isActiveInPqs(pqs, issued.licenseId)) &&
+        (await isActiveInPqs(pqs, successor.contractId)),
+    );
+    const expectedSuccessor = {
+      ...expectedInstallation,
+      contractId: successor.contractId,
+      numLicensesCreated: 1,
+    };
+    expect(await list('/app-installs', providerCookie)).toContainEqual(expectedSuccessor);
+
+    /** Expires the issued license from the customer's session through the HTTP route. */
+    const expiration = await action('/licenses', issued.licenseId, 'expire', userCookie, {
+      meta: { data: { reason: 'integration expiration' } },
+    });
+    expect(expiration.status).toBe(200);
+    expect(expiration.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(await expiration.text()).toBe('License expired successfully');
+    await expectArchived(License.templateId, issued.licenseId);
+
+    /** Cancels from the non-admin customer's HTTP session. */
+    const cancellation = await action('/app-installs', successor.contractId, 'cancel', userCookie, {
+      meta: { data: { reason: 'integration cancellation' } },
+    });
     expect(cancellation.status).toBe(204);
     expect(await cancellation.text()).toBe('');
-    await expectArchived(AppInstall.templateId, installation.contractId);
+    await expectArchived(AppInstall.templateId, successor.contractId);
     for (const session of [providerCookie, userCookie]) {
       expect(
         (await list('/app-installs', session)).map(({ contractId }) => contractId),
-      ).not.toContain(installation.contractId);
+      ).not.toContain(successor.contractId);
     }
   } finally {
     try {

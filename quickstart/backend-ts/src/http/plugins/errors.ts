@@ -1,4 +1,46 @@
+import { isJsCantonError } from '@canton-network/core-ledger-client';
+import { t, ValidationError } from 'elysia';
+import { LedgerApiError } from '../../integrations/ledger/error';
 import { TenantRegistrationError } from '../../modules/tenants';
+
+export const problemMediaType = 'application/problem+json';
+export const errorResponse = t.Object({ message: t.String() });
+
+export function problemResponse(description: string) {
+  return { description, content: { [problemMediaType]: { schema: errorResponse } } };
+}
+
+export function actionProblem(status: number, message: string) {
+  const response = problem(status, message);
+  response.headers.set('cache-control', 'no-store');
+  return response;
+}
+
+/** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */
+export function actionError(
+  { error, code }: { error: unknown; code: unknown },
+  notFoundMessage: string,
+  failureMessage: string,
+) {
+  if (error instanceof Response) return error;
+  if (code === 'PARSE' || (error instanceof ValidationError && error.type !== 'response'))
+    return actionProblem(400, 'Invalid request');
+  if (
+    error instanceof LedgerApiError &&
+    isJsCantonError(error.cause) &&
+    error.cause.code === 'CONTRACT_NOT_FOUND'
+  )
+    return actionProblem(404, notFoundMessage);
+  console.error(failureMessage, {
+    errorName: error instanceof Error ? error.name : 'unknown error',
+    ...(error instanceof LedgerApiError && {
+      commandId: error.commandId,
+      updateId: error.updateId,
+      ...(isJsCantonError(error.cause) && { code: error.cause.code }),
+    }),
+  });
+  return actionProblem(500, 'Internal Server Error');
+}
 
 /** Preserves the API's JSON error shape and problem content type. */
 export function problem(status: number, message: string) {

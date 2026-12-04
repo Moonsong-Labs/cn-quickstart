@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger';
 import {
   AppInstall,
   type AppInstall_Cancel,
+  type AppInstall_CreateLicense,
   AppInstallRequest,
   type AppInstallRequest_Accept,
   type AppInstallRequest_Reject,
@@ -111,6 +113,29 @@ export async function rejectAppInstallRequest(
     readAs: [providerParty],
   });
   return true;
+}
+
+/** Issues a license only when the configured AppProvider controls the active installation. */
+export async function createLicense(
+  pqs: Pool,
+  ledger: LedgerConnection,
+  providerParty: string,
+  contractId: string,
+  commandId: string,
+  params: AppInstall_CreateLicense['params'],
+) {
+  const install = await findActiveById(pqs, AppInstall, contractId);
+  if (!install) return 'missing';
+  if (install.payload.provider !== providerParty) return 'forbidden';
+
+  return exerciseChoice(ledger, {
+    contractId: install.contractId,
+    choice: AppInstall.AppInstall_CreateLicense,
+    argument: { uuid: randomUUID(), params },
+    commandId,
+    actAs: [providerParty],
+    readAs: [providerParty],
+  });
 }
 
 /** Cancels a visible installation when the AppProvider can act as a signatory. */
