@@ -13,11 +13,16 @@ import {
   rejectAppInstallRequestOperation,
   rejectAppInstallRequestPath,
 } from '../routes/app-installations';
+import { withdrawRenewalOperation, withdrawRenewalPath } from '../routes/license-renewal-requests';
 import {
+  completeRenewalOperation,
+  completeRenewalPath,
   expireLicenseOperation,
   expireLicensePath,
   licensesPath,
   listLicensesOperation,
+  renewLicenseOperation,
+  renewLicensePath,
 } from '../routes/licenses';
 
 export function createApiDocumentation() {
@@ -40,6 +45,9 @@ export function createApiDocumentation() {
         [createLicensePath]: { post: createLicenseOperation },
         [licensesPath]: { get: listLicensesOperation },
         [expireLicensePath]: { post: expireLicenseOperation },
+        [renewLicensePath]: { post: renewLicenseOperation },
+        [completeRenewalPath]: { post: completeRenewalOperation },
+        [withdrawRenewalPath]: { post: withdrawRenewalOperation },
       },
     },
   });

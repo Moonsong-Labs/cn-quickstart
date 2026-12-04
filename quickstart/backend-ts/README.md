@@ -34,6 +34,9 @@ participant and onboarded App Provider. For shared-secret mode, set
 Supply the PQS PostgreSQL settings before starting. The database must already
 exist. Startup verifies the Ledger identity and database connection before opening HTTP.
 
+Set `TOKEN_REGISTRY_URL` to request license renewals. For a host process using
+the default LocalNet Scan proxy, use `http://scan.localhost:4000`.
+
 PostgreSQL uses the Java backend's `POSTGRES_HOST`, `POSTGRES_PORT`,
 `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, and `POSTGRES_PASSWORD` variables.
 Host, database, username, and password are required. Port defaults to `5432`.

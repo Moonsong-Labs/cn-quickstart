@@ -77,6 +77,19 @@ test.each([
   ['/app-installs/{contractId}:cancel', 'cancelAppInstall', 204, ['meta']],
   ['/app-installs/{contractId}:create-license', 'createLicense', 201, ['params']],
   ['/licenses/{contractId}:expire', 'expireLicense', 200, ['meta']],
+  [
+    '/licenses/{contractId}:renew',
+    'renewLicense',
+    201,
+    ['licenseFeeCc', 'licenseExtensionDuration', 'settleBeforeDuration', 'description'],
+  ],
+  [
+    '/licenses/{contractId}:complete-renewal',
+    'completeLicenseRenewal',
+    200,
+    ['renewalRequestContractId', 'allocationContractId'],
+  ],
+  ['/license-renewal-requests/{contractId}:withdraw', 'withdrawLicenseRenewalRequest', 204, null],
 ] as const)(
   'OpenAPI documents the public %s path and command ID',
   async (path, operationId, success, required) => {
@@ -89,6 +102,7 @@ test.each([
     expect(document.paths?.['/app-install-requests/{contractAction}']).toBeUndefined();
     expect(document.paths?.['/app-installs/{contractAction}']).toBeUndefined();
     expect(document.paths?.['/licenses/{contractAction}']).toBeUndefined();
+    expect(document.paths?.['/license-renewal-requests/{contractAction}']).toBeUndefined();
     /** Verifies the contract and command IDs are documented as distinct required inputs. */
     const operation = document.paths?.[path]?.post;
     expect(operation).toMatchObject({
@@ -97,10 +111,14 @@ test.each([
         { name: 'contractId', in: 'path', required: true },
         { name: 'commandId', in: 'query', required: true },
       ],
-      requestBody: {
-        required: true,
-        content: { 'application/json': { schema: { required } } },
-      },
+      ...(required === null
+        ? {}
+        : {
+            requestBody: {
+              required: true,
+              content: { 'application/json': { schema: { required } } },
+            },
+          }),
       responses: {
         [success]: { description: expect.any(String) },
         400: { content: { 'application/problem+json': {} } },
@@ -110,7 +128,17 @@ test.each([
         500: { content: { 'application/problem+json': {} } },
       },
     });
-    if (success === 204) expect(operation?.responses?.[success]).not.toHaveProperty('content');
+    if (required === null) expect(operation?.requestBody).toBeUndefined();
+    if (operationId === 'completeLicenseRenewal') {
+      expect(operation?.responses).toMatchObject({
+        200: {
+          content: { 'application/json': { schema: { required: ['licenseId'] } } },
+        },
+        409: { content: { 'application/problem+json': {} } },
+      });
+      expect(operation?.responses?.[201]).toBeUndefined();
+    } else if (success === 204 || operationId === 'renewLicense')
+      expect(operation?.responses?.[success]).not.toHaveProperty('content');
     else
       expect(operation?.responses?.[success]).toHaveProperty(
         success === 200 ? 'content.text/plain' : 'content.application/json',

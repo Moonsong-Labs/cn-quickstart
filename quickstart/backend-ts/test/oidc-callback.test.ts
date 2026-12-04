@@ -265,6 +265,50 @@ describe('OIDC callbacks and tenant permissions', () => {
         expect(xsrf).not.toContain('HttpOnly');
         const csrfCookie = xsrf?.split(';')[0] ?? '';
         const token = csrfCookie.slice('XSRF-TOKEN='.length);
+        if (scenario === 'success') {
+          const browser = { cookie: `${session}; ${csrfCookie}` };
+          const authorizedHeaders: Record<string, string>[] = [
+            { ...browser, 'x-xsrf-token': token },
+            { authorization: `Bearer ${providerAccessToken}` },
+          ];
+          for (const [path, body] of [
+            [
+              '/licenses/missing:renew',
+              {
+                licenseFeeCc: 1,
+                licenseExtensionDuration: 'P1D',
+                settleBeforeDuration: 'PT1H',
+                description: '',
+              },
+            ],
+            [
+              '/licenses/missing:complete-renewal',
+              { renewalRequestContractId: 'missing', allocationContractId: 'allocation' },
+            ],
+            ['/license-renewal-requests/missing:withdraw', undefined],
+          ] as const) {
+            const mutate = (headers: Record<string, string>) =>
+              app.handle(
+                new Request(`http://internal${path}?commandId=renewal-action`, {
+                  method: 'POST',
+                  headers: body ? { 'content-type': 'application/json', ...headers } : headers,
+                  body: JSON.stringify(body),
+                }),
+              );
+            query.mockClear();
+            expect((await mutate(browser)).status).toBe(403);
+            expect(
+              (await mutate({ ...browser, 'x-xsrf-token': token, authorization: 'Bearer invalid' }))
+                .status,
+            ).toBe(401);
+            expect(query).not.toHaveBeenCalled();
+            for (const headers of authorizedHeaders) {
+              query.mockResolvedValueOnce({ rows: [] } as never);
+              expect((await mutate(headers)).status).toBe(404);
+            }
+            expect(query).toHaveBeenCalledTimes(2);
+          }
+        }
         /** Reproduces the frontend's empty JSON POST with the browser cookies. */
         const logout = (cookie: string, csrf?: string) =>
           app.handle(
@@ -452,6 +496,15 @@ describe('OIDC callbacks and tenant permissions', () => {
             ?.split(';')[0]
             .slice('XSRF-TOKEN='.length);
           if (scenario === 'success') {
+            query.mockClear();
+            const forbiddenRenewal = await app.handle(
+              new Request('http://internal/licenses/missing:renew?commandId=renew', {
+                method: 'POST',
+                headers: { cookie: browserCookies, 'x-xsrf-token': customerCsrf ?? '' },
+              }),
+            );
+            expect(forbiddenRenewal.status).toBe(403);
+            expect(query).not.toHaveBeenCalled();
             for (const path of ['/app-installs/missing:cancel', '/licenses/missing:expire']) {
               /** Exercises authenticated actions without submitting a ledger command. */
               function mutate(headers: Record<string, string>) {

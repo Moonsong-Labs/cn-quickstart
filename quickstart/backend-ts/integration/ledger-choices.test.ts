@@ -1,9 +1,7 @@
 import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
-import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
 import {
   AllocationRequest,
   type AllocationRequestView,
@@ -11,13 +9,8 @@ import {
 import {
   Allocation,
   type AllocationSpecification,
-  SettlementFactory,
   type SettlementInfo,
 } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import {
-  ChoiceContext,
-  type ExtraArgs,
-} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { readPostgresConfig } from '../src/config/postgres';
@@ -32,6 +25,7 @@ import { connectLedger } from '../src/integrations/ledger/connect';
 import { exerciseChoice } from '../src/integrations/ledger/exercise';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
+import { createTokenRegistry } from '../src/integrations/token-registry/client';
 import { createAppInstallRequest } from '../src/modules/app-installations';
 import { findActiveLicenses } from '../src/modules/licenses';
 import { waitForPqs } from './fixtures/pqs';
@@ -451,30 +445,45 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     ).toEqual(renewalIds.map(String).sort());
     expect(await findActiveById(pqs, AllocationRequest, created.licenseId)).toBeUndefined();
 
-    await exerciseChoice(provider, {
-      contractId: LicenseRenewalRequest.toInterface(AllocationRequest, renewalIds[0]),
-      choice: AllocationRequest.AllocationRequest_Withdraw,
-      argument: {
-        actors: [providerParty],
-        extraArgs: { context: { values: {} }, meta: { values: {} } },
-      },
-      commandId: randomUUID(),
-      actAs: [providerParty],
+    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+    const app = createApp(
+      { ledger: provider, application, pqs },
+      { port: 8081, apiDocsEnabled: false },
+    );
+    const login = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        body: new URLSearchParams({ username: 'app-provider' }),
+      }),
+    );
+    expect(login.status).toBe(302);
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+
+    const withdraw = (contractId: string) =>
+      app.handle(
+        new Request(
+          `http://localhost/license-renewal-requests/${encodeURIComponent(contractId)}:withdraw?commandId=${randomUUID()}`,
+          { method: 'POST', headers: { cookie } },
+        ),
+      );
+    const withdrawResponse = await withdraw(renewalIds[0]);
+    expect(withdrawResponse.status).toBe(204);
+    expect(await withdrawResponse.text()).toBe('');
+
+    await waitForPqs('withdrawn renewal request', async () => {
+      return (
+        (await findActiveById(pqs, AllocationRequest, renewalIds[0])) === undefined &&
+        (await findActiveById(pqs, LicenseRenewalRequest, renewalIds[0])) === undefined
+      );
     });
-    const withdrawalDeadline = Date.now() + PQS_VISIBILITY_TIMEOUT_MS;
-    let withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
-    while (withdrawn !== undefined && Date.now() < withdrawalDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
-      withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
-    }
-    expect(withdrawn).toBeUndefined();
-    expect(await findActiveById(pqs, LicenseRenewalRequest, renewalIds[0])).toBeUndefined();
-    expect(
-      (await listActive(pqs, AllocationRequest)).map(({ contractId }) => String(contractId)),
-    ).not.toContain(renewalIds[0]);
     expect(
       (await findActiveById(pqs, AllocationRequest, renewalIds[1]))?.contractId.toString(),
     ).toBe(renewalIds[1].toString());
+    expect(await findActiveById(pqs, License, created.licenseId)).toBeDefined();
+
+    const repeatedWithdraw = await withdraw(renewalIds[0]);
+    expect(repeatedWithdraw.status).toBe(404);
 
     const afterWithdrawal = (await findActiveLicenses(pqs, providerParty)).find(
       ({ license }) => license.contractId === created.licenseId,
@@ -526,6 +535,13 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
         allocationCid,
       ]),
     ).toEqual([[accepted.contractId, undefined]]);
+
+    expect((await withdraw(renewalIds[1])).status).toBe(404);
+    expect((await withdraw(accepted.contractId)).status).toBe(204);
+    await waitForPqs(
+      'withdrawn replacement of the accepted renewal request',
+      async () => (await findActiveById(pqs, AllocationRequest, accepted.contractId)) === undefined,
+    );
 
     await exerciseChoice(provider, {
       contractId: created.licenseId,
@@ -689,21 +705,6 @@ function epochMicros(timestamp: string): number {
   return Date.parse(timestamp) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
 }
 
-type FactoryContext = {
-  factoryId: string;
-  choiceContext: {
-    choiceContextData: unknown;
-    disclosedContracts: LedgerCommonSchemas['DisclosedContract'][];
-  };
-};
-
-function extraArgsFromFactory({ choiceContext }: FactoryContext): ExtraArgs {
-  return {
-    context: ChoiceContext.decoder.runWithException(choiceContext.choiceContextData),
-    meta: { values: {} },
-  };
-}
-
 function toWalletAllocationV2Request(
   settlement: SettlementInfo,
   allocation: AllocationSpecification,
@@ -732,11 +733,11 @@ function toWalletAllocationV2Request(
   };
 }
 
-test('Matches a real wallet allocation and observes completed renewal in PQS', async () => {
+async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
   const walletUrl = process.env.APP_USER_WALLET_API_URL;
-  const registryUrl = process.env.TOKEN_REGISTRY_URL;
+  const registry = createTokenRegistry();
   const token = process.env.APP_USER_TOKEN;
-  if (!walletUrl || !registryUrl || !token) throw new Error('Missing integration token services');
+  if (!walletUrl || !token) throw new Error('Missing integration wallet settings');
 
   const requestId = await createRequest();
   const installId = await exerciseChoice(provider, {
@@ -762,30 +763,117 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
-    const { adminId } = await tokenApi<{ adminId: string }>(
-      registryUrl,
-      '/registry/metadata/v1/info',
+    const application = readApplicationConfig({ ...process.env, AUTH_MODE: authMode });
+    const app = createApp(
+      { ledger: provider, application, pqs, registry },
+      { port: 8081, apiDocsEnabled: false },
     );
-    const renewalArgument = {
-      requestId: randomUUID(),
-      licenseFeeInstrumentId: { admin: adminId, id: 'Amulet' },
-      licenseFeeAmount: '1.0000000000',
-      licenseExtensionDuration: { microseconds: '86400000000' },
-      requestedAt: original.payload.expiresAt,
-      settleBefore: new Date(Date.now() + 7_200_000).toISOString(),
-      description: 'Real allocation integration',
-    };
-    const renewalId = await exerciseChoice(provider, {
-      contractId: licenseId,
-      choice: License.License_Renew,
-      argument: renewalArgument,
-      commandId: randomUUID(),
-      actAs: [providerParty],
+    const origin = application.oidc?.publicOrigin ?? 'http://localhost';
+    const authHeaders = new Headers();
+    if (authMode === 'oauth2') {
+      const adminToken = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;
+      if (!adminToken) throw new Error('Missing integration AppProvider administrator token');
+      authHeaders.set('authorization', `Bearer ${adminToken}`);
+    } else {
+      const login = await app.handle(
+        new Request(`${origin}/login`, {
+          method: 'POST',
+          body: new URLSearchParams({ username: 'app-provider' }),
+        }),
+      );
+      expect(login.status).toBe(302);
+      const cookie = login.headers.get('set-cookie')?.split(';')[0];
+      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+      authHeaders.set('cookie', cookie);
+    }
+    const jsonHeaders = new Headers(authHeaders);
+    jsonHeaders.set('content-type', 'application/json');
+
+    const renewalDescription = `HTTP renewal integration ${randomUUID()}`;
+    const renewalStartedAt = Date.now();
+    const renewalCommandId = randomUUID();
+    const renewalResponse = await app.handle(
+      new Request(
+        `${origin}/licenses/${encodeURIComponent(licenseId)}:renew?commandId=${renewalCommandId}`,
+        {
+          method: 'POST',
+          headers: jsonHeaders,
+          body: JSON.stringify({
+            licenseFeeCc: 1.25,
+            licenseExtensionDuration: 'P1D',
+            settleBeforeDuration: 'PT2H',
+            description: renewalDescription,
+          }),
+        },
+      ),
+    );
+    expect(renewalResponse.status).toBe(201);
+    expect(await renewalResponse.text()).toBe('');
+
+    await waitForPqs(`renewal request ${renewalDescription}`, async () => {
+      const licenses = await findActiveLicenses(pqs, providerParty);
+      return licenses.some(
+        ({ license, renewals }) =>
+          license.contractId === licenseId &&
+          renewals.some(({ renewal }) => renewal.payload.description === renewalDescription),
+      );
     });
+    const requestedRenewal = (await findActiveLicenses(pqs, providerParty))
+      .find(({ license }) => license.contractId === licenseId)
+      ?.renewals.find(({ renewal }) => renewal.payload.description === renewalDescription);
+    if (!requestedRenewal) throw new Error('Renewal request missing from PQS after HTTP response');
+    const expectedRequestedAt = requestedRenewal.renewal.payload.requestedAt;
+    const expectedSettleBefore = requestedRenewal.renewal.payload.settleBefore;
+    expect(requestedRenewal.renewal.payload.licenseFeeAmount).toBe('1.2500000000');
+    expect(requestedRenewal.renewal.payload.licenseExtensionDuration.microseconds).toBe(
+      '86400000000',
+    );
+    expect(Date.parse(expectedRequestedAt)).toBeGreaterThanOrEqual(renewalStartedAt - 1_000);
+    expect(Date.parse(expectedRequestedAt)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(expectedSettleBefore) - Date.parse(expectedRequestedAt)).toBe(7_200_000);
+
+    const licensesResponse = await app.handle(
+      new Request(`${origin}/licenses`, { headers: authHeaders }),
+    );
+    expect(licensesResponse.status).toBe(200);
+    const licensesBody = (await licensesResponse.json()) as Array<{
+      contractId: string;
+      renewalRequests: Array<{
+        licenseFeeAmount: number;
+        licenseExtensionDuration: string;
+        requestedAt: string;
+        settleBefore: string;
+        description: string;
+        requestId: string;
+      }>;
+    }>;
+    const licenseResponse = licensesBody.find(({ contractId }) => contractId === licenseId);
+    const renewalResponseBody = licenseResponse?.renewalRequests.find(
+      ({ description }) => description === renewalDescription,
+    );
+    expect(renewalResponseBody).toMatchObject({
+      licenseFeeAmount: 1.25,
+      licenseExtensionDuration: '1 days',
+      requestedAt: expectedRequestedAt,
+      settleBefore: expectedSettleBefore,
+      description: renewalDescription,
+    });
+    expect(renewalResponseBody?.requestId).toEqual(expect.any(String));
+
+    const renewalId = requestedRenewal.renewal.contractId;
+    const terms = requestedRenewal.renewal.payload;
     const siblingId = await exerciseChoice(provider, {
       contractId: licenseId,
       choice: License.License_Renew,
-      argument: renewalArgument,
+      argument: {
+        requestId: terms.requestId,
+        licenseFeeInstrumentId: terms.licenseFeeInstrumentId,
+        licenseFeeAmount: terms.licenseFeeAmount,
+        licenseExtensionDuration: terms.licenseExtensionDuration,
+        requestedAt: terms.requestedAt,
+        settleBefore: terms.settleBefore,
+        description: terms.description,
+      },
       commandId: randomUUID(),
       actAs: [providerParty],
     });
@@ -842,86 +930,26 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       ).toEqual(pending.map(([id, cid]) => [id, id === renewalId ? allocationId : cid]));
     }
 
-    const specification = allocation.payload.allocation;
-    const side = specification.transferLegSides[0];
-    if (!side) throw new Error('Funded allocation has no transfer leg');
-    const transferLeg = {
-      transferLegId: side.transferLegId,
-      sender: specification.authorizer,
-      receiver: side.otherside,
-      amount: side.amount,
-      instrumentId: side.instrumentId,
-      meta: side.meta,
-    };
-    const emptyExtraArgs = { context: { values: {} }, meta: { values: {} } };
-    const settlementContext = await tokenApi<FactoryContext>(
-      registryUrl,
-      '/registry/allocation/v2/settlement-factory',
-      {
-        choiceArguments: {
-          settlement: allocation.payload.settlement,
-          transferLegs: [transferLeg],
-          allocations: [
-            { allocationCid: allocationId, extraTransferLegSides: [], nextIterationFunding: null },
-          ],
-          actors: [providerParty],
-          extraArgs: emptyExtraArgs,
-        },
-        excludeDebugFields: true,
-      },
-    );
-    const allocationFactoryContext = await tokenApi<FactoryContext>(
-      registryUrl,
-      '/registry/allocation-instruction/v2/allocation-factory',
-      {
-        choiceArguments: {
-          settlement: allocation.payload.settlement,
-          allocation: {
-            ...specification,
-            authorizer: { owner: providerParty, provider: null, id: '' },
-            transferLegSides: [
-              {
-                ...side,
-                side: 'ReceiverSide',
-                otherside: specification.authorizer,
-              },
-            ],
+    const completeRenewal = async (requestContractId: string, commandId: string) =>
+      app.handle(
+        new Request(
+          `${origin}/licenses/${encodeURIComponent(licenseId)}:complete-renewal?commandId=${commandId}`,
+          {
+            method: 'POST',
+            headers: jsonHeaders,
+            body: JSON.stringify({
+              renewalRequestContractId: requestContractId,
+              allocationContractId: allocationId,
+            }),
           },
-          inputHoldingCids: [],
-          requestedAt: new Date().toISOString(),
-          actors: [providerParty],
-          extraArgs: emptyExtraArgs,
-        },
-        excludeDebugFields: true,
-      },
-    );
-    const disclosures = Array.from(
-      new Map(
-        [
-          ...settlementContext.choiceContext.disclosedContracts,
-          ...allocationFactoryContext.choiceContext.disclosedContracts,
-        ].map((disclosure) => [disclosure.contractId, disclosure]),
-      ).values(),
-    );
-    const replacementId = await exerciseChoice(provider, {
-      contractId: renewalId,
-      choice: LicenseRenewalRequest.LicenseRenewalRequest_CompleteRenewal,
-      argument: {
-        allocationCid: allocationId,
-        allocationFactory: ContractId(AllocationFactory).decoder.runWithException(
-          allocationFactoryContext.factoryId,
         ),
-        allocationExtraArgs: extraArgsFromFactory(allocationFactoryContext),
-        settlementFactory: ContractId(SettlementFactory).decoder.runWithException(
-          settlementContext.factoryId,
-        ),
-        licenseCid: licenseId,
-        extraArgs: extraArgsFromFactory(settlementContext),
-      },
-      disclosedContracts: disclosures,
-      commandId: randomUUID(),
-      actAs: [providerParty],
-    });
+      );
+    const mismatchedRenewal = await completeRenewal(siblingId, randomUUID());
+    expect(mismatchedRenewal.status).toBe(400);
+
+    const completion = await completeRenewal(renewalId, randomUUID());
+    expect(completion.status).toBe(200);
+    const { licenseId: replacementId } = (await completion.json()) as { licenseId: string };
     expect(replacementId).not.toBe(licenseId);
     await waitForActivePqsContracts(pqs, [replacementId]);
     const replacement = await findActiveById(pqs, License, replacementId);
@@ -933,6 +961,9 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(await findActiveById(pqs, LicenseRenewalRequest, renewalId)).toBeUndefined();
     expect(await findActiveById(pqs, AllocationRequest, renewalId)).toBeUndefined();
     expect(await findActiveById(pqs, Allocation, allocationId)).toBeUndefined();
+    const repeatedCompletion = await completeRenewal(renewalId, randomUUID());
+    expect(repeatedCompletion.status).toBe(404);
+    expect(await repeatedCompletion.json()).toEqual({ message: 'Renewal request not found' });
     const after = await findActiveLicenses(pqs, providerParty);
     expect(after.some(({ license }) => license.contractId === licenseId)).toBe(false);
     const renewed = after.find(({ license }) => license.contractId === replacementId);
@@ -940,27 +971,13 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       renewed?.renewals.map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]),
     ).toEqual(pending.filter(([id]) => id !== renewalId));
 
-    /** Exercises the expiry route against the same real provider ledger connection. */
-    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
-    const app = createApp(
-      { ledger: provider, application, pqs },
-      { port: 8081, apiDocsEnabled: false },
-    );
-    const login = await app.handle(
-      new Request('http://localhost/login', {
-        method: 'POST',
-        body: new URLSearchParams({ username: 'app-provider' }),
-      }),
-    );
-    expect(login.status).toBe(302);
-    const cookie = login.headers.get('set-cookie')?.split(';')[0];
-    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+    // Exercises the expiry route with the same AppProvider credentials.
     const expiration = await app.handle(
       new Request(
-        `http://localhost/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
+        `${origin}/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
         {
           method: 'POST',
-          headers: { cookie, 'content-type': 'application/json' },
+          headers: jsonHeaders,
           body: JSON.stringify({ meta: {} }),
         },
       ),
@@ -977,4 +994,10 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
   } finally {
     await pqs.end();
   }
-}, 180_000);
+}
+
+test.each(['shared-secret', 'oauth2'] as const)(
+  'Settles a wallet renewal with %s',
+  settleWalletRenewal,
+  180_000,
+);
