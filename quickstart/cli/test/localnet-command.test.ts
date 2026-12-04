@@ -151,4 +151,15 @@ describe('runLocalnet', () => {
     expect(start?.slice(0, 4)).toEqual(['docker', 'compose', '-p', 'mine']);
     expect(stop).toEqual(['docker', 'compose', '-p', 'mine', 'down']);
   });
+
+  test('keeps its own project when .env.local names the app project', async () => {
+    const { fake, context } = await setup('COMPOSE_PROJECT_NAME=quickstart-fork\n');
+    expect(await runLocalnet(context, 'clean')).toBe(0);
+    expect(composeCalls(fake.calls)[0]?.slice(0, 4)).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'localnet',
+    ]);
+  });
 });

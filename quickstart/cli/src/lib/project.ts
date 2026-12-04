@@ -46,7 +46,9 @@ export type Settings = {
    */
   composeProjectName: string | undefined;
   /**
-   * Compose project for `qs localnet`: `composeProjectName`, otherwise `localnet`.
+   * Compose project for `qs localnet`: a non-empty `COMPOSE_PROJECT_NAME` from the environment,
+   * otherwise `localnet`. `.env` and `.env.local` are ignored, as this stack does not pass them
+   * to Compose; a name meant for the app stack would otherwise share its volumes.
    * Fixed so it does not follow the cache folder, whose name is the pinned commit.
    */
   localnetProject: string;
@@ -248,7 +250,7 @@ export function readProject(
       localnetDir,
       localnetDirExplicit,
       composeProjectName,
-      localnetProject: composeProjectName ?? 'localnet',
+      localnetProject: firstNonEmpty(env.COMPOSE_PROJECT_NAME) ?? 'localnet',
       extraComposeFiles: colonList(pick('QS_EXTRA_COMPOSE_FILES')),
       extraEnvFiles: colonList(pick('QS_EXTRA_ENV_FILES')),
     },

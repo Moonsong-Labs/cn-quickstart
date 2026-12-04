@@ -132,7 +132,8 @@ You may change this later by running `make setup`.
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
 This needs Docker, `git` and [Bun](#setup): no `make setup`, no `make build`, and no JDK or dpm.
-The make targets call `qs localnet start|stop|clean|status`, so they read `LOCALNET_DIR`, `MODULES_DIR` and the other settings from the shell, `.env` and `.env.local` like every other `qs` command.
+The make targets call `qs localnet start|stop|clean|status`, so they read `LOCALNET_DIR` and `MODULES_DIR` from the shell, `.env` and `.env.local` like every other `qs` command.
+Compose settings such as `COMPOSE_PROJECT_NAME`, `HOST_BIND_IP` and `DB_PORT` come only from the shell, because this stack does not load `.env` or `.env.local`.
 `start-localnet` fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
 The other targets never fetch, so you can stop or clean LocalNet offline.
 
