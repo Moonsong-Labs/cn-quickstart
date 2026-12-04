@@ -130,6 +130,33 @@ An assistant helps set up deployment when running `make start` for the first tim
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `make setup`.
 
+### Select the backend
+
+`make start` builds and starts Quickstart with Java by default. From `quickstart/`,
+use `BACKEND=ts` to build and start the TypeScript backend with Bun.
+
+```bash
+make start BACKEND=ts
+```
+
+The frontend URL in both modes is [http://app-provider.localhost:3000](http://app-provider.localhost:3000).
+Use `make build BACKEND=ts` for a build without starting services, or
+`make status BACKEND=ts` to see the services in the TypeScript stack. These
+commands check the container image and the health endpoint through Nginx.
+
+```bash
+docker inspect --format '{{.Config.Image}}' backend-service
+curl -fsS http://app-provider.localhost:3000/api/health
+```
+
+The image starts with `eclipse-temurin` for Java or `oven/bun` for TypeScript.
+The TypeScript health endpoint returns `{"status":"ok"}` when ready.
+
+Before switching, stop the running mode with `make stop` for Java or
+`make stop BACKEND=ts` for TypeScript. Both commands preserve LocalNet volumes.
+Then run the start command for the backend you want. The selector applies to
+the local Docker Compose stack.
+
 ## LocalNet only
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
