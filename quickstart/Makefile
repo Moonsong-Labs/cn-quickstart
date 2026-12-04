@@ -113,7 +113,17 @@ ifeq ($(strip $(LOCALNET_DIR)),)
 else
   LOCALNET_DIR_EXPLICIT := true
 endif
-LOCALNET_OVERRIDES_DIR := $(QUICKSTART_DIR)/docker/modules/localnet-overrides
+# Modules directory for the LocalNet overrides, resolved the way qs resolves it:
+# MODULES_DIR when it is non-empty (a relative value is taken from this directory),
+# otherwise docker/modules. MODULES_DIR itself is left unchanged for the recipes.
+ifeq ($(strip $(MODULES_DIR)),)
+  LOCALNET_MODULES_DIR := $(QUICKSTART_DIR)/docker/modules
+else ifeq ($(filter /%,$(strip $(MODULES_DIR))),)
+  LOCALNET_MODULES_DIR := $(abspath $(QUICKSTART_DIR)/$(strip $(MODULES_DIR)))
+else
+  LOCALNET_MODULES_DIR := $(abspath $(strip $(MODULES_DIR)))
+endif
+LOCALNET_OVERRIDES_DIR := $(LOCALNET_MODULES_DIR)/localnet-overrides
 SPLICE_VERSION := $(shell sed -n 's/^SPLICE_VERSION=//p' .env)
 IMAGE_TAG ?= $(SPLICE_VERSION)
 RESOURCE_CONSTRAINTS_ENABLED ?= true
