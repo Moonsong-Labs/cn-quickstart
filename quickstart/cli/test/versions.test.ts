@@ -71,6 +71,33 @@ describe('rewriteSdkVersion', () => {
 });
 
 describe('runVersionsSync', () => {
+  test('repairs an invalid localnet commit in links.csv on a Splice bump', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
+    /** Short commit typed by hand. Reading settings must not stop the command that fixes it. */
+    await writeFile(
+      join(dir, 'links.csv'),
+      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
+    );
+    /** Context with a stubbed fetch and scripted tag lookup for the bumped Splice release. */
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
+      fetch: fetchVersions('0.9.3'),
+    };
+    expect(
+      await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+    ).toBe(0);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(
+      `${TEST_LOCALNET_REPO},${BUMPED_SHA},cluster/compose/localnet,.cache\n`,
+    );
+  });
+
   test('rewrites manifests, SPLICE_VERSION, and links.csv and leaves the proto pin', async () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(

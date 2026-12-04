@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: 0BSD
 
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runLocalnet } from '../src/commands/localnet.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import {
+  projectCleaner,
+  TEST_LOCALNET_REPO,
+  TEST_LOCALNET_SHA,
+  tempProject,
+} from './project-fixture.ts';
 import { type Call, fakeRunner } from './runner.ts';
 
 /** Temp checkouts for this file. */
@@ -111,6 +116,29 @@ describe('runLocalnet', () => {
     const cmd = composeCalls(fake.calls)[0] ?? [];
     expect(cmd).toContain(`${localnet}/compose.yaml`);
     expect(cmd).toContain(`${join(dir, '..', 'my-modules')}/localnet-overrides/compose.yaml`);
+  });
+
+  test('start refuses an invalid localnet row before Compose runs, even when its directory exists', async () => {
+    const { dir, fake, context } = await setup();
+    await writeFile(
+      join(dir, 'links.csv'),
+      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
+    );
+    await mkdir(join(dir, '.cache', 'localnet', 'e214318'), { recursive: true });
+    await expect(runLocalnet(context, 'start')).rejects.toThrow("Vendor commit 'e214318'");
+    expect(composeCalls(fake.calls)).toEqual([]);
+    expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
+  });
+
+  test('stop ignores the path from an invalid localnet row and works by project name', async () => {
+    const { dir, fake, context } = await setup();
+    await writeFile(
+      join(dir, 'links.csv'),
+      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
+    );
+    await mkdir(join(dir, '.cache', 'localnet', 'e214318'), { recursive: true });
+    expect(await runLocalnet(context, 'stop')).toBe(0);
+    expect(composeCalls(fake.calls)).toEqual([['docker', 'compose', '-p', 'localnet', 'down']]);
   });
 
   test('a non-empty COMPOSE_PROJECT_NAME replaces the pinned project name, with or without files', async () => {

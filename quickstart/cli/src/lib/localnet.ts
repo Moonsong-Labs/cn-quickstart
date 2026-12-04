@@ -140,6 +140,14 @@ function isMissing(error: unknown): boolean {
 }
 
 /**
+ * Cache directory `<project>/<destDir>/<name>/<sha>` for `row`, without validating it.
+ * Safe for reading settings; anything that fetches must call `vendorDest` instead.
+ */
+function cachePath(projectDir: string, row: VendorRow): string {
+  return resolve(projectDir, row.destDir, row.name, row.sha);
+}
+
+/**
  * Validate `row` and compute its cache directory `<project>/<destDir>/<name>/<sha>`.
  * Throws when the SHA, remote URL, or paths are unsafe or leave `projectDir`.
  */
@@ -180,12 +188,40 @@ export function readLocalnetRow(projectDir: string): VendorRow | null {
 /**
  * Cache directory for the pinned `localnet` commit in `<projectDir>/links.csv`,
  * or null when `links.csv` is absent or has no `localnet` row.
+ * Does not validate the row, so a bad pin never stops a command from reading its settings.
+ * `ensureLocalnet` and `qs doctor` report a bad pin instead.
  */
 export function localnetCacheDir(projectDir: string): string | null {
   /** Pinned LocalNet entry from `links.csv`. */
   const row = readLocalnetRow(projectDir);
   if (row === null) return null;
-  return vendorDest(projectDir, row).dest;
+  return cachePath(projectDir, row);
+}
+
+/**
+ * Why the `localnet` row of `<projectDir>/links.csv` cannot be fetched, or null when it can.
+ * A missing file or row is a problem too, because there is nothing to fetch.
+ * Never throws, so `qs doctor` can report the reason.
+ */
+export function localnetPinProblem(projectDir: string): string | null {
+  try {
+    /** Pinned LocalNet entry from `links.csv`. */
+    const row = readLocalnetRow(projectDir);
+    if (row === null) return 'links.csv has no localnet row.';
+    return rowProblem(projectDir, row);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** The `vendorDest` error for `row` as text, or null when the row is valid. Never throws. */
+function rowProblem(projectDir: string, row: VendorRow): string | null {
+  try {
+    vendorDest(projectDir, row);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 /** Git commands that perform a shallow sparse checkout of one `links.csv` row into `tmp`. */
@@ -398,9 +434,16 @@ export async function fetchVendorRow(
 /**
  * True when the LocalNet directory Compose would read exists, whether it is the cache or an
  * explicit `LOCALNET_DIR`. Does not check that it is current: a cache whose patches changed
- * still counts. Never fetches. Errors other than a missing path propagate.
+ * still counts. A cache path from an invalid `links.csv` row never counts, so callers fall back
+ * to the project name instead of reading an unchecked path. Never fetches.
+ * Errors other than a missing path propagate.
  */
 export async function localnetPresent(project: Project): Promise<boolean> {
+  if (!project.settings.localnetDirExplicit) {
+    /** Pinned LocalNet entry. A missing row leaves the `<modules>/localnet` fallback to the check below. */
+    const row = readLocalnetRow(project.dir);
+    if (row !== null && rowProblem(project.dir, row) !== null) return false;
+  }
   try {
     await access(project.settings.localnetDir);
     return true;
@@ -412,16 +455,18 @@ export async function localnetPresent(project: Project): Promise<boolean> {
 
 /**
  * Ensure the cached LocalNet directory exists and matches the current override patches
- * before Compose runs. Does nothing when `LOCALNET_DIR` was explicitly overridden, when
- * the cache is already up to date, or when `links.csv` has no `localnet` entry.
+ * before Compose runs. Does nothing when `LOCALNET_DIR` was explicitly overridden, or when
+ * `links.csv` has no `localnet` entry. Throws on an invalid `localnet` row before the cache
+ * is read, even when a directory already exists at its path. Fetches only when the cache is stale.
  */
 export async function ensureLocalnet(ctx: CommandContext, project: Project): Promise<number> {
   if (project.settings.localnetDirExplicit) return 0;
-  if (!(await localnetCacheStale(project.settings.localnetDir, project.settings.modulesDir))) {
-    return 0;
-  }
   /** LocalNet row from `links.csv`. Absent in checkouts that bundle LocalNet without `links.csv`. */
   const row = readLocalnetRow(project.dir);
   if (row === null) return 0;
+  vendorDest(project.dir, row);
+  if (!(await localnetCacheStale(project.settings.localnetDir, project.settings.modulesDir))) {
+    return 0;
+  }
   return fetchVendorRow(ctx, project.dir, row, project.settings.modulesDir);
 }
