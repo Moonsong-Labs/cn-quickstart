@@ -33,7 +33,8 @@
     "format:check": "biome format .",
     "test:integration": "bun --no-env-file integration/run.ts",
     "test:browser:licenses": "bun --no-env-file integration/run-license-management-browser.ts",
-    "codegen:daml": "cd ../daml/licensing && dpm build && rm -rf ../../backend-ts/build/generated-daml-bindings && dpm codegen-js && cd ../../backend-ts && bun --no-env-file scripts/link-daml-bindings.ts",
+    "codegen:daml": "cd ../daml/licensing && \"${DPM_PATH:-dpm}\" build && cd ../../backend-ts && bun run codegen:bindings",
+    "codegen:bindings": "cd ../daml/licensing && rm -rf ../../backend-ts/build/generated-daml-bindings && \"${DPM_PATH:-dpm}\" codegen-js && cd ../../backend-ts && bun --no-env-file scripts/link-daml-bindings.ts",
     "build:bundle": "bun run typecheck && bun build src/server.ts --target bun --outdir dist --sourcemap=external",
     "test:integration:backward-compatibility": "bun --no-env-file test ./integration/backward-compatibility"
   }

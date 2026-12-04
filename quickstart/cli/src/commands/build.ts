@@ -1,12 +1,13 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import { join } from 'node:path';
 import type { Command } from 'commander';
 import { Argument } from 'commander';
 import { compose } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
-import { dpmBuild } from '../lib/dpm.ts';
+import { damlSdkVersion, dpmBuild } from '../lib/dpm.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { type Project, projectFromContext, requireEnvLocal } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
@@ -67,18 +68,29 @@ async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> 
 }
 
 /**
- * Build the backend distribution.
- * `skipDamlCompile` excludes `:daml:compileDaml` so a full build does not run `dpm` twice.
+ * Build the selected backend, reusing the DARs when the full build already compiled them.
  */
 async function buildBackend(
   ctx: CommandContext,
-  dir: string,
+  project: Project,
   skipDamlCompile: boolean,
 ): Promise<number> {
+  const { dir, settings } = project;
+  const env = definedEnv(ctx.env);
+  if (settings.backend === 'ts') {
+    const buildArgs = skipDamlCompile
+      ? ['--sequential', 'codegen:bindings', 'build:bundle']
+      : ['build'];
+    return loggedRun(ctx.io, ctx.runner, ['bun', '--no-env-file', 'run', ...buildArgs], {
+      cwd: join(dir, 'backend-ts'),
+      env: { ...env, DPM_SDK_VERSION: damlSdkVersion(dir) },
+    });
+  }
+
   /** Gradle command. The exclusion is only used after `dpmBuild` has already produced the DARs. */
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: dir, env: definedEnv(ctx.env) });
+  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: dir, env });
 }
 
 /**
@@ -111,7 +123,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
     }
     if (piece === 'backend') {
       const status = await step(ctx.io, 'Building backend', 'Backend built', () =>
-        buildBackend(ctx, project.dir, target === undefined),
+        buildBackend(ctx, project, target === undefined),
       );
       if (status !== 0) return status;
     }
