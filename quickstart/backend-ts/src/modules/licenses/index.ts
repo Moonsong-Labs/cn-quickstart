@@ -8,10 +8,10 @@ import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
 import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
-import { type RenewalInput, renewalTimestamps } from './renewal-input.ts';
+import { type RenewalInput, renewalTimestamps, timestampMicros } from './renewal-input.ts';
 
-/** Resolves the administrator of the instrument used to pay the renewal fee. */
-export type RenewalRegistry = Pick<ReturnType<typeof createTokenRegistry>, 'getRegistryAdminId'>;
+/** Provides the registry data needed to request and settle a renewal. */
+export type RenewalRegistry = ReturnType<typeof createTokenRegistry>;
 
 export interface LicenseRenewalRequestWithAllocationCid {
   renewal: Contract<LicenseRenewalRequest>;
@@ -31,12 +31,22 @@ interface LicenseRow {
   allocation_contract_id: string | null;
 }
 
+// Match the V2 interface views as the settlement choice does. Normalize decimal
+// amounts and deadlines because equivalent values can have different JSON encodings.
+const renewalAllocationMatch = `
+      allocation.payload->'settlement' = request_view.payload->'settlement'
+      AND (request_view.payload->'allocations'->0->>'admin') = ANY(allocation.signatories)
+      AND (allocation.payload->'allocation' #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
+        = (request_view.payload->'allocations'->0 #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
+      AND (allocation.payload->'allocation'->'transferLegSides'->0->>'amount')::numeric
+        = (request_view.payload->'allocations'->0->'transferLegSides'->0->>'amount')::numeric
+      AND (allocation.payload->'allocation'->>'settlementDeadline')::timestamptz
+        = (request_view.payload->'allocations'->0->>'settlementDeadline')::timestamptz`;
+
 export async function findActiveLicenses(
   pool: Pool,
   party: string,
 ): Promise<LicenseWithRenewalRequests[]> {
-  // Compare the V2 interface views that LicenseRenewalRequest_CompleteRenewal
-  // validates, including the stable settlement reference and full allocation spec.
   const { rows } = await pool
     .query<LicenseRow>(
       `
@@ -52,15 +62,7 @@ export async function findActiveLicenses(
       AND license.payload->>'uuid' = renewal.payload->>'uuid'
       AND license.payload->>'licenseNum' = renewal.payload->>'licenseNum'
     LEFT JOIN active($3) request_view ON request_view.contract_id = renewal.contract_id
-    LEFT JOIN active($4) allocation ON
-      allocation.payload->'settlement' = request_view.payload->'settlement'
-      AND (request_view.payload->'allocations'->0->>'admin') = ANY(allocation.signatories)
-      AND (allocation.payload->'allocation' #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
-        = (request_view.payload->'allocations'->0 #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
-      AND (allocation.payload->'allocation'->'transferLegSides'->0->>'amount')::numeric
-        = (request_view.payload->'allocations'->0->'transferLegSides'->0->>'amount')::numeric
-      AND (allocation.payload->'allocation'->>'settlementDeadline')::timestamptz
-        = (request_view.payload->'allocations'->0->>'settlementDeadline')::timestamptz
+    LEFT JOIN active($4) allocation ON ${renewalAllocationMatch}
     WHERE license.payload->>'user' = $5 OR license.payload->>'provider' = $5
     ORDER BY license.contract_id, renewal.contract_id, allocation.contract_id
   `,
@@ -106,6 +108,35 @@ export async function findActiveLicenses(
   return [...licenses.values()];
 }
 
+/** Returns undefined for a missing allocation and null for one with unrelated terms. */
+export async function findActiveRenewalAllocation(
+  pool: Pool,
+  renewalId: ContractId<LicenseRenewalRequest>,
+  allocationId: string,
+) {
+  const { rows } = await pool
+    .query<{ contract_id: string; payload: unknown; matches_renewal: boolean }>(
+      `SELECT allocation.contract_id, allocation.payload,
+              COALESCE((${renewalAllocationMatch}), false) AS matches_renewal
+       FROM active($1) allocation
+       LEFT JOIN active($2) request_view ON request_view.contract_id = $3
+       WHERE allocation.contract_id = $4`,
+      [
+        Allocation.templateId.replace(/^#/, ''),
+        AllocationRequest.templateId.replace(/^#/, ''),
+        renewalId,
+        allocationId,
+      ],
+    )
+    .catch((cause: unknown) => {
+      throw new Error('Failed to find the funded renewal allocation', { cause });
+    });
+  if (rows.length > 1) throw new Error('Multiple active PQS contracts for the renewal allocation');
+  const [allocation] = rows;
+  if (!allocation) return undefined;
+  return allocation.matches_renewal ? decodeContract(Allocation, allocation) : null;
+}
+
 function licenseNumber(value: string) {
   const number = Number(value);
   if (!Number.isSafeInteger(number))
@@ -122,21 +153,6 @@ function renewalFeeAmount(value: string) {
   }
   // Node 24 supports raw JSON numbers, but the ES2024 typings do not expose rawJSON.
   return (JSON as JSON & { rawJSON(value: string): object }).rawJSON(value);
-}
-
-function timestampMicros(value: string) {
-  const timestamp =
-    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
-      value,
-    );
-  const milliseconds = Date.parse(value);
-  if (!timestamp || !Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
-  const [, date, fraction = ''] = timestamp;
-  // Date.parse normalizes dates such as February 30, so check the original calendar date.
-  if (new Date(date).toISOString().slice(0, 10) !== date)
-    throw new Error('Invalid license timestamp');
-  // Date.parse truncates milliseconds. Preserve the rest of the Daml timestamp for comparisons.
-  return BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3));
 }
 
 export async function listLicenses(pool: Pool, party: string) {
@@ -225,7 +241,7 @@ export async function expireLicense(
 export async function requestLicenseRenewal(
   pool: Pool,
   ledger: LedgerConnection,
-  registry: RenewalRegistry | undefined,
+  registry: Pick<RenewalRegistry, 'getRegistryAdminId'> | undefined,
   providerParty: string,
   contractId: string,
   commandId: string,

@@ -14,6 +14,8 @@ import {
   rejectAppInstallRequestPath,
 } from '../routes/app-installations.ts';
 import {
+  completeRenewalOperation,
+  completeRenewalPath,
   expireLicenseOperation,
   expireLicensePath,
   licensesPath,
@@ -43,6 +45,7 @@ export function createApiDocumentation() {
         [licensesPath]: { get: listLicensesOperation },
         [expireLicensePath]: { post: expireLicenseOperation },
         [renewLicensePath]: { post: renewLicenseOperation },
+        [completeRenewalPath]: { post: completeRenewalOperation },
       },
     },
   });
