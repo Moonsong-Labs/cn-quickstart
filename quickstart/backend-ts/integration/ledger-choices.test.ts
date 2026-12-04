@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { DatabaseError, Pool } from 'pg';
 import { beforeAll, expect, test } from 'vitest';
-import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
   AllocationRequest,
   type AllocationRequestView,
@@ -14,10 +12,6 @@ import {
   type AllocationSpecification,
   type SettlementInfo,
 } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
-import {
-  ChoiceContext,
-  type ExtraArgs,
-} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
 import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
 import { readPostgresConfig } from '../src/config/postgres.ts';
@@ -32,10 +26,11 @@ import { connectLedger } from '../src/integrations/ledger/connect.ts';
 import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
-import { createTokenRegistry, mergeDisclosedContracts } from '../src/integrations/token-registry/client.ts';
+import { createTokenRegistry } from '../src/integrations/token-registry/client.ts';
 import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 import { startServer } from '../test/fixtures/server.ts';
+import { waitForPqs as pollPqs } from './fixtures/pqs.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
@@ -791,7 +786,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(renewalResponse.status).toBe(201);
     expect(await renewalResponse.text()).toBe('');
 
-    await waitForPqs(`renewal request ${renewalDescription}`, async () => {
+    await pollPqs(`renewal request ${renewalDescription}`, async () => {
       const licenses = await findActiveLicenses(pqs, providerParty);
       return licenses.some(
         ({ license, renewals }) =>
@@ -911,62 +906,26 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       ).toEqual(pending.map(([id, cid]) => [id, id === renewalId ? allocationId : cid]));
     }
 
-    const specification = allocation.payload.allocation;
-    const side = specification.transferLegSides[0];
-    if (!side) throw new Error('Funded allocation has no transfer leg');
-    const transferLeg = {
-      transferLegId: side.transferLegId,
-      sender: specification.authorizer,
-      receiver: side.otherside,
-      amount: side.amount,
-      instrumentId: side.instrumentId,
-      meta: side.meta,
-    };
-    const [allocationContext, settlementContext] = await Promise.all([
-      registry.getAllocationFactoryContext({
-        settlement: allocation.payload.settlement,
-        allocation: {
-          ...specification,
-          authorizer: { owner: providerParty, provider: null, id: '' },
-          transferLegSides: [
-            {
-              ...side,
-              side: 'ReceiverSide',
-              otherside: specification.authorizer,
-            },
-          ],
-        },
-        inputHoldingCids: [],
-        requestedAt: new Date().toISOString(),
-        actors: [providerParty],
-      }),
-      registry.getSettlementFactoryContext({
-        settlement: allocation.payload.settlement,
-        transferLegs: [transferLeg],
-        allocations: [
-          { allocationCid: allocationId, extraTransferLegSides: [], nextIterationFunding: null },
-        ],
-        actors: [providerParty],
-      }),
-    ]);
-    const replacementId = await exerciseChoice(provider, {
-      contractId: renewalId,
-      choice: LicenseRenewalRequest.LicenseRenewalRequest_CompleteRenewal,
-      argument: {
-        allocationCid: allocationId,
-        allocationFactory: allocationContext.factoryId,
-        allocationExtraArgs: allocationContext.extraArgs,
-        settlementFactory: settlementContext.factoryId,
-        licenseCid: licenseId,
-        extraArgs: settlementContext.extraArgs,
-      },
-      disclosedContracts: mergeDisclosedContracts(
-        allocationContext.disclosedContracts,
-        settlementContext.disclosedContracts,
-      ),
-      commandId: randomUUID(),
-      actAs: [providerParty],
-    });
+    const completeRenewal = async (requestContractId: string, commandId: string) =>
+      app.handle(
+        new Request(
+          `http://localhost/licenses/${encodeURIComponent(licenseId)}:complete-renewal?commandId=${commandId}`,
+          {
+            method: 'POST',
+            headers: { cookie, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              renewalRequestContractId: requestContractId,
+              allocationContractId: allocationId,
+            }),
+          },
+        ),
+      );
+    const mismatchedRenewal = await completeRenewal(siblingId, randomUUID());
+    expect(mismatchedRenewal.status).toBe(400);
+
+    const completion = await completeRenewal(renewalId, randomUUID());
+    expect(completion.status).toBe(200);
+    const { licenseId: replacementId } = (await completion.json()) as { licenseId: string };
     expect(replacementId).not.toBe(licenseId);
     await waitForPqs(pqs, [replacementId]);
     const replacement = await findActiveById(pqs, License, replacementId);
