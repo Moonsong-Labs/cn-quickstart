@@ -48,6 +48,7 @@ function settingsFor(key: string): Settings {
     dockerNetwork: 'quickstart',
     modulesDir: '<project>/docker/modules',
     localnetDir: '<project>/.cache/localnet/<sha>',
+    composeProjectName: undefined,
     localnetProject: 'localnet',
     extraComposeFiles: [],
     extraEnvFiles: [],
@@ -176,6 +177,7 @@ function oneshotSettings(key: string): Settings {
     dockerNetwork: 'quickstart',
     modulesDir: '<project>/docker/modules',
     localnetDir: '<project>/.cache/localnet/<sha>',
+    composeProjectName: undefined,
     localnetProject: 'localnet',
     extraComposeFiles: [],
     extraEnvFiles: [],
@@ -435,6 +437,21 @@ describe('composeExisting', () => {
     ]);
   });
 
+  test('finds containers named by COMPOSE_PROJECT_NAME in .env.local when the cache is missing', async () => {
+    /** Checkout whose `.env.local` names the project and whose cache was removed. */
+    const dir = await tempProject(
+      cleaner.dirs,
+      'AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n',
+    );
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    /** Recording context. */
+    const { context, fake } = existingContext(dir);
+    expect(await composeExisting(context, readProject(dir, {}), ['down'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd)).toEqual([
+      ['docker', 'compose', '-p', 'fromlocal', 'down'],
+    ]);
+  });
+
   test('uses the install-request project name for that stack', async () => {
     /** Checkout with a cold cache. */
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
@@ -480,19 +497,32 @@ describe('composeProjectName', () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
     /** Settings read from the checkout. */
     const project = readProject(dir, {});
-    expect(composeProjectName({}, project)).toBe('quickstart');
-    expect(composeProjectName({}, project, { stack: 'install-request' })).toBe(
+    expect(composeProjectName(project)).toBe('quickstart');
+    expect(composeProjectName(project, { stack: 'install-request' })).toBe(
       'create-app-install-request',
     );
-    expect(composeProjectName({}, project, { stack: 'daml-shell' })).toBe('daml-shell');
+    expect(composeProjectName(project, { stack: 'daml-shell' })).toBe('daml-shell');
   });
 
-  test('prefers a non-empty COMPOSE_PROJECT_NAME', async () => {
+  test('prefers a non-empty COMPOSE_PROJECT_NAME from the shell', async () => {
     /** Checkout read with and without the override. */
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
-    /** Settings read from the checkout. */
-    const project = readProject(dir, {});
-    expect(composeProjectName({ COMPOSE_PROJECT_NAME: 'mine' }, project)).toBe('mine');
-    expect(composeProjectName({ COMPOSE_PROJECT_NAME: '' }, project)).toBe('quickstart');
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'mine' }))).toBe('mine');
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: '' }))).toBe('quickstart');
+  });
+
+  test('reads COMPOSE_PROJECT_NAME from .env.local, which the shell still overrides', async () => {
+    /** Checkout whose `.env.local` names the project, as Compose reads it from that env file. */
+    const dir = await tempProject(
+      cleaner.dirs,
+      'AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n',
+    );
+    expect(composeProjectName(readProject(dir, {}))).toBe('fromlocal');
+    expect(composeProjectName(readProject(dir, {}), { stack: 'install-request' })).toBe(
+      'fromlocal',
+    );
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
+      'fromshell',
+    );
   });
 });

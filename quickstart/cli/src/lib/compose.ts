@@ -204,23 +204,18 @@ function normalizeProjectName(name: string): string {
 /**
  * Compose project name that `composeArgs` gives `opts`'s stack.
  * A `-p` in those arguments wins, as it does in Compose; only the `localnet` stack has one.
- * Next, a non-empty `COMPOSE_PROJECT_NAME` in `env`.
+ * Next, `COMPOSE_PROJECT_NAME` from the environment or from `.env.local` over `.env`, which
+ * Compose reads from the env files the other stacks pass.
  * Otherwise it is the normalized name of the directory holding the first `-f` file,
  * resolved from the checkout: `quickstart` for the app stack, for example.
  */
-export function composeProjectName(
-  env: Record<string, string | undefined>,
-  project: Project,
-  opts?: ComposeCall,
-): string {
+export function composeProjectName(project: Project, opts?: ComposeCall): string {
   /** Arguments for this stack. A `-p` value, or else the first `-f` value, decides the name. */
   const args = composeArgs(project.settings, opts);
   /** Position of an explicit project name, or -1. */
   const pinned = args.indexOf('-p');
   if (pinned !== -1 && args[pinned + 1] !== undefined) return args[pinned + 1] as string;
-  /** Name set by the caller's environment. Empty counts as unset. */
-  const fromEnv = env.COMPOSE_PROJECT_NAME;
-  if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv;
+  if (project.settings.composeProjectName !== undefined) return project.settings.composeProjectName;
   /** First Compose file, as written in the arguments. */
   const first = args[args.indexOf('-f') + 1] ?? 'compose.yaml';
   return normalizeProjectName(basename(dirname(resolve(project.dir, first))));
@@ -258,7 +253,7 @@ export async function composeExisting(
 ): Promise<number> {
   if (await localnetPresent(project)) return compose(ctx, project, args, opts);
   /** Project the containers were created under. */
-  const name = composeProjectName(ctx.env, project, opts);
+  const name = composeProjectName(project, opts);
   ctx.io.note(`LocalNet files are missing; running Compose by project name '${name}'.\n`);
   return loggedRun(ctx.io, ctx.runner, ['docker', 'compose', '-p', name, ...args], {
     cwd: project.dir,

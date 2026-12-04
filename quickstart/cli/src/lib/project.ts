@@ -40,8 +40,14 @@ export type Settings = {
   /** True when `LOCALNET_DIR` was explicitly set in the environment or env files rather than defaulted. */
   localnetDirExplicit?: boolean;
   /**
-   * Compose project for `qs localnet`: `COMPOSE_PROJECT_NAME` from the environment or env files,
-   * otherwise `localnet`. Fixed so it does not follow the cache folder, whose name is the pinned commit.
+   * `COMPOSE_PROJECT_NAME` from the environment, or else from `.env.local` over `.env`.
+   * Unset when empty. Compose reads the same value from those env files, so it names the stacks
+   * that pass them; `qs` needs it to find their containers by name when the LocalNet files are missing.
+   */
+  composeProjectName: string | undefined;
+  /**
+   * Compose project for `qs localnet`: `composeProjectName`, otherwise `localnet`.
+   * Fixed so it does not follow the cache folder, whose name is the pinned commit.
    */
   localnetProject: string;
   /** Extra Compose files from `QS_EXTRA_COMPOSE_FILES`, in listed order. */
@@ -219,6 +225,8 @@ export function readProject(
   const testRaw = pick('TEST_MODE');
   /** Resource constraints. Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
   const constraintsRaw = pick('RESOURCE_CONSTRAINTS_ENABLED');
+  /** Project name from the environment or env files. Empty counts as unset. */
+  const composeProjectName = firstNonEmpty(pick('COMPOSE_PROJECT_NAME'));
 
   return {
     dir,
@@ -239,7 +247,8 @@ export function readProject(
       modulesDir,
       localnetDir,
       localnetDirExplicit,
-      localnetProject: firstNonEmpty(pick('COMPOSE_PROJECT_NAME')) ?? 'localnet',
+      composeProjectName,
+      localnetProject: composeProjectName ?? 'localnet',
       extraComposeFiles: colonList(pick('QS_EXTRA_COMPOSE_FILES')),
       extraEnvFiles: colonList(pick('QS_EXTRA_ENV_FILES')),
     },
