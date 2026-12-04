@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runInstallRequest } from '../src/commands/demo.ts';
-import { runClean, runRestart, runStart } from '../src/commands/stack.ts';
+import { runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
@@ -270,6 +270,24 @@ describe('runClean', () => {
     expect(downs[0]?.cmd).not.toContain('docker/create-app-install-request/compose.yaml');
     expect(downs[1]?.cmd).toContain('docker/create-app-install-request/compose.yaml');
     expect(downs[1]?.cmd.slice(-2)).toEqual(['down', '-v']);
+  });
+
+  test('stop and clean docker work by project name without fetching when the LocalNet cache is missing', async () => {
+    /** Docker info succeeds. Every later command succeeds. */
+    const fake = fakeRunner([{ code: 0 }]);
+    /** Checkout whose pinned cache was removed, as after a commit bump while offline. */
+    const { context, dir } = await ctx(fake.runner);
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    expect(await runStop(context)).toBe(0);
+    expect(await runClean(context, 'docker', false)).toBe(0);
+    expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
+    /** Every Compose `down`, in order: stop, then the two stacks of `clean docker`. */
+    const downs = fake.calls.filter((call) => call.cmd.includes('down')).map((call) => call.cmd);
+    expect(downs).toEqual([
+      ['docker', 'compose', '-p', 'quickstart', 'down'],
+      ['docker', 'compose', '-p', 'quickstart', 'down', '-v'],
+      ['docker', 'compose', '-p', 'create-app-install-request', 'down', '-v'],
+    ]);
   });
 
   test('clean docker stops when the app stack down fails', async () => {

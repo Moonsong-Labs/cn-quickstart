@@ -1,9 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import { basename, dirname, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { definedEnv, loggedRun } from './exec.ts';
-import { ensureLocalnet } from './localnet.ts';
+import { ensureLocalnet, localnetPresent } from './localnet.ts';
 import type { Project, Settings } from './project.ts';
 
 /**
@@ -158,8 +159,81 @@ export function composeEnv(
 }
 
 /**
+ * Compose's own form of a project name: lower case, only `a-z`, `0-9`, `_` and `-`,
+ * with leading `_` and `-` removed. Matches what Compose does to a directory name.
+ */
+function normalizeProjectName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .replace(/^[_-]+/, '');
+}
+
+/**
+ * Compose project name that `composeArgs` gives `opts`'s stack.
+ * A non-empty `COMPOSE_PROJECT_NAME` in `env` wins, as it does in Compose.
+ * Otherwise it is the normalized name of the directory holding the first `-f` file,
+ * resolved from the checkout: `quickstart` for the app stack, for example.
+ */
+export function composeProjectName(
+  env: Record<string, string | undefined>,
+  project: Project,
+  opts?: ComposeCall,
+): string {
+  /** Name set by the caller's environment. Empty counts as unset. */
+  const fromEnv = env.COMPOSE_PROJECT_NAME;
+  if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv;
+  /** Arguments for this stack. The first `-f` value decides the default name. */
+  const args = composeArgs(project.settings, opts);
+  /** First Compose file, as written in the arguments. */
+  const first = args[args.indexOf('-f') + 1] ?? 'compose.yaml';
+  return normalizeProjectName(basename(dirname(resolve(project.dir, first))));
+}
+
+/**
+ * Fetch LocalNet into the cache when it is missing or its patches changed, then run `compose`.
+ * For commands that create containers or read the full configuration. A failed fetch returns
+ * its status and Compose does not run. An explicit `LOCALNET_DIR` is never fetched.
+ */
+export async function composeFetched(
+  ctx: CommandContext,
+  project: Project,
+  args: string[],
+  opts?: ComposeCall,
+): Promise<number> {
+  /** Fetch status. Zero when the cache is current, was fetched, or this is a dry run. */
+  const fetched = await ensureLocalnet(ctx, project);
+  if (fetched !== 0) return fetched;
+  return compose(ctx, project, args, opts);
+}
+
+/**
+ * Run `compose` against containers that already exist, without fetching LocalNet.
+ * For `down`, `ps` and `logs`. Uses the full file list when the LocalNet directory exists,
+ * even if its patches are out of date. Otherwise runs `docker compose -p <name> <args>` with
+ * no files, which Compose resolves from the containers' project labels. That works offline
+ * and after the pinned commit changes.
+ */
+export async function composeExisting(
+  ctx: CommandContext,
+  project: Project,
+  args: string[],
+  opts?: ComposeCall,
+): Promise<number> {
+  if (await localnetPresent(project)) return compose(ctx, project, args, opts);
+  /** Project the containers were created under. */
+  const name = composeProjectName(ctx.env, project, opts);
+  ctx.io.note(`LocalNet files are missing; running Compose by project name '${name}'.\n`);
+  return loggedRun(ctx.io, ctx.runner, ['docker', 'compose', '-p', name, ...args], {
+    cwd: project.dir,
+    env: composeEnv(ctx.env, project),
+  });
+}
+
+/**
  * Run `docker compose` with the quickstart files.
- * Ensures the pinned LocalNet cache is populated before invoking Compose, then prints and runs it.
+ * Prints the command, then runs it in the checkout directory. Does not fetch LocalNet;
+ * callers choose `composeFetched` or `composeExisting` for that.
  * Constraint files are included when the settings leave them on.
  */
 export async function compose(
@@ -168,9 +242,6 @@ export async function compose(
   args: string[],
   opts?: ComposeCall,
 ): Promise<number> {
-  /** Ensure the pinned LocalNet checkout exists before Compose reads its files. */
-  const fetched = await ensureLocalnet(ctx, project);
-  if (fetched !== 0) return fetched;
   /** Full command, including the files and profiles for this checkout. */
   const cmd = ['docker', 'compose', ...composeArgs(project.settings, opts), ...args];
   return loggedRun(ctx.io, ctx.runner, cmd, {

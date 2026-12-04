@@ -5,7 +5,14 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type ComposeCall, compose, composeArgs, composeEnv } from '../src/lib/compose.ts';
+import {
+  type ComposeCall,
+  composeArgs,
+  composeEnv,
+  composeExisting,
+  composeFetched,
+  composeProjectName,
+} from '../src/lib/compose.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { type Project, readProject, type Settings } from '../src/lib/project.ts';
@@ -211,7 +218,7 @@ describe('composeArgs console, shell, and install request', () => {
   });
 });
 
-describe('compose cache fetch', () => {
+describe('composeFetched', () => {
   test('fetches LocalNet into the cache before running docker compose when missing', async () => {
     /** Temporary quickstart checkout with shared-secret auth and a cold LocalNet cache. */
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
@@ -261,7 +268,7 @@ describe('compose cache fetch', () => {
       project: dir,
       runner,
     };
-    expect(await compose(context, project, ['ps'])).toBe(0);
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
     expect(calls.some((cmd) => cmd[0] === 'git' && cmd.includes('fetch'))).toBe(true);
     expect(calls.at(-1)?.slice(0, 2)).toEqual(['docker', 'compose']);
     expect(calls.at(-1)).toContain(`${cacheDir}/compose.yaml`);
@@ -318,14 +325,14 @@ describe('compose cache fetch', () => {
       project: dir,
       runner,
     };
-    expect(await compose(context, project, ['ps'])).toBe(0);
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
     expect(calls.some((cmd) => cmd[0] === 'git' && cmd.includes('apply'))).toBe(true);
     calls.length = 0;
-    expect(await compose(context, project, ['ps'])).toBe(0);
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
     expect(calls.map((cmd) => cmd[0])).toEqual(['docker']);
     await writeFile(join(patchesDir, '01-change.patch'), 'patch-v2\n');
     calls.length = 0;
-    expect(await compose(context, project, ['ps'])).toBe(0);
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
     expect(calls.some((cmd) => cmd[0] === 'git' && cmd.includes('apply'))).toBe(true);
   });
 
@@ -346,7 +353,7 @@ describe('compose cache fetch', () => {
       project: dir,
       runner: fake.runner,
     };
-    expect(await compose(context, project, ['ps'])).toBe(0);
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
     expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker']);
     expect(fake.calls[0]?.cmd).toContain('/custom/offline/localnet/compose.yaml');
   });
@@ -389,7 +396,101 @@ describe('compose cache fetch', () => {
       project: dir,
       runner,
     };
-    expect(await compose(context, project, ['ps'])).toBe(1);
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(1);
     expect(calls.some((cmd) => cmd[0] === 'docker')).toBe(false);
+  });
+});
+
+/** Command context for `dir` with a recording runner and captured notes. */
+function existingContext(dir: string, env: Record<string, string> = {}) {
+  /** Runner that records every command and succeeds. */
+  const fake = fakeRunner();
+  /** Captured notes. */
+  const io = scriptedIo([]);
+  /** Context for the Compose call under test. */
+  const context: CommandContext = {
+    io: io.io,
+    env,
+    cwd: dir,
+    cliDir: dir,
+    dryRun: false,
+    project: dir,
+    runner: fake.runner,
+  };
+  return { context, fake, io };
+}
+
+describe('composeExisting', () => {
+  test('runs by project name without fetching when the LocalNet cache is missing', async () => {
+    /** Checkout whose pinned cache directory is removed, as after a commit bump. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    /** Recording context. */
+    const { context, fake } = existingContext(dir);
+    expect(await composeExisting(context, readProject(dir, {}), ['down'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd)).toEqual([
+      ['docker', 'compose', '-p', 'quickstart', 'down'],
+    ]);
+  });
+
+  test('uses the install-request project name for that stack', async () => {
+    /** Checkout with a cold cache. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    /** Recording context. */
+    const { context, fake } = existingContext(dir);
+    expect(
+      await composeExisting(context, readProject(dir, {}), ['down', '-v'], {
+        stack: 'install-request',
+        constraints: false,
+      }),
+    ).toBe(0);
+    expect(fake.calls[0]?.cmd).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'create-app-install-request',
+      'down',
+      '-v',
+    ]);
+  });
+
+  test('uses the full file list without fetching when the cache exists but its patches changed', async () => {
+    /** Checkout with a warm cache and a patch it was not built with. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    /** Patch directory read by the staleness check. */
+    const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
+    await mkdir(patchesDir, { recursive: true });
+    await writeFile(join(patchesDir, '01-change.patch'), 'patch\n');
+    /** Recording context. */
+    const { context, fake } = existingContext(dir);
+    expect(await composeExisting(context, readProject(dir, {}), ['ps'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker']);
+    expect(fake.calls[0]?.cmd).toContain(
+      join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA, 'compose.yaml'),
+    );
+  });
+});
+
+describe('composeProjectName', () => {
+  test('names each stack after the directory of its first Compose file', async () => {
+    /** Checkout whose directory is named `quickstart`. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    /** Settings read from the checkout. */
+    const project = readProject(dir, {});
+    expect(composeProjectName({}, project)).toBe('quickstart');
+    expect(composeProjectName({}, project, { stack: 'install-request' })).toBe(
+      'create-app-install-request',
+    );
+    expect(composeProjectName({}, project, { stack: 'daml-shell' })).toBe('daml-shell');
+  });
+
+  test('prefers a non-empty COMPOSE_PROJECT_NAME', async () => {
+    /** Checkout read with and without the override. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    /** Settings read from the checkout. */
+    const project = readProject(dir, {});
+    expect(composeProjectName({ COMPOSE_PROJECT_NAME: 'mine' }, project)).toBe('mine');
+    expect(composeProjectName({ COMPOSE_PROJECT_NAME: '' }, project)).toBe('quickstart');
   });
 });

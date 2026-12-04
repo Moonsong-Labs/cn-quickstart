@@ -126,20 +126,33 @@ function makefileGitSteps(makefile: string): string[][] {
 const QUICKSTART_DIR = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 /**
- * Override files that `make -n status-localnet` passes to Compose with `MODULES_DIR` set to `modulesDir`.
+ * Output of `make -n <target>` in the checkout, with `env` over the inherited environment.
  * `-n` prints the recipes without running them, so nothing is fetched and Docker is not called.
+ * `MODULES_DIR`, `LOCALNET_DIR` and `COMPOSE_PROJECT_NAME` are removed first, so only `env` sets them.
+ */
+function makeDryRun(target: string, env: Record<string, string>): string {
+  /** Inherited environment without the variables under test, then `env`. */
+  const merged: Record<string, string | undefined> = { ...process.env };
+  delete merged.MODULES_DIR;
+  delete merged.LOCALNET_DIR;
+  delete merged.COMPOSE_PROJECT_NAME;
+  Object.assign(merged, env);
+  /** Dry-run of `target`. */
+  const result = Bun.spawnSync(['make', '-n', '-C', QUICKSTART_DIR, target], { env: merged });
+  expect(result.exitCode).toBe(0);
+  return result.stdout.toString();
+}
+
+/**
+ * Override files that `make -n start-localnet` passes to Compose with `MODULES_DIR` set to `modulesDir`.
+ * `start-localnet` always prints the full file list, whether or not the cache exists.
  * An empty `modulesDir` is a blank variable, which the Makefile treats as unset.
- * `LOCALNET_DIR` is removed from the environment so the cache default applies.
  */
 function makeOverrideFiles(modulesDir: string): string[] {
-  /** Inherited environment with this case's `MODULES_DIR` and no `LOCALNET_DIR`. */
-  const env: Record<string, string | undefined> = { ...process.env, MODULES_DIR: modulesDir };
-  delete env.LOCALNET_DIR;
-  /** Dry-run of the LocalNet status target. */
-  const result = Bun.spawnSync(['make', '-n', '-C', QUICKSTART_DIR, 'status-localnet'], { env });
-  expect(result.exitCode).toBe(0);
   return [
-    ...result.stdout.toString().matchAll(/(?:--env-file|-f) (\S*\/localnet-overrides\/\S+)/g),
+    ...makeDryRun('start-localnet', { MODULES_DIR: modulesDir }).matchAll(
+      /(?:--env-file|-f) (\S*\/localnet-overrides\/\S+)/g,
+    ),
   ].map((match) => match[1] ?? '');
 }
 
@@ -172,15 +185,22 @@ describe('Makefile localnet targets', () => {
     /** Image tag. It comes from the committed Splice pin, not from `make setup`. */
     expect(makefile).toContain("SPLICE_VERSION := $(shell sed -n 's/^SPLICE_VERSION=//p' .env)");
     expect(makefile).toContain('IMAGE_TAG ?= $(SPLICE_VERSION)');
-    for (const target of [
-      'start-localnet',
-      'stop-localnet',
-      'clean-localnet',
-      'status-localnet',
-    ] as const) {
-      /** Target header line. Every LocalNet-only target must depend on `ensure-localnet`. */
+    /** Pinned project name, so the stack does not follow the commit-keyed cache directory name. */
+    expect(makefile).toContain('LOCALNET_PROJECT_NAME := $(or $(COMPOSE_PROJECT_NAME),localnet)');
+    /**
+     * Each target and the Compose variable it runs. Only `start-localnet` fetches;
+     * the others act on running containers and must work offline.
+     */
+    const targets = [
+      ['start-localnet', '$(LOCALNET_ONLY_COMPOSE)'],
+      ['stop-localnet', '$(LOCALNET_EXISTING_COMPOSE)'],
+      ['clean-localnet', '$(LOCALNET_EXISTING_COMPOSE)'],
+      ['status-localnet', '$(LOCALNET_EXISTING_COMPOSE)'],
+    ] as const;
+    for (const [target, composeVar] of targets) {
+      /** Target header line. Only `start-localnet` depends on `ensure-localnet`. */
       const header = makefile.split('\n').find((line) => line.startsWith(`${target}:`));
-      expect(header, target).toContain('ensure-localnet');
+      expect(header?.includes('ensure-localnet'), target).toBe(target === 'start-localnet');
       /** Recipe for this target. It checks Docker, then runs Compose. */
       const recipe = targetRecipe(makefile, target);
       expect(recipe[0], target).toBe('@docker info >/dev/null');
@@ -189,10 +209,29 @@ describe('Makefile localnet targets', () => {
         target,
       ).toBe(false);
       expect(
-        recipe.some((line) => line.includes('$(LOCALNET_ONLY_COMPOSE)')),
+        recipe.some((line) => line.includes(composeVar)),
         target,
       ).toBe(true);
     }
+  });
+
+  test.each([
+    ['stop-localnet', 'down'],
+    ['clean-localnet', 'down -v'],
+    ['status-localnet', 'ps'],
+  ])('%s runs by project name without fetching when LOCALNET_DIR is missing', (target, args) => {
+    /** Dry-run output with a LocalNet directory that does not exist. */
+    const out = makeDryRun(target, { LOCALNET_DIR: '/nonexistent/localnet' });
+    expect(out).not.toContain('git ');
+    expect(out).toContain(`docker compose -p localnet ${args}\n`);
+  });
+
+  test('stop-localnet uses the LocalNet files and the pinned project name when LOCALNET_DIR exists', () => {
+    /** Dry-run output with an existing directory standing in for LocalNet. */
+    const out = makeDryRun('stop-localnet', { LOCALNET_DIR: QUICKSTART_DIR });
+    expect(out).not.toContain('git ');
+    expect(out).toContain(`docker compose -p localnet --env-file ${QUICKSTART_DIR}/compose.env`);
+    expect(out).toMatch(/ down\n/);
   });
 
   test.each([

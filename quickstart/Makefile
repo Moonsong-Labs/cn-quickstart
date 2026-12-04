@@ -130,13 +130,21 @@ RESOURCE_CONSTRAINTS_ENABLED ?= true
 ifeq ($(RESOURCE_CONSTRAINTS_ENABLED),true)
   LOCALNET_ONLY_RESOURCE_CONSTRAINTS := -f $(LOCALNET_DIR)/resource-constraints.yaml
 endif
+# Compose project for the LocalNet-only stack. Pinned so it does not follow the cache
+# directory name, which changes with the commit in links.csv. COMPOSE_PROJECT_NAME still wins.
+LOCALNET_PROJECT_NAME := $(or $(COMPOSE_PROJECT_NAME),localnet)
 LOCALNET_ONLY_COMPOSE = LOCALNET_DIR="$(LOCALNET_DIR)" IMAGE_TAG="$(IMAGE_TAG)" docker compose \
+	-p $(LOCALNET_PROJECT_NAME) \
 	--env-file $(LOCALNET_DIR)/compose.env \
 	--env-file $(LOCALNET_DIR)/env/common.env \
 	--env-file $(LOCALNET_OVERRIDES_DIR)/localnet.env \
 	-f $(LOCALNET_DIR)/compose.yaml \
 	-f $(LOCALNET_OVERRIDES_DIR)/compose.yaml $(LOCALNET_ONLY_RESOURCE_CONSTRAINTS) \
 	--profile sv --profile app-provider --profile app-user
+# Compose for targets that act on running containers. Never fetches. Uses the LocalNet files
+# when LOCALNET_DIR exists; otherwise works from the project name alone, which Compose resolves
+# from the containers' labels. So these targets work offline and after the pinned commit changes.
+LOCALNET_EXISTING_COMPOSE = $(if $(wildcard $(LOCALNET_DIR)),$(LOCALNET_ONLY_COMPOSE),docker compose -p $(LOCALNET_PROJECT_NAME))
 
 # Fetch the pinned Splice LocalNet tree into the cache when using the default LOCALNET_DIR.
 # Refreshes when the cache directory is missing or when localnet-overrides/patches/*.patch changed.
@@ -200,19 +208,19 @@ start-localnet: ensure-localnet ## Start only Splice LocalNet, without building 
 	$(LOCALNET_ONLY_COMPOSE) up -d
 
 .PHONY: stop-localnet
-stop-localnet: ensure-localnet ## Stop LocalNet started with start-localnet, keeping its data
+stop-localnet: ## Stop LocalNet started with start-localnet, keeping its data
 	@docker info >/dev/null
-	$(LOCALNET_ONLY_COMPOSE) down
+	$(LOCALNET_EXISTING_COMPOSE) down
 
 .PHONY: clean-localnet
-clean-localnet: ensure-localnet ## Stop LocalNet started with start-localnet and remove its data
+clean-localnet: ## Stop LocalNet started with start-localnet and remove its data
 	@docker info >/dev/null
-	$(LOCALNET_ONLY_COMPOSE) down -v
+	$(LOCALNET_EXISTING_COMPOSE) down -v
 
 .PHONY: status-localnet
-status-localnet: ensure-localnet ## Show status of LocalNet started with start-localnet
+status-localnet: ## Show status of LocalNet started with start-localnet
 	@docker info >/dev/null
-	$(LOCALNET_ONLY_COMPOSE) ps
+	$(LOCALNET_EXISTING_COMPOSE) ps
 
 # Utility targets
 .PHONY: status

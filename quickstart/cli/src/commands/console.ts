@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import type { Command } from 'commander';
-import { compose } from '../lib/compose.ts';
+import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { composeProject } from '../lib/project.ts';
@@ -11,6 +11,7 @@ import type { CommandDeps } from '../lib/register.ts';
 /**
  * Open the Canton console in the Quickstart stack.
  * The container is named `canton-console`, so `qs clean console` can remove it.
+ * Fetches LocalNet first when it is missing or stale.
  * The console's own status is returned. A stopped daemon returns 1 before Compose runs.
  */
 export async function runConsole(ctx: CommandContext): Promise<number> {
@@ -19,13 +20,14 @@ export async function runConsole(ctx: CommandContext): Promise<number> {
   /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  return compose(ctx, project, ['run', '--rm', '--name', 'canton-console', 'console']);
+  return composeFetched(ctx, project, ['run', '--rm', '--name', 'canton-console', 'console']);
 }
 
 /**
  * Open the Daml shell against the app-provider PQS database.
  * The container is named `quickstart-daml-shell`, so `qs clean shell` removes that container
  * rather than a Compose-generated name. A second shell cannot start until the first exits.
+ * Fetches LocalNet first when it is missing or stale.
  */
 export async function runShell(ctx: CommandContext): Promise<number> {
   /** Checkout whose PQS settings the shell reads. */
@@ -33,10 +35,15 @@ export async function runShell(ctx: CommandContext): Promise<number> {
   /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  return compose(ctx, project, ['run', '--rm', '--name', 'quickstart-daml-shell', 'daml-shell'], {
-    stack: 'daml-shell',
-    constraints: false,
-  });
+  return composeFetched(
+    ctx,
+    project,
+    ['run', '--rm', '--name', 'quickstart-daml-shell', 'daml-shell'],
+    {
+      stack: 'daml-shell',
+      constraints: false,
+    },
+  );
 }
 
 /**

@@ -5,7 +5,13 @@ import { type Dirent, existsSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { Argument, type Command, CommanderError } from 'commander';
-import { type ComposeCall, compose, composeArgs, composeEnv } from '../lib/compose.ts';
+import {
+  type ComposeCall,
+  composeArgs,
+  composeEnv,
+  composeExisting,
+  composeFetched,
+} from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import type { Captured } from '../lib/exec.ts';
@@ -21,9 +27,9 @@ import { runCapture } from './capture.ts';
 import { openTargetUrl } from './open.ts';
 
 /**
- * Docker preflight, then `compose`.
- * The preflight is skipped for `--dry-run`. A stopped daemon returns 1 before Compose runs.
- * `opts` chooses the stack. Omitting it runs the app stack.
+ * Docker preflight, then `composeFetched`, which fetches LocalNet when it is missing or stale.
+ * For commands that create containers. The preflight is skipped for `--dry-run`.
+ * A stopped daemon returns 1 before anything is fetched. `opts` chooses the stack; omitting it runs the app stack.
  */
 async function composeReady(
   ctx: CommandContext,
@@ -34,7 +40,24 @@ async function composeReady(
   /** Daemon check. Zero when Docker is ready or this is a dry run. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  return compose(ctx, project, args, opts);
+  return composeFetched(ctx, project, args, opts);
+}
+
+/**
+ * Docker preflight, then `composeExisting`, which never fetches LocalNet.
+ * For `down`, `ps` and `logs`, so they work offline and after the pinned commit changes.
+ * The preflight is skipped for `--dry-run`. `opts` chooses the stack; omitting it runs the app stack.
+ */
+async function composeReadyExisting(
+  ctx: CommandContext,
+  project: Project,
+  args: string[],
+  opts?: ComposeCall,
+): Promise<number> {
+  /** Daemon check. Zero when Docker is ready or this is a dry run. */
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
+  return composeExisting(ctx, project, args, opts);
 }
 
 /**
@@ -79,18 +102,22 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
   return 0;
 }
 
-/** Stop the stack, including the resource-constraint files. */
+/**
+ * Stop the stack, including the resource-constraint files.
+ * Never fetches LocalNet; without the LocalNet files it stops the containers by project name.
+ */
 export async function runStop(ctx: CommandContext): Promise<number> {
-  return composeReady(ctx, composeProject(ctx), ['down']);
+  return composeReadyExisting(ctx, composeProject(ctx), ['down']);
 }
 
-/** Show `docker compose ps`. */
+/** Show `docker compose ps`. Never fetches LocalNet. */
 export async function runStatus(ctx: CommandContext): Promise<number> {
-  return composeReady(ctx, composeProject(ctx), ['ps']);
+  return composeReadyExisting(ctx, composeProject(ctx), ['ps']);
 }
 
 /**
  * Show logs. `follow` adds `-f`. `services` limits the output to those names.
+ * Never fetches LocalNet.
  */
 export async function runLogs(
   ctx: CommandContext,
@@ -99,11 +126,12 @@ export async function runLogs(
 ): Promise<number> {
   /** Arguments after the files and profiles. `-f` comes before the service names. */
   const args = ['logs', ...(follow ? ['-f'] : []), ...services];
-  return composeReady(ctx, composeProject(ctx), args);
+  return composeReadyExisting(ctx, composeProject(ctx), args);
 }
 
 /**
  * Pass `args` through to `docker compose` with the quickstart files added.
+ * Fetches LocalNet first, because `args` can be any subcommand, including `up`.
  * Nothing is written to stdout except what Compose itself prints.
  */
 export async function runCompose(ctx: CommandContext, args: string[]): Promise<number> {
@@ -328,7 +356,7 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
 
 /**
  * Remove the shell and console containers, then `docker compose down -v`
- * for the app stack and the install-request stack.
+ * for the app stack and the install-request stack. Never fetches LocalNet.
  * `docker rm` errors are ignored, matching the Makefile's `|| true`.
  * The install-request project has its own volume, which the app stack's `down -v` does not see.
  */
@@ -349,11 +377,11 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: definedEnv(ctx.env),
         },
       );
-      /** App stack. A failure leaves the install-request volume in place. */
-      const app = await composeReady(ctx, project, ['down', '-v']);
+      /** App stack. A failure leaves the install-request volume in place. Never fetches LocalNet. */
+      const app = await composeReadyExisting(ctx, project, ['down', '-v']);
       if (app !== 0) return app;
       /** Install-request stack. Constraint files belong to the app stack only. */
-      return composeReady(ctx, project, ['down', '-v'], {
+      return composeReadyExisting(ctx, project, ['down', '-v'], {
         stack: 'install-request',
         constraints: false,
       });

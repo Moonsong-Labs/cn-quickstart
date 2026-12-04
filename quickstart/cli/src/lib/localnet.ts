@@ -402,6 +402,21 @@ export async function fetchVendorRow(
 }
 
 /**
+ * True when the LocalNet directory Compose would read exists, whether it is the cache or an
+ * explicit `LOCALNET_DIR`. Does not check that it is current: a cache whose patches changed
+ * still counts. Never fetches. Errors other than a missing path propagate.
+ */
+export async function localnetPresent(project: Project): Promise<boolean> {
+  try {
+    await access(project.settings.localnetDir);
+    return true;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+/**
  * Ensure the cached LocalNet directory exists and matches the current override patches
  * before Compose runs. Does nothing when `LOCALNET_DIR` was explicitly overridden, when
  * the cache is already up to date, or when `links.csv` has no `localnet` entry.
