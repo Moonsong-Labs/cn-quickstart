@@ -1,0 +1,78 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
+import { Elysia } from 'elysia';
+import type { Pool } from 'pg';
+import type { LedgerConnection } from '../../integrations/ledger/connect';
+import { withdrawLicenseRenewalRequest } from '../../modules/licenses';
+import { actionError, actionProblem, problemResponse } from '../plugins/errors';
+import { commandIdQuery } from '../schemas';
+
+const renewalRequestsPath = '/license-renewal-requests';
+const withdrawSuffix = ':withdraw';
+export const withdrawRenewalPath = `${renewalRequestsPath}/{contractId}${withdrawSuffix}`;
+
+export const withdrawRenewalOperation = {
+  operationId: 'withdrawLicenseRenewalRequest',
+  tags: ['Licenses'],
+  parameters: [
+    { name: 'contractId', in: 'path', required: true, schema: { type: 'string' as const } },
+    { name: 'commandId', in: 'query', required: true, schema: commandIdQuery.properties.commandId },
+  ],
+  responses: {
+    204: { description: 'License renewal request withdrawn' },
+    400: problemResponse('Invalid request'),
+    401: problemResponse('Not authenticated'),
+    403: problemResponse('Forbidden'),
+    404: problemResponse('Allocation request not found'),
+    500: problemResponse('An internal server error occurred'),
+  },
+};
+
+/** Mounts the provider-only withdrawal endpoint in either authentication mode. */
+export function licenseRenewalRequestRoutes(
+  pqs: Pool,
+  ledger: LedgerConnection,
+  provider: string,
+  authorizeAppProvider: (
+    request: Request,
+    sessionId: unknown,
+    csrfCookie: unknown,
+  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
+) {
+  const notFound = 'Allocation request not found';
+  return new Elysia({ name: 'license-renewal-requests' }).post(
+    `${renewalRequestsPath}/:contractAction`,
+    async ({ params, query }) => {
+      const contractId = params.contractAction.slice(0, -withdrawSuffix.length);
+      if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
+      const result = await withdrawLicenseRenewalRequest(
+        pqs,
+        ledger,
+        provider,
+        contractId,
+        query.commandId,
+      );
+      if (result === 'missing') throw actionProblem(404, notFound);
+      return new Response(null, { status: 204 });
+    },
+    {
+      detail: { hide: true },
+      parse: 'none',
+      query: commandIdQuery,
+      async transform({ request, cookie, params, set }) {
+        set.headers['cache-control'] = 'no-store';
+        if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
+        const access = await authorizeAppProvider(
+          request,
+          cookie.JSESSIONID.value,
+          cookie['XSRF-TOKEN'].value,
+        );
+        if (access !== 200)
+          throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+      },
+      error: (context) =>
+        actionError(context, notFound, 'Withdrawing license renewal request failed'),
+    },
+  );
+}

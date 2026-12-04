@@ -563,6 +563,161 @@ test('Reports an unavailable Registry without submitting a renewal', async () =>
   expect(post).not.toHaveBeenCalled();
 });
 
+const withdrawContractId = 'allocation-request-to-withdraw';
+const withdrawCommandId = 'withdraw+command';
+
+function withdrawalApp() {
+  const post = mock(async (_path: string, _body: unknown) => ({
+    transaction: {
+      updateId: 'withdrawal-update',
+      events: [
+        {
+          ExercisedEvent: {
+            contractId: withdrawContractId,
+            choice: AllocationRequest.AllocationRequest_Withdraw.choiceName,
+            nodeId: 0,
+            exerciseResult: { meta: { values: {} } },
+          },
+        },
+      ],
+    },
+  }));
+  const { request, login, register, query } = licenseApp([], {
+    ...appDependencies.ledger,
+    client: { post } as unknown as typeof appDependencies.ledger.client,
+  });
+  function seedRequest() {
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          contract_id: withdrawContractId,
+          payload: {
+            originalRequestCid: null,
+            settlement: {
+              id: 'withdrawal-test',
+              cid: null,
+              executors: ['provider::test'],
+              meta: { values: {} },
+            },
+            allocations: [],
+            requestedAt: '2026-12-03T12:00:00Z',
+            settleAt: null,
+            availableActions: [],
+            meta: { values: {} },
+          },
+        },
+      ],
+    } as never);
+  }
+  function withdraw(
+    cookie: string,
+    commandId: string | null = withdrawCommandId,
+    action = `${withdrawContractId}:withdraw`,
+  ) {
+    const search = commandId === null ? '' : `?commandId=${encodeURIComponent(commandId)}`;
+    return request(`/license-renewal-requests/${action}${search}`, {
+      method: 'POST',
+      headers: { cookie },
+    });
+  }
+  return { login, register, withdraw, query, post, seedRequest };
+}
+
+test('Confirms withdrawal on the AllocationRequest interface using the provider and original command ID', async () => {
+  const { login, withdraw, seedRequest, query, post } = withdrawalApp();
+  seedRequest();
+  const response = await withdraw(await login('app-provider'));
+  expect(response.status).toBe(204);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.text()).toBe('');
+  expect(query).toHaveBeenCalledWith(
+    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
+    [AllocationRequest.templateId.slice(1), withdrawContractId],
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith(
+    '/v2/commands/submit-and-wait-for-transaction',
+    expect.objectContaining({
+      commands: {
+        userId: appDependencies.ledger.ledgerUserId,
+        commandId: withdrawCommandId,
+        actAs: ['provider::test'],
+        readAs: ['provider::test'],
+        commands: [
+          {
+            ExerciseCommand: {
+              templateId: AllocationRequest.templateId,
+              contractId: withdrawContractId,
+              choice: AllocationRequest.AllocationRequest_Withdraw.choiceName,
+              choiceArgument: {
+                actors: ['provider::test'],
+                extraArgs: { context: { values: {} }, meta: { values: {} } },
+              },
+            },
+          },
+        ],
+      },
+    }),
+    undefined,
+    expect.any(Object),
+  );
+});
+
+test('Authorizes withdrawal before any query and rejects blank IDs and unknown actions', async () => {
+  const { login, register, withdraw, query, post } = withdrawalApp();
+  expect((await withdraw('', null)).status).toBe(401);
+  const admin = await login('app-provider');
+  expect((await register(admin, 'customer', 'provider::test')).status).toBe(201);
+  expect((await withdraw(await login('customer'))).status).toBe(403);
+  expect((await withdraw(admin, null)).status).toBe(400);
+  expect((await withdraw(admin, ' ')).status).toBe(400);
+  expect((await withdraw(admin, withdrawCommandId, ':withdraw')).status).toBe(400);
+  expect((await withdraw(admin, withdrawCommandId, `${withdrawContractId}:reject`)).status).toBe(
+    404,
+  );
+  expect(query).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('Returns 404 for missing or concurrently archived allocation requests', async () => {
+  const { login, withdraw, seedRequest, post } = withdrawalApp();
+  const admin = await login('app-provider');
+  const missing = await withdraw(admin);
+  expect(missing.status).toBe(404);
+  expect(await missing.json()).toEqual({ message: 'Allocation request not found' });
+  expect(post).not.toHaveBeenCalled();
+
+  seedRequest();
+  post.mockRejectedValueOnce({
+    code: 'CONTRACT_NOT_FOUND',
+    cause: 'A concurrent command archived the allocation request',
+    context: {},
+    errorCategory: 11,
+    grpcCodeValue: 5,
+  } satisfies JsCantonError);
+  const archived = await withdraw(admin);
+  expect(archived.status).toBe(404);
+  expect(await archived.json()).toEqual({ message: 'Allocation request not found' });
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+test('Returns a generic 500 when the withdrawal cannot be confirmed', async () => {
+  const { login, withdraw, seedRequest, query, post } = withdrawalApp();
+  const admin = await login('app-provider');
+  query.mockRejectedValueOnce(new Error('private PQS diagnostics') as never);
+  const queryFailure = await withdraw(admin);
+  expect(queryFailure.status).toBe(500);
+  expect(await queryFailure.json()).toEqual({ message: 'Internal Server Error' });
+  expect(post).not.toHaveBeenCalled();
+
+  seedRequest();
+  post.mockResolvedValueOnce({ transaction: { updateId: 'unexpected-update', events: [] } });
+  const ledgerFailure = await withdraw(admin);
+  expect(ledgerFailure.status).toBe(500);
+  expect(await ledgerFailure.json()).toEqual({ message: 'Internal Server Error' });
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
 test('Rejects an impossible settlement deadline before contacting any dependency', async () => {
   const { login, renew, seedLicense, query, getRegistryAdminId, post } = renewalApp();
   seedLicense();
