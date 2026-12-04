@@ -126,6 +126,17 @@ describe('runBuild', () => {
 });
 
 describe('runStart', () => {
+  test.each([false, true])(
+    'rejects an invalid BACKEND before launching tools (no-build=%s)',
+    async (noBuild) => {
+      const fake = fakeRunner();
+      const { context } = await ctx(fake.runner);
+      context.env.BACKEND = 'typescript';
+      await expect(runStart(context, noBuild)).rejects.toThrow('BACKEND must be java or ts.');
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
+
   test('--no-build only starts the containers', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, noted } = await ctx(fake.runner);
