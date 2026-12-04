@@ -213,3 +213,18 @@ export function renewalTimestamps(
   if (!requestedAt || !settleBefore) return undefined;
   return { requestedAt, settleBefore };
 }
+
+/** Parses a stored license timestamp without dropping the ledger's microsecond precision. */
+export function timestampMicros(value: string) {
+  const timestamp =
+    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
+      value,
+    );
+  const milliseconds = Date.parse(value);
+  if (!timestamp || !Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
+  const [, date, fraction = ''] = timestamp;
+  // Date.parse normalizes dates such as February 30, so check the original calendar date.
+  if (new Date(date).toISOString().slice(0, 10) !== date)
+    throw new Error('Invalid license timestamp');
+  return BigInt(milliseconds) * 1_000n + BigInt(fraction.padEnd(6, '0').slice(3));
+}

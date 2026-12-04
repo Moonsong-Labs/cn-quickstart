@@ -440,8 +440,8 @@ const renewalBody = `{
 }`;
 
 function renewalApp() {
-  const getRegistryAdminId = vi.mock(async () => 'registry::test');
-  const post = vi.mock(async (_path: string, _body: unknown) => ({
+  const getRegistryAdminId = vi.fn(async () => 'registry::test');
+  const post = vi.fn(async (_path: string, _body: unknown) => ({
     transaction: {
       updateId: 'renewal-update',
       events: [
@@ -462,7 +462,11 @@ function renewalApp() {
       ...appDependencies.ledger,
       client: { post } as unknown as typeof appDependencies.ledger.client,
     },
-    { getRegistryAdminId },
+    {
+      getRegistryAdminId,
+      getAllocationFactoryContext: vi.fn(),
+      getSettlementFactoryContext: vi.fn(),
+    },
   );
 
   function seedLicense(provider = 'provider::test') {
