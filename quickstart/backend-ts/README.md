@@ -1,7 +1,6 @@
 # TypeScript backend
 
-TypeScript backend for the CN Quickstart licensing application, targeting Bun
-and Elysia. Currently under development.
+TypeScript backend for the CN Quickstart licensing application, running on Node.js with Elysia. Currently under development.
 
 The backend is organized around application features, shared HTTP infrastructure,
 and integrations with Canton Ledger API, PQS, and the Token Registry.
@@ -12,11 +11,10 @@ the frontend during the port from Java.
 
 ## Local development
 
-Use Bun 1.4.4, as pinned by the repository. Install dependencies from the repository
-root:
+Use the Node.js and pnpm versions that the repository pins, as the [setup guide](../../README.md#nodejs-and-pnpm) describes. Install dependencies from the repository root:
 
 ```bash
-bun install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 With the Ledger running, create the backend configuration on first setup:
@@ -45,20 +43,20 @@ The process closes HTTP requests before draining the pool on SIGINT or SIGTERM.
 Generate the bindings and start the backend with automatic restarts:
 
 ```bash
-bun run codegen:daml
-bun run dev
+pnpm run codegen:daml
+pnpm run dev
 ```
 
 To start without watching files:
 
 ```bash
-bun run start
+pnpm run start
 ```
 
 The server defaults to port `8081`. Set `PORT` to override it:
 
 ```bash
-PORT=8082 bun run start
+PORT=8082 pnpm run start
 ```
 
 Stop either command with `Ctrl+C`.
@@ -77,15 +75,14 @@ contracts before running tests or type checks:
 
 | Command | Purpose |
 | --- | --- |
-| `bun run codegen:daml` | Build licensing and generate Daml JS/TS bindings (requires DPM and Java). |
-| `bun run build` | Generate bindings, check types and bundle the server into `dist/`. |
-| `bun run start:prod` | Run the built server with Bun. |
-| `bun run test` | Run backend tests. |
-| `bun run typecheck` | Check TypeScript without generating files. |
-| `bun run lint` | Check lint rules, formatting, and imports with Biome. |
-| `bun run lint:fix` | Apply Biome's safe fixes. |
-| `bun run format` | Format files. |
-| `bun run format:check` | Check formatting without modifying files. |
+| `pnpm run codegen:daml` | Build licensing and generate Daml JS/TS bindings (requires DPM and Java). |
+| `pnpm run build` | Generate bindings and check types. Node.js runs the TypeScript source, so there is no bundle. |
+| `pnpm run test` | Run backend tests. |
+| `pnpm run typecheck` | Check TypeScript without generating files. |
+| `pnpm run lint` | Check lint rules, formatting, and imports with Biome. |
+| `pnpm run lint:fix` | Apply Biome's safe fixes. |
+| `pnpm run format` | Format files. |
+| `pnpm run format:check` | Check formatting without modifying files. |
 
 ## Docker
 
@@ -99,11 +96,8 @@ docker run --rm --env-file .env -p 127.0.0.1:8081:8081 cn-quickstart-backend
 Use database, Ledger API, and OAuth issuer hostnames reachable from the container.
 On Docker Desktop, use `host.docker.internal` for services published on the host.
 
-The image runs the bundled backend as an unprivileged user. Override the listening
-port with `-e PORT=<port>` and adjust the container port mapping accordingly.
+The image runs the backend source with Node.js as an unprivileged user. Override the listening port with `-e PORT=<port>` and adjust the container port mapping accordingly.
 
 ## Integration tests
 
-With Docker running, execute `bun run test:integration` from `quickstart/backend-ts`.
-It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests,
-and cleans up afterward. Existing development volumes are preserved.
+With Docker running, execute `pnpm run test:integration` from `quickstart/backend-ts`. It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests in a Node.js container, and cleans up afterward. Existing development volumes are preserved.

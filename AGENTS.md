@@ -20,14 +20,14 @@ All `make` commands run from the `quickstart/` directory.
 
 ```bash
 cd quickstart
-make start-localnet   # needs Docker, git and Bun
+make start-localnet   # needs Docker, git, Node.js and pnpm
 make status-localnet
 make clean-localnet   # stop and remove data when done
 ```
 
 Don't run `make setup`, `make build` or `make start` for this. `make start` always runs `make build`, which builds the Java backend, the React frontend and the Daml model.
 
-**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Bun, JDK 21, and dpm). Leave the Nix flake unused. Then, from `quickstart/`: `make setup`, `make build`, `make start`.
+**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Leave the Nix flake unused. Then, from `quickstart/`: `make setup`, `make build`, `make start`.
 
 ## LocalNet facts
 
