@@ -10,6 +10,7 @@ import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
 import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { startServer, type TestServer } from '../test/fixtures/server.ts';
 
 /** Waits for PQS to index the ledger transition under test. */
 async function waitForPqs(description: string, check: () => Promise<boolean>, timeoutMs = 30_000) {
@@ -91,11 +92,11 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
   const pqs = new Pool(readPostgresConfig());
   /** Runs the real routes on an ephemeral loopback port inside the test container. */
   const app = createApp({ ledger, application, pqs }, { port: 0, apiDocsEnabled: false });
+  /** Listener for every HTTP call: srvx in front of `app.fetch`, as in `src/server.ts`. */
+  let server: TestServer | undefined;
   try {
-    app.listen({ hostname: '127.0.0.1', port: 0 });
-    /** All HTTP calls hit the real listener rather than bypassing its server adapter. */
-    const origin = app.server?.url;
-    if (!origin) throw new Error('The backend did not start listening');
+    server = await startServer({ fetch: (request) => app.fetch(request) });
+    const origin = server.url;
 
     /** Opens a browser-style session and captures its cookie without following the redirect. */
     async function login(username: string) {
@@ -311,7 +312,7 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     }
   } finally {
     try {
-      if (app.server) await app.stop();
+      await server?.stop();
     } finally {
       await pqs.end();
     }
