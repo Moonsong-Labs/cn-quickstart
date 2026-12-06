@@ -8,13 +8,12 @@ export interface Contract<T> {
 
 /** Classifies contract reads without exposing their underlying database or decoder error. */
 export class PqsContractError extends Error {
-  constructor(
-    readonly operation: 'query' | 'decode',
-    message: string,
-    cause: unknown,
-  ) {
+  readonly operation: 'query' | 'decode';
+
+  constructor(operation: 'query' | 'decode', message: string, cause: unknown) {
     super(message, { cause });
     this.name = 'PqsContractError';
+    this.operation = operation;
   }
 }
 

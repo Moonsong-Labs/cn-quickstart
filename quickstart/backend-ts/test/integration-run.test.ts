@@ -1,9 +1,9 @@
-import { afterEach, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { CommandError, EXIT_CODE_INTERRUPTED, run } from '../integration/run';
+import { afterEach, expect, test } from 'vitest';
+import { CommandError, EXIT_CODE_INTERRUPTED, run } from '../integration/run.ts';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const TREE_TIMEOUT_MS = 3_000;
@@ -63,7 +63,7 @@ async function tree(
     const [file, depth, mode] = process.argv.slice(2);
     process.on('SIGTERM', () => { if (mode === 'exit') process.exit(0); });
     appendFileSync(file, process.pid + '\\n');
-    if (Number(depth) > 0) spawn(process.execPath, [import.meta.path, file, String(Number(depth) - 1), 'ignore'], { stdio: 'inherit' });
+    if (Number(depth) > 0) spawn(process.execPath, [import.meta.filename, file, String(Number(depth) - 1), 'ignore'], { stdio: 'inherit' });
     setInterval(() => {}, 1000);
   `,
   );
@@ -78,7 +78,7 @@ async function tree(
     );
   }
   const execution = start(
-    viaScript ? [process.execPath, 'run', '--cwd', directory, 'codegen:daml'] : command,
+    viaScript ? ['pnpm', '--dir', directory, 'run', 'codegen:daml'] : command,
     timeoutMs,
     capture,
   );
@@ -146,10 +146,10 @@ test('Reports a spawn error without leaving a timeout running', async () => {
 });
 
 test(
-  'A timeout also terminates descendants launched through a Bun package script',
+  'A timeout also terminates descendants launched through a pnpm package script',
   async () => {
     const { outcome, pids } = await tree('ignore', { timeoutMs: TREE_TIMEOUT_MS, viaScript: true });
-    expect(await outcome).toMatchObject({ message: `${process.execPath} exceeded its timeout` });
+    expect(await outcome).toMatchObject({ message: 'pnpm exceeded its timeout' });
     expectStopped(pids);
   },
   TEST_TIMEOUT_MS,

@@ -100,7 +100,7 @@ export async function runCli(argv: string[], io: PromptIo, options?: RunOptions)
  * Each command module registers itself. The helpers it calls are defined below.
  */
 function createProgram(io: PromptIo, options?: RunOptions): Command {
-  /** Root command. The name is `qs` even when the file is launched through `bun`. */
+  /** Root command. The name is `qs` even when the file is launched through `node`. */
   const program = new Command();
   program
     .name('qs')

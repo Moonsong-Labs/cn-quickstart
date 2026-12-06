@@ -1,4 +1,4 @@
-import type { SharedSecretTenant } from '../modules/tenants';
+import type { SharedSecretTenant } from '../modules/tenants/index.ts';
 
 /** Maps a registered username to its tenant's party, roles, and wallet URL, or returns null. */
 export function resolveSharedSecretUser(username: string, tenants: Iterable<SharedSecretTenant>) {

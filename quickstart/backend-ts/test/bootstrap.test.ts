@@ -1,21 +1,21 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { execFile } from 'node:child_process';
 import { Pool } from 'pg';
-import { createApplication } from '../src/bootstrap';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApplication } from '../src/bootstrap.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 const STARTUP_PROCESS_TIMEOUT_MS = 5_000;
 const TOKEN = 'startup-test-secret';
-const servers: ReturnType<typeof Bun.serve>[] = [];
+const servers: TestServer[] = [];
 
 // The SDK and bootstrap are real; only the participant HTTP endpoint is simulated.
-function serve(fetch: (request: Request) => Response | Promise<Response>) {
-  // Keep simulated stalled requests open so the backend controls the startup deadline.
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch });
+async function serve(fetch: (request: Request) => Response | Promise<Response>) {
+  const server = await startServer({ fetch });
   servers.push(server);
   return server;
 }
 
-function environment(server: ReturnType<typeof Bun.serve>): NodeJS.ProcessEnv {
+function environment(server: TestServer): NodeJS.ProcessEnv {
   return {
     PORT: '8081',
     API_DOCS_ENABLED: 'false',
@@ -33,18 +33,18 @@ function environment(server: ReturnType<typeof Bun.serve>): NodeJS.ProcessEnv {
 }
 
 afterEach(async () => {
-  mock.restore();
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  vi.restoreAllMocks();
+  await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
 test('Waits for the Ledger API before creating the app and exposes its dependencies', async () => {
-  const query = spyOn(Pool.prototype, 'query').mockResolvedValue({
+  const query = vi.spyOn(Pool.prototype, 'query').mockResolvedValue({
     rows: [],
   } as never);
   const requested = Promise.withResolvers<void>();
   const identity = Promise.withResolvers<void>();
   const requests: { path: string; authorization: string | null }[] = [];
-  const server = serve(async (request) => {
+  const server = await serve(async (request) => {
     requests.push({
       path: new URL(request.url).pathname,
       authorization: request.headers.get('authorization'),
@@ -82,7 +82,7 @@ test('Waits for the Ledger API before creating the app and exposes its dependenc
 
 test('Rejects invalid startup settings before contacting the Ledger API', async () => {
   let requests = 0;
-  const server = serve(() => {
+  const server = await serve(() => {
     requests += 1;
     return Response.json({ version: '3.5.2' });
   });
@@ -102,9 +102,9 @@ test('Rejects invalid startup settings before contacting the Ledger API', async 
 
 test('Closes the PQS pool when its startup connectivity check fails', async () => {
   const databaseError = new Error('database failure containing credentials');
-  const query = spyOn(Pool.prototype, 'query').mockRejectedValue(databaseError as never);
-  const end = spyOn(Pool.prototype, 'end').mockResolvedValue(undefined as never);
-  const server = serve((request) =>
+  const query = vi.spyOn(Pool.prototype, 'query').mockRejectedValue(databaseError as never);
+  const end = vi.spyOn(Pool.prototype, 'end').mockResolvedValue(undefined as never);
+  const server = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
       : Response.json({ user: { id: 'backend-service', isDeactivated: false } }),
@@ -121,7 +121,7 @@ test('Closes the PQS pool when its startup connectivity check fails', async () =
 });
 
 test('Rejects startup when the participant rejects authentication', async () => {
-  const server = serve((request) =>
+  const server = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
       : Response.json({ message: 'Unauthorized' }, { status: 401 }),
@@ -136,7 +136,7 @@ test.each([
   [{ id: 'another-user' }, 'Authenticated Ledger API user does not match LEDGER_API_USER_ID'],
   [{ id: 'backend-service', isDeactivated: true }, 'Authenticated Ledger API user is deactivated'],
 ] as const)('Rejects an invalid service identity: %j', async (user, message) => {
-  const server = serve((request) =>
+  const server = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
       : Response.json({ user }),
@@ -146,7 +146,7 @@ test.each([
 
 test.each([{}, { user: null }])('Rejects a missing authenticated user: %j', async (response) => {
   /** Returns a successful HTTP response without an authenticated user. */
-  const server = serve((request) =>
+  const server = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
       : Response.json(response),
@@ -157,14 +157,14 @@ test.each([{}, { user: null }])('Rejects a missing authenticated user: %j', asyn
 });
 
 test('Rejects startup when the Ledger API is unreachable', async () => {
-  const server = serve(() => Response.json({ version: '3.5.2' }));
+  const server = await serve(() => Response.json({ version: '3.5.2' }));
   const env = environment(server);
-  await server.stop(true);
+  await server.stop();
   await expect(createApplication(env)).rejects.toThrow('Failed to initialize Ledger API client');
 });
 
 test('The server exits unsuccessfully without logging credentials when startup fails', async () => {
-  const server = serve((request) =>
+  const server = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
       : Response.json({ message: TOKEN }, { status: 401 }),
@@ -176,7 +176,7 @@ test('The server exits unsuccessfully without logging credentials when startup f
   }>((resolve) => {
     execFile(
       process.execPath,
-      ['--no-env-file', new URL('../src/server.ts', import.meta.url).pathname],
+      [new URL('../src/server.ts', import.meta.url).pathname],
       { env: { ...process.env, ...environment(server) }, timeout: STARTUP_PROCESS_TIMEOUT_MS },
       (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }),
     );
@@ -203,26 +203,21 @@ test(
         /** Releases simulated stalled responses during cleanup. */
         const release = Promise.withResolvers<void>();
         /** Simulates a participant that stalls at the selected startup request. */
-        const server = serve(async (request) => {
+        const server = await serve(async (request) => {
           if (new URL(request.url).pathname === stalledPath) await release.promise;
           return new URL(request.url).pathname === '/v2/version'
             ? Response.json({ version: '3.5.2' })
             : Response.json({ user: { id: 'backend-service', isDeactivated: false } });
         });
         /** Reserves an available port long enough to discover it for the child listener. */
-        const reservation = Bun.serve({
-          hostname: '127.0.0.1',
-          port: 0,
-          fetch: () => new Response(),
-        });
+        const reservation = await startServer({ fetch: () => new Response() });
         /** Uses a distinct listener port for each concurrently running server. */
         const port = reservation.port;
-        await reservation.stop(true);
+        await reservation.stop();
         /** Runs the actual entry point; successful startup must survive beyond its watchdog deadline. */
-        const script = `import { spyOn } from 'bun:test';
-      import { Pool } from 'pg';
-      spyOn(Pool.prototype, 'query').mockResolvedValue({ rows: [] });
-      spyOn(Pool.prototype, 'end').mockResolvedValue(undefined);
+        const script = `import { Pool } from 'pg';
+      Pool.prototype.query = async () => ({ rows: [] });
+      Pool.prototype.end = async () => {};
       await import(${JSON.stringify(new URL('../src/server.ts', import.meta.url).href)});
       setTimeout(() => process.kill(process.pid, 'SIGTERM'), ${HEALTHY_SERVER_LIFETIME_MS}).unref();`;
         try {
@@ -234,7 +229,7 @@ test(
           }>((resolve) => {
             execFile(
               process.execPath,
-              ['--no-env-file', '-e', script],
+              ['--input-type=module', '-e', script],
               {
                 env: { ...process.env, ...environment(server), PORT: String(port) },
                 timeout: WATCHDOG_PROCESS_TIMEOUT_MS,

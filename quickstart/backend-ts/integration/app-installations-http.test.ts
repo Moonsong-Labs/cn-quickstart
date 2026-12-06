@@ -1,14 +1,15 @@
-import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseError, Pool } from 'pg';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { readPostgresConfig } from '../src/config/postgres';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { readPostgresConfig } from '../src/config/postgres.ts';
+import { AppInstall, AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 
 /** Waits for PQS to index the ledger transition under test. */
 async function waitForPqs(description: string, check: () => Promise<boolean>, timeoutMs = 30_000) {
@@ -16,7 +17,7 @@ async function waitForPqs(description: string, check: () => Promise<boolean>, ti
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await check()) return;
-    await Bun.sleep(250);
+    await sleep(250);
   }
   throw new Error(`PQS did not index ${description} within ${timeoutMs} ms`);
 }

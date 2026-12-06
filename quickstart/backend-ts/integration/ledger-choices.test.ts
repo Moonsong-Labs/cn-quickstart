@@ -1,38 +1,39 @@
-import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { DatabaseError, Pool } from 'pg';
-import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
+import { beforeAll, expect, test } from 'vitest';
+import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
   AllocationRequest,
   type AllocationRequestView,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
+} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import {
   Allocation,
   type AllocationSpecification,
   SettlementFactory,
   type SettlementInfo,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
+} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import {
   ChoiceContext,
   type ExtraArgs,
-} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module';
-import { readApplicationConfig } from '../src/config/application';
-import { readPostgresConfig } from '../src/config/postgres';
+} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { readPostgresConfig } from '../src/config/postgres.ts';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { exerciseChoice } from '../src/integrations/ledger/exercise';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
-import { createAppInstallRequest } from '../src/modules/app-installations';
-import { findActiveLicenses } from '../src/modules/licenses';
+} from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
@@ -119,7 +120,7 @@ async function waitForPqs(
         throw error;
       });
     if (contracts.rows.length === contractIds.length) return;
-    await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+    await sleep(VISIBILITY_POLL_INTERVAL_MS);
   }
   throw new Error('Contracts did not become active in PQS');
 }
@@ -154,7 +155,7 @@ async function createRequest() {
   while (Date.now() < deadline) {
     const visible = await snapshot(provider, providerParty, AppInstallRequest.templateId);
     if (visible.some((event) => event.contractId === contractId)) return contractId;
-    await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+    await sleep(VISIBILITY_POLL_INTERVAL_MS);
   }
   throw new Error('Installation request did not become visible to the App Provider');
 }
@@ -354,7 +355,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     const withdrawalDeadline = Date.now() + PQS_VISIBILITY_TIMEOUT_MS;
     let withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
     while (withdrawn !== undefined && Date.now() < withdrawalDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
     }
     expect(withdrawn).toBeUndefined();
@@ -393,7 +394,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       );
     let accepted = await acceptedRequest();
     while (!accepted && Date.now() < acceptanceDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       accepted = await acceptedRequest();
     }
     if (!accepted) throw new Error('Accepted renewal request replacement missing from PQS');
@@ -401,7 +402,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
 
     let acceptedView = await findActiveById(pqs, AllocationRequest, accepted.contractId);
     while (!acceptedView && Date.now() < acceptanceDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       acceptedView = await findActiveById(pqs, AllocationRequest, accepted.contractId);
     }
     if (!acceptedView) throw new Error('Accepted renewal allocation request view missing from PQS');
@@ -430,7 +431,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       activeLicenses.some(({ contractId }) => contractId === created.licenseId) &&
       Date.now() < archiveDeadline
     ) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       activeLicenses = await listActiveByKey(pqs, License, licenseKey);
     }
     expect(activeLicenses.some(({ contractId }) => contractId === created.licenseId)).toBe(false);
@@ -563,7 +564,7 @@ async function tokenApi<T = unknown>(
     // carry stable tap command IDs or settlement references so retries are deduplicated.
     if (response.status === 429 && Date.now() + retryDelay < deadline) {
       await response.body?.cancel();
-      await Bun.sleep(retryDelay);
+      await sleep(retryDelay);
       retryDelay = Math.min(retryDelay * 2, 5_000);
       continue;
     }

@@ -1,16 +1,15 @@
-import { afterAll, expect, test } from 'bun:test';
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
-import { createApplication } from '../src/bootstrap';
-import { readPostgresConfig } from '../src/config/postgres';
+import { afterAll, expect, test } from 'vitest';
+import { createApplication } from '../src/bootstrap.ts';
+import { readPostgresConfig } from '../src/config/postgres.ts';
+import { startServer } from '../test/fixtures/server.ts';
 
 const TIMEOUT_MS = 10_000;
 const execute = promisify(execFile);
-const ledger = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
+const ledger = await startServer({
   fetch(request) {
     return new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
@@ -30,7 +29,7 @@ const observer = new Pool(readPostgresConfig(env));
 
 afterAll(async () => {
   await observer.end();
-  await ledger.stop(true);
+  await ledger.stop();
 });
 
 test('Connects to the configured database, queries through the shared pool, and closes it', async () => {
@@ -71,7 +70,7 @@ test('Rejects a reachable PostgreSQL database without the PQS schema', async () 
 test('Exits on database authentication failure without exposing the password', async () => {
   const password = 'invalid-integration-password';
   try {
-    await execute(process.execPath, ['--no-env-file', 'src/server.ts'], {
+    await execute(process.execPath, ['src/server.ts'], {
       env: { ...env, POSTGRES_PASSWORD: password },
       timeout: TIMEOUT_MS,
     });
@@ -96,7 +95,7 @@ test(
     if (!address || typeof address === 'string') throw new Error('Missing test server port');
     try {
       await expect(
-        execute(process.execPath, ['--no-env-file', 'src/server.ts'], {
+        execute(process.execPath, ['src/server.ts'], {
           env: { ...env, PORT: String(address.port) },
           timeout: TIMEOUT_MS,
         }),
@@ -111,9 +110,9 @@ test(
 test.each(['SIGTERM', 'SIGINT'] as const)(
   'Drains the pool and exits cleanly on %s',
   async (signal) => {
-    const reservation = Bun.serve({ hostname: '0.0.0.0', port: 0, fetch: () => new Response() });
+    const reservation = await startServer({ hostname: '0.0.0.0', fetch: () => new Response() });
     const port = reservation.port;
-    await reservation.stop(true);
+    await reservation.stop();
     // Pause at the readiness message to expose signals sent before handlers are registered.
     const script = `const info = console.info.bind(console);
       console.info = (...args) => {
@@ -122,7 +121,7 @@ test.each(['SIGTERM', 'SIGINT'] as const)(
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       };
       await import('./src/server.ts');`;
-    const child = spawn(process.execPath, ['--no-env-file', '-e', script], {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
       env: { ...env, PORT: String(port) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

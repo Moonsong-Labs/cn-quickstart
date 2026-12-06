@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { readPostgresConfig } from '../src/config/postgres';
+import { expect, test } from 'vitest';
+import { readPostgresConfig } from '../src/config/postgres.ts';
 
 const validEnvironment = {
   POSTGRES_HOST: 'localhost',

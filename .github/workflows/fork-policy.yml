@@ -25,7 +25,7 @@ env:
   # workflows and actions, package manifests and lockfiles, package registry
   # config, and toolchain and image version pins. Both jobs flag a changed
   # path that matches.
-  SENSITIVE_FILE_PATTERN: '^(\.github/|(.*/)?(bun\.lock|package\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|bunfig\.toml|\.npmrc|\.bun-version|daml\.yaml|multi-package\.yaml|compose\.yaml|compose\.env|Dockerfile[^/]*|poetry\.lock|pyproject\.toml|flake\.lock|gradle/libs\.versions\.toml|gradle-wrapper\.properties)$|quickstart/(\.env|links\.csv)$|.*\.gradle\.kts$)'
+  SENSITIVE_FILE_PATTERN: '^(\.github/|(.*/)?(package\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc|daml\.yaml|multi-package\.yaml|compose\.yaml|compose\.env|Dockerfile[^/]*|poetry\.lock|pyproject\.toml|flake\.lock|gradle/libs\.versions\.toml|gradle-wrapper\.properties)$|quickstart/(\.env|links\.csv)$|.*\.gradle\.kts$)'
 
 concurrency:
   group: fork-policy-${{ github.event_name }}-${{ github.event.pull_request.number }}

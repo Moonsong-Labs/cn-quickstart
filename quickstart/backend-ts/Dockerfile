@@ -16,29 +16,28 @@ COPY quickstart/daml/licensing/daml.yaml ./
 COPY quickstart/daml/licensing/daml/ ./daml/
 RUN dpm build && dpm codegen-js
 
-FROM oven/bun:1.4.4-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
-
-COPY package.json bun.lock ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# corepack installs the pnpm version that packageManager in package.json pins.
+RUN corepack enable pnpm
 COPY quickstart/backend-ts/package.json ./quickstart/backend-ts/package.json
 COPY quickstart/cli/package.json ./quickstart/cli/package.json
 COPY quickstart/frontend/package.json ./quickstart/frontend/package.json
 COPY quickstart/integration-test/package.json ./quickstart/integration-test/package.json
-RUN bun install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --prod --filter @cn-quickstart/backend
 
-COPY tsconfig.base.json ./
-COPY quickstart/backend-ts/tsconfig.json ./quickstart/backend-ts/tsconfig.json
 COPY quickstart/backend-ts/src ./quickstart/backend-ts/src
 COPY --from=bindings /app/quickstart/backend-ts/build/generated-daml-bindings ./quickstart/backend-ts/build/generated-daml-bindings
 COPY quickstart/backend-ts/scripts/link-daml-bindings.ts ./quickstart/backend-ts/scripts/link-daml-bindings.ts
-WORKDIR /app/quickstart/backend-ts
-RUN bun --no-env-file scripts/link-daml-bindings.ts && bun run build:bundle
+RUN node quickstart/backend-ts/scripts/link-daml-bindings.ts
 
-FROM oven/bun:1.4.4-slim AS runtime
-WORKDIR /app
+FROM node:24-slim AS runtime
 ENV NODE_ENV=production
 ENV PORT=8081
-COPY --from=build --chown=bun:bun /app/quickstart/backend-ts/dist ./dist
-USER bun
+COPY --from=build /app/node_modules /app/node_modules
+COPY --from=build /app/quickstart/backend-ts /app/quickstart/backend-ts
+WORKDIR /app/quickstart/backend-ts
+USER node
 EXPOSE 8081
-CMD ["bun", "dist/server.js"]
+CMD ["node", "src/server.ts"]

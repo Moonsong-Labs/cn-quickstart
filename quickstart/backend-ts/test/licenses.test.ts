@@ -1,10 +1,14 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
-import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
-import { Allocation } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import { License, LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing';
-import { findActiveLicenses } from '../src/modules/licenses';
+import { afterEach, expect, test, vi } from 'vitest';
+import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
+import { Allocation } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
+import {
+  License,
+  LicenseRenewalRequest,
+  RenewalSettlementReference,
+} from '../src/daml/licensing.ts';
+import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 
 const pools: Pool[] = [];
 
@@ -16,7 +20,7 @@ function poolWithRows(rows: object[] = []) {
     password: 'test',
   });
   pools.push(pool);
-  const query = spyOn(pool, 'query').mockResolvedValue({ rows } as never);
+  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
   return { pool, query };
 }
 

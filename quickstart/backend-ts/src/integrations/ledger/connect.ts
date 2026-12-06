@@ -1,8 +1,8 @@
-import { readLedgerAuthConfig, readLedgerConfig } from '../../config/ledger';
-import { createLedgerClient } from './client';
-import { LedgerApiError } from './error';
-import { createOAuthTokenProvider } from './oauth-token-provider';
-import { createStaticTokenProvider } from './token-provider';
+import { readLedgerAuthConfig, readLedgerConfig } from '../../config/ledger.ts';
+import { createLedgerClient } from './client.ts';
+import { LedgerApiError } from './error.ts';
+import { createOAuthTokenProvider } from './oauth-token-provider.ts';
+import { createStaticTokenProvider } from './token-provider.ts';
 
 /** Connection used to submit commands with the backend's ledger identity. */
 export type LedgerConnection = Awaited<ReturnType<typeof connectLedger>>;

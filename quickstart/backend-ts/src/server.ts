@@ -1,4 +1,5 @@
-import { createApplication } from './bootstrap';
+import { serve } from 'srvx';
+import { createApplication } from './bootstrap.ts';
 
 /** Marks configuration, authentication, or listener startup failures as unsuccessful exits. */
 const STARTUP_FAILURE_EXIT_CODE = 1;
@@ -9,8 +10,17 @@ const BACKEND_STARTUP_TIMEOUT_MS = 30_000;
 /** Authenticates against the Ledger before listening and registers orderly shutdown handlers. */
 async function main() {
   const { app, config, pqs } = await createApplication();
+  // srvx directly, not `app.listen`, so a listen error such as EADDRINUSE rejects `ready()`.
+  // The hostname keeps srvx from reading `HOST`. `shutdown` alone handles the signals.
+  const server = serve({
+    fetch: (request) => app.fetch(request),
+    hostname: '0.0.0.0',
+    port: config.port,
+    silent: true,
+    gracefulShutdown: false,
+  });
   try {
-    app.listen(config.port);
+    await server.ready();
   } catch (error) {
     await pqs.end();
     throw error;
@@ -23,7 +33,7 @@ async function main() {
     let exitCode = 0;
     try {
       try {
-        await app.stop();
+        await server.close();
       } finally {
         await pqs.end();
       }
@@ -41,7 +51,7 @@ async function main() {
     void shutdown('SIGINT');
   });
 
-  console.info(`Backend listening on port ${app.server?.port}`);
+  console.info(`Backend listening on port ${config.port}`);
 }
 
 /** Forces exit on stalled startup so pending SDK connections cannot keep the process alive. */

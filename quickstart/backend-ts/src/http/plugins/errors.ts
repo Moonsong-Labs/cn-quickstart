@@ -1,4 +1,4 @@
-import { TenantRegistrationError } from '../../modules/tenants';
+import { TenantRegistrationError } from '../../modules/tenants/index.ts';
 
 /** Preserves the API's JSON error shape and problem content type. */
 export function problem(status: number, message: string) {

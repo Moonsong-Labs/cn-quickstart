@@ -5,13 +5,14 @@
   "type": "module",
   "description": "Canton Network Quickstart command line.",
   "scripts": {
-    "qs": "bun --no-env-file src/main.ts",
-    "test": "bun test",
+    "qs": "node src/main.ts",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/bun": "1.4.4",
-    "typescript": "6.0.3"
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   },
   "dependencies": {
     "commander": "15.0.0"

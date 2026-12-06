@@ -31,7 +31,7 @@ export function findProjectRoot(start: string): string | null {
 /**
  * Choose the quickstart directory for this invocation.
  * An override is resolved against `cwd` and must already be a project root, or this throws.
- * With no override, walk up from `cwd`, then from `cliDir`, so `bun run qs` works from the
+ * With no override, walk up from `cwd`, then from `cliDir`, so `pnpm qs` works from the
  * repository root and `make setup` works from `quickstart/`. Throws when neither walk finds a project.
  */
 export function resolveProjectRoot(cwd: string, cliDir: string, override?: string): string {

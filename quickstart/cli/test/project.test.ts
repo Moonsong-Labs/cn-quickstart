@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
 import { composeArgs } from '../src/lib/compose.ts';
 import { loadProject, readProject } from '../src/lib/project.ts';
 import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';

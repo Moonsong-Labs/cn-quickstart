@@ -2,17 +2,17 @@ import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { type Context, Elysia, status, t, ValidationError } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import { LedgerApiError } from '../../integrations/ledger/error';
-import { PqsContractError } from '../../integrations/pqs/contracts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { LedgerApiError } from '../../integrations/ledger/error.ts';
+import { PqsContractError } from '../../integrations/pqs/contracts.ts';
 import {
   acceptAppInstallRequest,
   cancelAppInstall,
   listAppInstallRequests,
   listAppInstalls,
   rejectAppInstallRequest,
-} from '../../modules/app-installations';
-import { problem } from '../plugins/errors';
+} from '../../modules/app-installations/index.ts';
+import { problem } from '../plugins/errors.ts';
 
 /** Paths shared by the HTTP routes and their OpenAPI operations. */
 export const appInstallRequestsPath = '/app-install-requests';

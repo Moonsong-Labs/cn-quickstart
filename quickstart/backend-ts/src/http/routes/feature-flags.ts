@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import type { AuthMode } from '../../config/auth-mode';
+import type { AuthMode } from '../../config/auth-mode.ts';
 
 /** Exposes the configured authentication mode to the frontend through a public endpoint. */
 export function featureFlagRoutes(authMode: AuthMode) {

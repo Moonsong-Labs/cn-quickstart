@@ -4,18 +4,18 @@ import {
   AllocationRequest,
   type AllocationRequestAction,
   AllocationRequestView,
-} from '../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
+} from '../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import {
   Allocation,
   type AllocationAction,
   AllocationView,
-} from '../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
+} from '../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../../src/daml/licensing';
+} from '../../src/daml/licensing.ts';
 
 // Each allocation changes one field validated by Daml renewal completion.
 export const incompatibleAllocations: [string, (view: AllocationView) => void][] = [

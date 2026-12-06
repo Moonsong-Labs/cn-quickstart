@@ -23,7 +23,7 @@ runs:
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
         df -h /
-    - uses: ./.github/actions/setup/bun
+    - uses: ./.github/actions/setup/pnpm
     - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
       with:
         distribution: temurin
@@ -37,7 +37,7 @@ runs:
     - name: Configure Quickstart
       shell: bash
       working-directory: quickstart
-      run: bun --no-env-file cli/src/main.ts setup --auth-mode oauth2 --party-hint quickstart-ci-1 --test-mode on --yes
+      run: node cli/src/main.ts setup --auth-mode oauth2 --party-hint quickstart-ci-1 --test-mode on --yes
     - name: Install Playwright
       shell: bash
       working-directory: quickstart

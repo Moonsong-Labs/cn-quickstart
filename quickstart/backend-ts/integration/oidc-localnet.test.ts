@@ -1,10 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { expect, test } from 'bun:test';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { appDependencies } from '../test/fixtures/dependencies';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { appDependencies } from '../test/fixtures/dependencies.ts';
 
 test('LocalNet Keycloak serves browser login and accepts the onboarding bearer', async () => {
   const token = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;

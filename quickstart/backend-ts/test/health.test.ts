@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
-import { createApp } from '../src/app';
-import { appDependencies } from './fixtures/dependencies';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 test('GET /health returns OK as JSON', async () => {
   const app = createApp(appDependencies);

@@ -1,12 +1,12 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import type { JsCantonError } from '@canton-network/core-ledger-client';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing';
-import { appDependencies } from './fixtures/dependencies';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { AppInstall, AppInstallRequest } from '../src/daml/licensing.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 const pools: Pool[] = [];
 const providerParty = 'provider-party';
@@ -88,10 +88,10 @@ function setup(rows: object[], ledgerResponse: unknown = acceptResponse()) {
   /** The query stub returns PQS contract rows without opening a connection. */
   const pqs = new Pool();
   pools.push(pqs);
-  const query = spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
+  const query = vi.spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
   /** Captures Ledger API submissions made by the app provider. */
   const submissions: { path: string; body: unknown }[] = [];
-  const ledgerResult = mock(async () => {
+  const ledgerResult = vi.fn(async () => {
     if (ledgerResponse instanceof Error) throw ledgerResponse;
     return ledgerResponse;
   });
@@ -127,7 +127,7 @@ function setup(rows: object[], ledgerResponse: unknown = acceptResponse()) {
     expect(response.status).toBe(302);
     /** Returns the session cookie used by authenticated routes. */
     const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toStartWith('JSESSIONID=');
+    expect(cookie).toMatch(/^JSESSIONID=/);
     return cookie;
   }
 
@@ -350,7 +350,7 @@ test.each([
     ]);
     ledgerResult.mockRejectedValueOnce(failure);
     const provider = await login('app-provider');
-    const log = spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const response = await accept(app, provider);
       expect(response.status).toBe(500);
@@ -380,7 +380,7 @@ test('Logs the command and update IDs when the confirmed acceptance result canno
     ledgerResponse,
   );
   const provider = await login('app-provider');
-  const log = spyOn(console, 'error').mockImplementation(() => {});
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     const response = await accept(app, provider);
 

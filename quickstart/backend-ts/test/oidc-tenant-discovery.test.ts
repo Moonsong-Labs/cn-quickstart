@@ -1,17 +1,16 @@
-import { expect, test } from 'bun:test';
 import * as oidc from 'openid-client';
-import { initialRegistrations, oidcTenantRoutes } from '../src/http/routes/oidc-tenants';
+import { expect, test } from 'vitest';
+import { initialRegistrations, oidcTenantRoutes } from '../src/http/routes/oidc-tenants.ts';
+import { startServer } from './fixtures/server.ts';
 
 const endpoint = 'http://localhost/admin/tenant-registrations';
 
 /** Exercises registration as an authorized admin against a local discovery server. */
-function setup(allowHttp: boolean) {
+async function setup(allowHttp: boolean) {
   let requests = 0;
   let publishKeys = false;
   const metadata = { authorizationEndpoint: '' };
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     /** Serves the discovery metadata configured for this scenario. */
     fetch(request) {
       requests++;
@@ -82,7 +81,7 @@ function setup(allowHttp: boolean) {
 /** Verifies malformed wallets cannot trigger discovery or publish a tenant. */
 test('OIDC registration rejects invalid wallet URLs before discovery', async () => {
   /** Isolates provider requests and registrations for this validation scenario. */
-  const fixture = setup(true);
+  const fixture = await setup(true);
   try {
     /** Exercises malformed URLs, unsupported schemes, and relative paths. */
     for (const walletUrl of [
@@ -101,12 +100,12 @@ test('OIDC registration rejects invalid wallet URLs before discovery', async () 
     expect(fixture.requests).toBe(0);
     expect(await fixture.list()).toEqual([expect.objectContaining({ tenantId: 'AppProvider' })]);
   } finally {
-    fixture.server.stop(true);
+    await fixture.server.stop();
   }
 });
 
 test('An HTTP issuer is rejected before discovery when HTTP is disabled', async () => {
-  const fixture = setup(false);
+  const fixture = await setup(false);
   try {
     const response = await fixture.register();
     expect(response.status).toBe(400);
@@ -114,12 +113,12 @@ test('An HTTP issuer is rejected before discovery when HTTP is disabled', async 
     expect(fixture.requests).toBe(0);
     expect(await fixture.list()).toEqual([expect.objectContaining({ tenantId: 'AppProvider' })]);
   } finally {
-    fixture.server.stop(true);
+    await fixture.server.stop();
   }
 });
 
 test('Discovery without jwks_uri leaves the tenant available for an identical retry', async () => {
-  const fixture = setup(true);
+  const fixture = await setup(true);
   try {
     const rejected = await fixture.register();
     expect(rejected.status).toBe(500);
@@ -135,7 +134,7 @@ test('Discovery without jwks_uri leaves the tenant available for an identical re
       expect.objectContaining({ tenantId: 'AppUser', clientId: 'user-client' }),
     );
   } finally {
-    fixture.server.stop(true);
+    await fixture.server.stop();
   }
 });
 
@@ -148,9 +147,7 @@ type CreatedOidcTenant = {
 /** Registers two tenants that share a client id on different issuers and keeps both in the list. */
 test('Two OIDC tenants with the same clientId on different issuers are created and listed', async () => {
   /** Serves discovery for two issuers on one local HTTP server. */
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     /** Returns metadata whose issuer matches the path used in the registration. */
     fetch(request) {
       const url = new URL(request.url);
@@ -218,12 +215,12 @@ test('Two OIDC tenants with the same clientId on different issuers are created a
     expect(tenants).toContainEqual(created[0]);
     expect(tenants).toContainEqual(created[1]);
   } finally {
-    server.stop(true);
+    await server.stop();
   }
 });
 
 test('A relative authorization_endpoint rejects registration and allows a corrected retry', async () => {
-  const fixture = setup(true);
+  const fixture = await setup(true);
   try {
     fixture.publishKeys();
     fixture.metadata.authorizationEndpoint = '/authorize';
@@ -241,6 +238,6 @@ test('A relative authorization_endpoint rejects registration and allows a correc
     });
     expect(await fixture.list()).toHaveLength(2);
   } finally {
-    fixture.server.stop(true);
+    await fixture.server.stop();
   }
 });

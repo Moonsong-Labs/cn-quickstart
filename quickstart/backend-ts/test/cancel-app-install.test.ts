@@ -1,11 +1,11 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { AppInstall } from '../src/daml/licensing';
-import { appDependencies } from './fixtures/dependencies';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { AppInstall } from '../src/daml/licensing.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 const pools: Pool[] = [];
 const providerParty = 'provider-party';
@@ -60,7 +60,7 @@ function cancelResponse(id = contractId) {
 function setup(rows: object[], ledgerResponse: unknown = cancelResponse()) {
   const pqs = new Pool();
   pools.push(pqs);
-  const query = spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
+  const query = vi.spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
   const submissions: { path: string; body: unknown }[] = [];
   const client = {
     async post(path: string, body: unknown) {
@@ -90,7 +90,7 @@ function setup(rows: object[], ledgerResponse: unknown = cancelResponse()) {
     );
     expect(response.status).toBe(302);
     const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toStartWith('JSESSIONID=');
+    expect(cookie).toMatch(/^JSESSIONID=/);
     return cookie;
   }
 

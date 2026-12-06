@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
 import { runDoctor } from '../src/commands/doctor.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { dpmExecutable } from '../src/lib/dpm.ts';
@@ -30,6 +30,15 @@ function installedJson(version: string): { stdout: string } {
 
 afterEach(() => cleaner.cleanup());
 
+/** Pin Node.js and pnpm in the checkout's parent, where the repository root keeps them. */
+async function writePins(dir: string): Promise<void> {
+  await writeFile(join(dir, '..', '.nvmrc'), '24\n');
+  await writeFile(
+    join(dir, '..', 'package.json'),
+    '{ "packageManager": "pnpm@12.25.1+sha512.abc" }\n',
+  );
+}
+
 /**
  * Context whose captures come from `script`.
  * The checkout is a real temp directory so `.env` can be read.
@@ -39,7 +48,7 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
   noted(): string;
 }> {
   const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-  await writeFile(join(dir, '..', '.bun-version'), '1.4.4\n');
+  await writePins(dir);
   /** Scripted terminal and runner. */
   const io = scriptedIo([]);
   const { runner } = fakeRunner(script);
@@ -58,12 +67,13 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
 }
 
 describe('runDoctor', () => {
-  test('passes when Docker, Compose, Bun, dpm, and the JDK are in range', async () => {
+  test('passes when Docker, Compose, Node.js, pnpm, dpm, and the JDK are in range', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
@@ -87,7 +97,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
@@ -119,7 +130,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
@@ -173,12 +185,13 @@ describe('runDoctor', () => {
     expect(noted()).toContain('daemon is not running');
   });
 
-  test('warns for JDK 27 and still succeeds', async () => {
+  test('warns for JDK 27 and off-pin Node.js and pnpm, and still succeeds', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.3.14\n' },
+      { stdout: 'v240.1.0\n' },
+      { stdout: '11.0.0\n' },
       { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
@@ -186,7 +199,8 @@ describe('runDoctor', () => {
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain('outside 21–22');
-    expect(noted()).toContain('pinned 1.4.4');
+    expect(noted()).toContain('v240.1.0 (pinned 24 in .nvmrc)');
+    expect(noted()).toContain('11.0.0 (pinned 12.25.1 in package.json)');
   });
 
   test('warns when the active SDK differs from daml.yaml and still succeeds', async () => {
@@ -194,7 +208,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.4.0\n' },
       installedJson('3.4.0'),
       { stdout: '1.0.21\n' },
@@ -210,13 +225,14 @@ describe('runDoctor', () => {
   test('warns when daml.yaml has no sdk-version', async () => {
     const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
     await writeFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'name: licensing\n');
-    await writeFile(join(dir, '..', '.bun-version'), '1.4.4\n');
+    await writePins(dir);
     const io = scriptedIo([]);
     const fake = fakeRunner([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
@@ -241,7 +257,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       { stdout: '[{"version":"3.7.1","active":true}]\n' },
       { stdout: 'version: 1.0.21\n' },
@@ -259,7 +276,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { code: 1, stderr: 'Error: no SDK version is active\n' },
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
@@ -276,13 +294,14 @@ describe('runDoctor', () => {
     /** Manifest made unreadable. The same user then gets EACCES from readFileSync. */
     const yaml = join(dir, 'daml', 'licensing', 'daml.yaml');
     await chmod(yaml, 0o000);
-    await writeFile(join(dir, '..', '.bun-version'), '1.4.4\n');
+    await writePins(dir);
     const io = scriptedIo([]);
     const fake = fakeRunner([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
@@ -310,13 +329,14 @@ describe('runDoctor', () => {
 
   test('warns when the SDK listing cannot be started and still prints the other checks', async () => {
     const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    await writeFile(join(dir, '..', '.bun-version'), '1.4.4\n');
+    await writePins(dir);
     const io = scriptedIo([]);
     const fake = fakeRunner([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stdout: '3.7.1\n' },
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
@@ -361,7 +381,8 @@ describe('runDoctor', () => {
         { code: 0 },
         { stdout: '29.8.2\n' },
         { stdout: '5.5.0\n' },
-        { stdout: '1.4.4\n' },
+        { stdout: 'v24.23.0\n' },
+        { stdout: '12.25.1\n' },
         { stdout: '3.7.1\n' },
         listing,
         { stdout: 'version: 1.0.21\n' },
@@ -376,7 +397,7 @@ describe('runDoctor', () => {
 
   test('warns when DPM_PATH is not executable and still prints the other checks', async () => {
     const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    await writeFile(join(dir, '..', '.bun-version'), '1.4.4\n');
+    await writePins(dir);
     /** File `DPM_PATH` names. Mode 644 makes posix_spawn throw EACCES. */
     const dpmPath = join(dir, 'dpm');
     await writeFile(dpmPath, '');
@@ -386,7 +407,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** Live spawn for dpm only, so the test sees the real EACCES. */
@@ -422,7 +444,8 @@ describe('runDoctor', () => {
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
-      { stdout: '1.4.4\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** Spawn that rejects before a status exists. Both dpm probes hit it. */

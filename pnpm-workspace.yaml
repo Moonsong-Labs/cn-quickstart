@@ -13,3 +13,10 @@ allowBuilds:
 # Keeps pnpm-lock.yaml one YAML document: Dependabot makes no alerts for a
 # lockfile that also pins pnpm. pnpm/setup still installs packageManager in CI.
 pmOnFail: ignore
+
+# The backend LocalNet tests run Vitest from this install inside a Linux container,
+# so the install also needs the Linux native packages, such as Rollup's.
+supportedArchitectures:
+  os: [current, linux]
+  cpu: [current]
+  libc: [current, glibc]

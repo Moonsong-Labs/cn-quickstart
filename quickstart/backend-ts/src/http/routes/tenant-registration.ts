@@ -1,12 +1,12 @@
 import { Elysia, t } from 'elysia';
-import type { resolveSharedSecretUser } from '../../auth/shared-secret-user';
+import type { resolveSharedSecretUser } from '../../auth/shared-secret-user.ts';
 import {
   assertTenantIdAvailable,
   externalTenantFields,
   type SharedSecretTenant,
   validateSharedSecretUsers,
-} from '../../modules/tenants';
-import { problem, tenantRegistrationProblem } from '../plugins/errors';
+} from '../../modules/tenants/index.ts';
+import { problem, tenantRegistrationProblem } from '../plugins/errors.ts';
 
 /** Registers admin-only shared-secret tenant creation, listing, and deletion with session revocation. */
 export function tenantRegistrationRoutes(

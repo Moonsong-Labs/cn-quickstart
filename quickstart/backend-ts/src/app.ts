@@ -1,14 +1,15 @@
+import { node } from '@elysia/node';
 import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
-import type { ApplicationConfig } from './config/application';
-import { AuthMode } from './config/auth-mode';
-import { type Config, loadConfig } from './config/env';
-import { createApiDocumentation } from './http/plugins/openapi';
-import { featureFlagRoutes } from './http/routes/feature-flags';
-import { healthRoutes } from './http/routes/health';
-import { oidcRoutes } from './http/routes/oidc';
-import { sharedSecretRoutes } from './http/routes/shared-secret';
-import type { LedgerConnection } from './integrations/ledger/connect';
+import type { ApplicationConfig } from './config/application.ts';
+import { AuthMode } from './config/auth-mode.ts';
+import { type Config, loadConfig } from './config/env.ts';
+import { createApiDocumentation } from './http/plugins/openapi.ts';
+import { featureFlagRoutes } from './http/routes/feature-flags.ts';
+import { healthRoutes } from './http/routes/health.ts';
+import { oidcRoutes } from './http/routes/oidc.ts';
+import { sharedSecretRoutes } from './http/routes/shared-secret.ts';
+import type { LedgerConnection } from './integrations/ledger/connect.ts';
 
 /** Supplies the initialized Ledger connection and Quickstart party settings to HTTP handlers. */
 export interface AppDependencies {
@@ -22,7 +23,7 @@ export interface AppDependencies {
  * Registers HTTP routes and includes API documentation when configuration enables it.
  */
 export function createApp(dependencies: AppDependencies, config: Config = loadConfig()) {
-  const app = new Elysia()
+  const app = new Elysia({ adapter: node() })
     .decorate('ledger', dependencies.ledger)
     .decorate('application', dependencies.application)
     .decorate('pqs', dependencies.pqs);
