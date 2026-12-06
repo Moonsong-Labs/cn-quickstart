@@ -52,6 +52,7 @@ jobs:
       java_backend: ${{ steps.filter.outputs.java_backend }}
       # Daml inputs of the generated bindings the backend compiles against.
       bindings: ${{ steps.resolve.outputs.bindings }}
+      nix-pnpm: ${{ steps.resolve.outputs.nix-pnpm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -66,12 +67,15 @@ jobs:
               - 'quickstart/frontend/**'
               - 'quickstart/integration-test/**'
               - 'package.json'
-              - 'bun.lock'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
               - 'biome.json'
               - 'tsconfig.base.json'
               - '.bun-version'
               - 'quickstart/common/openapi.yaml'
               - '.github/actions/setup/bun/**'
+              - '.github/actions/setup/pnpm/**'
               - '.github/actions/typescript/**'
               - '.github/workflows/ci.yml'
             daml:
@@ -102,9 +106,12 @@ jobs:
               - 'tsconfig.base.json'
               - '.dockerignore'
               - 'package.json'
-              - 'bun.lock'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
               - '.bun-version'
               - '.github/actions/setup/bun/**'
+              - '.github/actions/setup/pnpm/**'
               - '.github/actions/setup/install-dpm/**'
               - '.github/actions/typescript/backend-integration/**'
               - '.github/workflows/ci.yml'
@@ -123,6 +130,11 @@ jobs:
               - 'quickstart/*.gradle.kts'
               - 'quickstart/daml/**'
               - 'quickstart/.env'
+            nix-pnpm:
+              - 'package.json'
+              - 'nix/pnpm.nix'
+              - '.github/actions/nix/check-pnpm/**'
+              - '.github/workflows/ci.yml'
       - id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -131,6 +143,7 @@ jobs:
           STACK: ${{ steps.filter.outputs.stack }}
           LEDGER: ${{ steps.filter.outputs.ledger }}
           BINDINGS: ${{ steps.filter.outputs.bindings }}
+          NIX_PNPM: ${{ steps.filter.outputs.nix-pnpm }}
         run: |
           if [ "${EVENT_NAME}" != "pull_request" ]; then
             {
@@ -139,6 +152,7 @@ jobs:
               echo "stack=true"
               echo "ledger=true"
               echo "bindings=true"
+              echo "nix-pnpm=true"
             } >> "${GITHUB_OUTPUT}"
           else
             {
@@ -147,6 +161,7 @@ jobs:
               echo "stack=${STACK}"
               echo "ledger=${LEDGER}"
               echo "bindings=${BINDINGS}"
+              echo "nix-pnpm=${NIX_PNPM}"
             } >> "${GITHUB_OUTPUT}"
           fi
 
@@ -212,6 +227,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/daml/test
 
+  nix-pnpm:
+    name: Nix pnpm hashes
+    needs: [changes]
+    if: needs.changes.outputs.nix-pnpm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/nix/check-pnpm
+
   integration-test:
     name: Integration tests
     # Set the INTEGRATION_RUNNER repository variable to an 8-vCPU runner
@@ -268,6 +293,7 @@ jobs:
         frontend-build,
         backend,
         daml,
+        nix-pnpm,
         integration-test,
         backend-integration,
       ]

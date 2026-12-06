@@ -68,7 +68,7 @@ describe('Makefile workspace install', () => {
     expect(root).toBe('$(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST))))/..)');
     /** Assignment of the install command. It uses the frozen lockfile at that root. */
     const install = /^INSTALL_WORKSPACE := (.+)$/m.exec(makefile)?.[1];
-    expect(install).toBe('cd "$(REPO_ROOT)" && bun install --frozen-lockfile');
+    expect(install).toBe('cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile');
     /** Targets that start qs, and therefore need the packages on disk first. */
     for (const target of ['setup', 'build'] as const) {
       /** Recipe for this target. The install is the first line, and qs follows it. */
@@ -81,7 +81,7 @@ describe('Makefile workspace install', () => {
     }
     /** Setup command source. The install stays in the Makefile, so qs setup only writes .env.local. */
     const setupSource = readFileSync(new URL('../src/commands/setup.ts', import.meta.url), 'utf8');
-    expect(setupSource.includes('bun install')).toBe(false);
+    expect(setupSource.includes('pnpm install')).toBe(false);
   });
 });
 

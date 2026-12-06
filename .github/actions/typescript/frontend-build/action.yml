@@ -8,6 +8,6 @@ runs:
   steps:
     - uses: ./.github/actions/setup/bun
     - shell: bash
-      run: bun run --filter frontend build
+      run: pnpm --filter frontend run build
     - shell: bash
-      run: bun run --filter frontend test
+      run: pnpm --filter frontend run test

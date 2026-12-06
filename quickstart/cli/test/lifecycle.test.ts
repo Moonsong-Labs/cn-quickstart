@@ -67,8 +67,8 @@ describe('runBuild', () => {
     expect(io.output()).toBe('');
     expect(io.noted()).toContain('No party hint yet');
     expect(fake.calls.map((call) => call.cmd[0])).toEqual([
-      'bun',
-      'bun',
+      'pnpm',
+      'pnpm',
       'dpm',
       './gradlew',
       'docker',
@@ -80,8 +80,8 @@ describe('runBuild', () => {
     const { context } = await ctx(fake.runner);
     expect(await runBuild(context)).toBe(0);
     expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual([
-      'bun',
-      'bun',
+      'pnpm',
+      'pnpm',
       'dpm',
       './gradlew',
       'docker',
