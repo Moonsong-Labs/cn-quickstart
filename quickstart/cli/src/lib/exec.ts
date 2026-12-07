@@ -186,6 +186,7 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
     /** Detached from the terminal. Killing it is `stop`. */
     const child = await started(cmd, opts, ['ignore', output, output]);
     return {
+      /** Send SIGTERM to the child. */
       stop() {
         child.kill();
       },
@@ -229,6 +230,7 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
     lines() {
       return (async function* empty() {})();
     },
+    /** Start nothing, and resolve to a child whose `stop` does nothing. */
     background() {
       return Promise.resolve({ stop() {} });
     },
