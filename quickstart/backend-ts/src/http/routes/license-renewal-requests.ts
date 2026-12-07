@@ -13,12 +13,10 @@ import {
   problemResponse,
 } from '../plugins/errors';
 import { commandIdQuery } from '../schemas';
+import { contractActions } from './contract-actions';
 
 const renewalRequestsPath = '/license-renewal-requests';
-const withdrawSuffix = ':withdraw';
-export const withdrawRenewalPath = `${renewalRequestsPath}/{contractId}${withdrawSuffix}`;
-
-export const withdrawRenewalOperation = {
+const withdrawRenewalOperation = {
   operationId: 'withdrawLicenseRenewalRequest',
   tags: ['Licenses'],
   parameters: [
@@ -35,6 +33,12 @@ export const withdrawRenewalOperation = {
   },
 };
 
+const renewalRequestActions = contractActions(renewalRequestsPath, {
+  withdraw: withdrawRenewalOperation,
+});
+
+export const renewalRequests = renewalRequestActions.paths;
+
 /** Mounts the provider-only withdrawal endpoint in either authentication mode. */
 export function licenseRenewalRequestRoutes(
   pqs: Pool,
@@ -44,9 +48,9 @@ export function licenseRenewalRequestRoutes(
 ) {
   const notFound = 'Allocation request not found';
   return new Elysia({ name: 'license-renewal-requests' }).post(
-    `${renewalRequestsPath}/:contractAction`,
+    renewalRequestActions.route,
     async ({ params, query }) => {
-      const contractId = params.contractAction.slice(0, -withdrawSuffix.length);
+      const { contractId } = renewalRequestActions.requireAction(params.contractAction);
       if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
       const result = await withdrawLicenseRenewalRequest(
         pqs,
@@ -64,7 +68,7 @@ export function licenseRenewalRequestRoutes(
       query: commandIdQuery,
       async transform({ request, cookie, params, set }) {
         set.headers['cache-control'] = 'no-store';
-        if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
+        renewalRequestActions.requireAction(params.contractAction);
         const caller = await resolveCaller(
           request,
           cookie.JSESSIONID.value,

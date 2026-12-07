@@ -21,11 +21,12 @@ import {
   problemResponse,
 } from '../plugins/errors';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas';
+import { contractActions } from './contract-actions';
 
 /** Paths shared by the HTTP routes and their OpenAPI operations. */
-export const appInstallRequestsPath = '/app-install-requests';
+const appInstallRequestsPath = '/app-install-requests';
 /** Path for the active installation list. */
-export const appInstallsPath = '/app-installs';
+const appInstallsPath = '/app-installs';
 
 /** Fields shared by installation request and installation API responses. */
 const installationFields = {
@@ -64,21 +65,6 @@ const requestActionBody = t.Object({
   ...metadataActionBody.properties,
   installMeta: t.Optional(choiceMetadata),
 });
-/** Action suffix consumed by the route handler, distinct from the ledger contract ID. */
-const acceptSuffix = ':accept';
-/** Suffix for consuming a request without creating an installation. */
-const rejectSuffix = ':reject';
-/** Suffix for canceling an active installation. */
-const cancelSuffix = ':cancel';
-const createLicenseSuffix = ':create-license';
-/** Public OpenAPI path for the acceptance operation. */
-export const acceptAppInstallRequestPath = `${appInstallRequestsPath}/{contractId}${acceptSuffix}`;
-/** Public OpenAPI path for the rejection operation. */
-export const rejectAppInstallRequestPath = `${appInstallRequestsPath}/{contractId}${rejectSuffix}`;
-/** Public OpenAPI path for cancellation. */
-export const cancelAppInstallPath = `${appInstallsPath}/{contractId}${cancelSuffix}`;
-export const createLicensePath = `${appInstallsPath}/{contractId}${createLicenseSuffix}`;
-
 /** Documents problem responses explicitly because automatic generation labels objects as JSON. */
 function listOperation(
   operationId: string,
@@ -100,14 +86,14 @@ function listOperation(
 }
 
 /** OpenAPI operation for listing requests. */
-export const listAppInstallRequestsOperation = listOperation(
+const listAppInstallRequestsOperation = listOperation(
   'listAppInstallRequests',
   'App Installs Requests',
   'Installation requests visible to the authenticated party',
   requestListResponse,
 );
 /** OpenAPI operation for listing installations. */
-export const listAppInstallsOperation = listOperation(
+const listAppInstallsOperation = listOperation(
   'listAppInstalls',
   'App Installs',
   'Installations visible to the authenticated party',
@@ -134,7 +120,7 @@ const installActionErrors = {
 };
 
 /** OpenAPI operation for acceptance, whose suffix is routed inside the dynamic segment. */
-export const acceptAppInstallRequestOperation = {
+const acceptAppInstallRequestOperation = {
   operationId: 'acceptAppInstallRequest',
   tags: ['App Installs Requests'],
   parameters: installationActionParameters,
@@ -154,7 +140,7 @@ export const acceptAppInstallRequestOperation = {
 };
 
 /** OpenAPI operation for rejection, which returns no content after ledger confirmation. */
-export const rejectAppInstallRequestOperation = {
+const rejectAppInstallRequestOperation = {
   operationId: 'rejectAppInstallRequest',
   tags: ['App Installs Requests'],
   parameters: installationActionParameters,
@@ -169,7 +155,7 @@ export const rejectAppInstallRequestOperation = {
 };
 
 /** OpenAPI operation for cancellation, which returns no content after ledger confirmation. */
-export const cancelAppInstallOperation = {
+const cancelAppInstallOperation = {
   operationId: 'cancelAppInstall',
   tags: ['App Installs'],
   parameters: installationActionParameters,
@@ -183,7 +169,7 @@ export const cancelAppInstallOperation = {
   },
 };
 
-export const createLicenseOperation = {
+const createLicenseOperation = {
   operationId: 'createLicense',
   tags: ['App Installs'],
   parameters: installationActionParameters,
@@ -198,6 +184,22 @@ export const createLicenseOperation = {
     },
     ...installActionErrors,
   },
+};
+
+const requestActions = contractActions(appInstallRequestsPath, {
+  accept: acceptAppInstallRequestOperation,
+  reject: rejectAppInstallRequestOperation,
+});
+const installActions = contractActions(appInstallsPath, {
+  cancel: cancelAppInstallOperation,
+  'create-license': createLicenseOperation,
+});
+
+export const installations = {
+  [appInstallRequestsPath]: { get: listAppInstallRequestsOperation },
+  [appInstallsPath]: { get: listAppInstallsOperation },
+  ...requestActions.paths,
+  ...installActions.paths,
 };
 
 /** Exposes installation listing and actions using the active authentication mode. */
@@ -256,17 +258,14 @@ export function appInstallationRoutes(
       response: { 200: installListResponse, 401: errorResponse, 500: errorResponse },
     })
     .post(
-      `${appInstallRequestsPath}/:contractAction`,
+      requestActions.route,
       async ({ params, query, body }) => {
-        /** The transform has already checked that the action suffix is supported. */
-        const suffix = params.contractAction.endsWith(rejectSuffix) ? rejectSuffix : acceptSuffix;
-        /** Removes only the action suffix, preserving the exact contract and command identifiers. */
-        const contractId = params.contractAction.slice(0, -suffix.length);
+        const { action, contractId } = requestActions.requireAction(params.contractAction);
         if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
 
         /** Operation metadata is passed to either Daml choice. */
         const meta = { values: body.meta.data ?? {} };
-        if (suffix === rejectSuffix) {
+        if (action === 'reject') {
           /** Waits for the consuming choice before returning no content. */
           const rejected = await rejectAppInstallRequest(
             pqs,
@@ -304,9 +303,8 @@ export function appInstallationRoutes(
         async transform({ request, params, cookie, set, body }) {
           set.headers['cache-control'] = 'no-store';
           /** Checks the action before authorizing or submitting a command. */
-          const isAccept = params.contractAction.endsWith(acceptSuffix);
-          if (!isAccept && !params.contractAction.endsWith(rejectSuffix))
-            throw actionProblem(404, 'Not found');
+          const { action } = requestActions.requireAction(params.contractAction);
+          const isAccept = action === 'accept';
           /** Uses the same provider authentication and CSRF rules as tenant administration. */
           await requireAppProviderAdmin(
             request,
@@ -326,14 +324,12 @@ export function appInstallationRoutes(
       },
     )
     .post(
-      `${appInstallsPath}/:contractAction`,
+      installActions.route,
       async ({ request, params, query, body, cookie }) => {
-        const isCreate = params.contractAction.endsWith(createLicenseSuffix);
-        const suffix = isCreate ? createLicenseSuffix : cancelSuffix;
-        const contractId = params.contractAction.slice(0, -suffix.length);
+        const { action, contractId } = installActions.requireAction(params.contractAction);
         if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
 
-        if (isCreate) {
+        if (action === 'create-license') {
           const result = await createLicense(
             pqs,
             ledger,
@@ -377,7 +373,8 @@ export function appInstallationRoutes(
         response: { 201: createLicenseResponse, 204: t.Void() },
         async transform({ request, params, set, body, cookie }) {
           set.headers['cache-control'] = 'no-store';
-          if (params.contractAction.endsWith(createLicenseSuffix)) {
+          const { action } = installActions.requireAction(params.contractAction);
+          if (action === 'create-license') {
             await requireAppProviderAdmin(
               request,
               cookie.JSESSIONID.value,
@@ -391,7 +388,6 @@ export function appInstallationRoutes(
             delete body.meta;
             return;
           }
-          if (!params.contractAction.endsWith(cancelSuffix)) throw actionProblem(404, 'Not found');
           if (!hasMetadataShape(body?.meta)) throw actionProblem(400, 'Invalid metadata');
           delete body.params;
         },

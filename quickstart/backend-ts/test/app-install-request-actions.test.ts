@@ -432,27 +432,46 @@ test.each([
   expect(submissions).toEqual([]);
 });
 
-test('Returns 404 for an unsupported request action suffix', async () => {
-  /** Provides an active request that would be accepted by the supported action. */
-  const { app, login, query, submissions } = setup([
-    requestRow(contractId, providerParty, 'customer-party'),
-  ]);
-  /** Authenticates as AppProvider before trying an unsupported action. */
-  const cookie = await login('app-provider');
-  /** Calls a suffix that must not dispatch the accept choice. */
-  const response = await app.handle(
-    new Request(
-      `http://localhost/app-install-requests/${contractId}:accept-extra?commandId=${commandId}`,
-      {
-        method: 'POST',
-        headers: { cookie, 'content-type': 'application/json' },
-        body: JSON.stringify({ installMeta, meta: operationMeta }),
-      },
-    ),
+test.each([':accept-extra', ':toString', ''])(
+  'Returns 404 for request action suffix %j',
+  async (suffix) => {
+    /** Provides an active request that would be accepted by the supported action. */
+    const { app, login, query, submissions } = setup([
+      requestRow(contractId, providerParty, 'customer-party'),
+    ]);
+    /** Authenticates as AppProvider before trying an unsupported action. */
+    const cookie = await login('app-provider');
+    /** Calls a suffix that must not dispatch the accept choice. */
+    const response = await app.handle(
+      new Request(
+        `http://localhost/app-install-requests/${contractId}${suffix}?commandId=${commandId}`,
+        {
+          method: 'POST',
+          headers: { cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ installMeta, meta: operationMeta }),
+        },
+      ),
+    );
+    expect(response.status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    expect(submissions).toEqual([]);
+  },
+);
+
+test('Passes the full contract ID to PQS when it contains a colon', async () => {
+  const id = `${contractId}:part`;
+  const { app, login, query } = setup(
+    [requestRow(id, providerParty, 'customer-party')],
+    acceptResponse(id),
   );
-  expect(response.status).toBe(404);
-  expect(query).not.toHaveBeenCalled();
-  expect(submissions).toEqual([]);
+
+  const response = await accept(app, await login('app-provider'), id);
+
+  expect(response.status).toBe(201);
+  expect(query).toHaveBeenCalledWith(
+    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
+    ['quickstart-licensing:Licensing.AppInstall:AppInstallRequest', id],
+  );
 });
 
 test('Normalizes empty choice metadata to empty values', async () => {

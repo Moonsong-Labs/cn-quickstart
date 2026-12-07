@@ -1,29 +1,6 @@
 import { openapi } from '@elysiajs/openapi';
-import {
-  acceptAppInstallRequestOperation,
-  acceptAppInstallRequestPath,
-  appInstallRequestsPath,
-  appInstallsPath,
-  cancelAppInstallOperation,
-  cancelAppInstallPath,
-  createLicenseOperation,
-  createLicensePath,
-  listAppInstallRequestsOperation,
-  listAppInstallsOperation,
-  rejectAppInstallRequestOperation,
-  rejectAppInstallRequestPath,
-} from '../routes/app-installations';
-import { withdrawRenewalOperation, withdrawRenewalPath } from '../routes/license-renewal-requests';
-import {
-  completeRenewalOperation,
-  completeRenewalPath,
-  expireLicenseOperation,
-  expireLicensePath,
-  licensesPath,
-  listLicensesOperation,
-  renewLicenseOperation,
-  renewLicensePath,
-} from '../routes/licenses';
+import { installations } from '../routes/app-installations';
+import { licenses } from '../routes/licenses';
 
 export function createApiDocumentation() {
   return openapi({
@@ -37,17 +14,8 @@ export function createApiDocumentation() {
       },
       tags: [{ name: 'System', description: 'Server health and operational endpoints.' }],
       paths: {
-        [appInstallRequestsPath]: { get: listAppInstallRequestsOperation },
-        [appInstallsPath]: { get: listAppInstallsOperation },
-        [acceptAppInstallRequestPath]: { post: acceptAppInstallRequestOperation },
-        [rejectAppInstallRequestPath]: { post: rejectAppInstallRequestOperation },
-        [cancelAppInstallPath]: { post: cancelAppInstallOperation },
-        [createLicensePath]: { post: createLicenseOperation },
-        [licensesPath]: { get: listLicensesOperation },
-        [expireLicensePath]: { post: expireLicenseOperation },
-        [renewLicensePath]: { post: renewLicenseOperation },
-        [completeRenewalPath]: { post: completeRenewalOperation },
-        [withdrawRenewalPath]: { post: withdrawRenewalOperation },
+        ...installations,
+        ...licenses,
       },
     },
   });

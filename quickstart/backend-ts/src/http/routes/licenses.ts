@@ -20,21 +20,10 @@ import {
   problemResponse,
 } from '../plugins/errors';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas';
-import { licenseRenewalRequestRoutes } from './license-renewal-requests';
+import { contractActions } from './contract-actions';
+import { licenseRenewalRequestRoutes, renewalRequests } from './license-renewal-requests';
 
-export const licensesPath = '/licenses';
-const expireSuffix = ':expire';
-export const expireLicensePath = `${licensesPath}/{contractId}${expireSuffix}`;
-const renewSuffix = ':renew';
-export const renewLicensePath = `${licensesPath}/{contractId}${renewSuffix}`;
-const completeRenewalSuffix = ':complete-renewal';
-export const completeRenewalPath = `${licensesPath}/{contractId}${completeRenewalSuffix}`;
-
-/** Identifies the license actions that require administrative access. */
-function isRenewalAction(action: string) {
-  return action.endsWith(renewSuffix) || action.endsWith(completeRenewalSuffix);
-}
-
+const licensesPath = '/licenses';
 const licenseIdentity = {
   contractId: t.String(),
   provider: t.String(),
@@ -89,7 +78,7 @@ const licenseActionErrors = {
   500: problemResponse('An internal server error occurred'),
 };
 
-export const listLicensesOperation = {
+const listLicensesOperation = {
   operationId: 'listLicenses',
   tags: ['Licenses'],
   responses: {
@@ -104,7 +93,7 @@ export const listLicensesOperation = {
   },
 };
 
-export const expireLicenseOperation = {
+const expireLicenseOperation = {
   operationId: 'expireLicense',
   tags: ['Licenses'],
   parameters: [
@@ -121,7 +110,7 @@ export const expireLicenseOperation = {
   },
 };
 
-export const renewLicenseOperation = {
+const renewLicenseOperation = {
   operationId: 'renewLicense',
   tags: ['Licenses'],
   parameters: expireLicenseOperation.parameters,
@@ -135,7 +124,7 @@ export const renewLicenseOperation = {
   },
 };
 
-export const completeRenewalOperation = {
+const completeRenewalOperation = {
   operationId: 'completeLicenseRenewal',
   tags: ['Licenses'],
   parameters: expireLicenseOperation.parameters,
@@ -153,6 +142,22 @@ export const completeRenewalOperation = {
     409: problemResponse('Renewal settlement deadline has passed'),
   },
 };
+
+const licenseActions = contractActions(licensesPath, {
+  expire: expireLicenseOperation,
+  renew: renewLicenseOperation,
+  'complete-renewal': completeRenewalOperation,
+});
+
+export const licenses = {
+  [licensesPath]: { get: listLicensesOperation },
+  ...licenseActions.paths,
+  ...renewalRequests,
+};
+
+function isRenewalAction(action: string | undefined) {
+  return action === 'renew' || action === 'complete-renewal';
+}
 
 export function licenseRoutes(
   pqs: Pool,
@@ -189,10 +194,10 @@ export function licenseRoutes(
       },
     )
     .post(
-      `${licensesPath}/:contractAction`,
+      licenseActions.route,
       async ({ request, cookie, params, query, body, set }) => {
-        if (params.contractAction.endsWith(renewSuffix)) {
-          const contractId = params.contractAction.slice(0, -renewSuffix.length);
+        const { action, contractId } = licenseActions.requireAction(params.contractAction);
+        if (action === 'renew') {
           if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
           const input = parseRenewalRequest(await request.text());
           if (!input.ok) throw actionProblem(400, input.message);
@@ -212,9 +217,8 @@ export function licenseRoutes(
           return new Response(null, { status: 201 });
         }
 
-        if (params.contractAction.endsWith(completeRenewalSuffix)) {
-          const licenseId = params.contractAction.slice(0, -completeRenewalSuffix.length);
-          if (!licenseId.trim()) throw actionProblem(400, 'Invalid contract ID');
+        if (action === 'complete-renewal') {
+          if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
           const input: unknown = await request.json().catch(() => {
             throw actionProblem(400, 'Invalid request');
           });
@@ -228,7 +232,7 @@ export function licenseRoutes(
             throw actionProblem(400, 'Invalid renewal or allocation contract ID');
 
           const result = await completeLicenseRenewal(pqs, ledger, registry, providerParty, {
-            licenseId,
+            licenseId: contractId,
             renewalRequestContractId: input.renewalRequestContractId,
             allocationContractId: input.allocationContractId,
             commandId: query.commandId,
@@ -245,7 +249,6 @@ export function licenseRoutes(
         );
         if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
 
-        const contractId = params.contractAction.slice(0, -expireSuffix.length);
         if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
         const result = await expireLicense(pqs, ledger, providerParty, {
           contractId,
@@ -264,11 +267,12 @@ export function licenseRoutes(
         body: t.Union([expireBody, t.Null()]),
         // Authorize renewal actions before parsing. The fee parser also needs the raw JSON.
         parse({ params }) {
-          if (isRenewalAction(params.contractAction)) return null;
+          if (isRenewalAction(licenseActions.match(params.contractAction)?.action)) return null;
         },
         async transform({ request, cookie, params, set, body }) {
           set.headers['cache-control'] = 'no-store';
-          if (isRenewalAction(params.contractAction)) {
+          const { action } = licenseActions.requireAction(params.contractAction);
+          if (isRenewalAction(action)) {
             const caller = await resolveCaller(
               request,
               cookie.JSESSIONID.value,
@@ -281,19 +285,20 @@ export function licenseRoutes(
               throw actionProblem(400, 'Invalid request');
             return;
           }
-          if (!params.contractAction.endsWith(expireSuffix)) throw actionProblem(404, 'Not found');
           if (!hasMetadataShape(body?.meta)) throw actionProblem(400, 'Invalid metadata');
         },
-        error: (context) =>
-          actionError(
+        error: (context) => {
+          const action = licenseActions.match(context.params.contractAction)?.action;
+          return actionError(
             context,
-            context.params.contractAction.endsWith(completeRenewalSuffix)
+            action === 'complete-renewal'
               ? 'License, renewal request or allocation not found'
               : 'License not found',
-            isRenewalAction(context.params.contractAction)
+            isRenewalAction(action)
               ? 'Processing license renewal failed'
               : 'Expiring license failed',
-          ),
+          );
+        },
       },
     );
 }
