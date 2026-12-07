@@ -19,6 +19,7 @@ runs:
       run: |
         node --input-type=module - <<'TS'
         import assert from 'node:assert/strict';
+        import { execFileSync, spawnSync } from 'node:child_process';
         import { run, runIntegration } from './integration/run.ts';
 
         const docker = (...args) => run(['docker', ...args], { capture: true });
@@ -43,8 +44,9 @@ runs:
             await docker('stop', '--timeout', '10', container);
             assert.equal((await docker('inspect', '-f', '{{.State.ExitCode}}', container)).trim(), '0');
           } finally {
-            await run(['docker', 'logs', container]).catch(() => {});
-            await docker('rm', '-f', container);
+            // Not through run(): it starts nothing after SIGINT, and the container must still go.
+            spawnSync('docker', ['logs', container], { stdio: 'inherit' });
+            execFileSync('docker', ['rm', '-f', container], { stdio: ['ignore', 'ignore', 'inherit'] });
           }
         });
         TS
