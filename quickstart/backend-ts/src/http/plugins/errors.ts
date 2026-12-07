@@ -1,10 +1,10 @@
 import { isJsCantonError } from '@canton-network/core-ledger-client';
-import { t, ValidationError } from 'elysia';
+import { type Context, status, t, ValidationError } from 'elysia';
 import type { AuthorizationFailure } from '../../auth/route-authorization';
 import { LedgerApiError } from '../../integrations/ledger/error';
 import { TenantRegistrationError } from '../../modules/tenants';
 
-export const problemMediaType = 'application/problem+json';
+const problemMediaType = 'application/problem+json';
 export const errorResponse = t.Object({ message: t.String() });
 
 export function problemResponse(description: string) {
@@ -49,11 +49,23 @@ export function actionError(
   return actionProblem(500, 'Internal Server Error');
 }
 
-/** Preserves the API's JSON error shape and problem content type. */
+/** Keeps the declared response schemas active on routes that return typed statuses. */
+export function problemStatus<Code extends number>(
+  { headers }: Pick<Context['set'], 'headers'>,
+  code: Code,
+  message: string,
+) {
+  headers['content-type'] = problemMediaType;
+  return status(code, { message });
+}
+
 export function problem(status: number, message: string) {
   return Response.json(
     { message },
-    { status, headers: { 'content-type': 'application/problem+json' } },
+    {
+      status,
+      headers: { 'content-type': problemMediaType },
+    },
   );
 }
 

@@ -17,8 +17,8 @@ import {
   actionError,
   actionProblem,
   errorResponse,
-  problemMediaType,
   problemResponse,
+  problemStatus,
 } from '../plugins/errors';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas';
 import { contractActions } from './contract-actions';
@@ -230,18 +230,14 @@ export function appInstallationRoutes(
       try {
         /** Party established by the configured session or trusted OIDC bearer. */
         const caller = await resolveCaller(request, JSESSIONID.value);
-        if (caller.kind !== 'party') {
-          set.headers['content-type'] = problemMediaType;
-          return status(401, { message: 'Unauthorized' });
-        }
+        if (caller.kind !== 'party') return problemStatus(set, 401, 'Unauthorized');
         return await list(pqs, caller.party);
       } catch (error) {
         console.error(failureMessage, {
           errorName: error instanceof Error ? error.name : 'unknown error',
           ...(error instanceof PqsContractError && { pqsOperation: error.operation }),
         });
-        set.headers['content-type'] = problemMediaType;
-        return status(500, { message: 'Internal Server Error' });
+        return problemStatus(set, 500, 'Internal Server Error');
       }
     };
   }
