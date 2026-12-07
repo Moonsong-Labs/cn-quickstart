@@ -73,7 +73,7 @@ java -version
 
 ### dpm
 
-The installer installs Daml SDK 3.7.3 through dpm. Put the `dpm` binary on `PATH`. 3.7.3 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI runs the same installer below and checks the SDK tarball checksum. `make build` runs `dpm build --all`.
+The installer installs Daml SDK 3.7.3 through dpm. Put the `dpm` binary on `PATH`. 3.7.3 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI downloads that SDK tarball and checks its checksum before extracting or running it. `make build` runs `dpm build --all`.
 
 ```bash
 curl -fsSL https://get.digitalasset.com/install/install.sh | sh -s 3.7.3
