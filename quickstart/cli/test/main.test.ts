@@ -24,7 +24,7 @@ afterEach(() => cleaner.cleanup());
  * Run `main.ts` with fd 1 or fd 2 on a pipe that has no reader, as after `qs --help | head -1`.
  * Both pipes are FIFOs. The output FIFO loses its reader before the spawn, so the first write fails
  * with EPIPE every time. Stdin stays open and silent, like a terminal where nobody types.
- * The child is killed after 4 s, so a hang fails the test with status null.
+ * The `timeout` kills a child that hangs, so the hang fails the test with status null.
  */
 function runWithClosedPipe(
   fd: 1 | 2,
@@ -38,12 +38,12 @@ function runWithClosedPipe(
   /** FIFO for stdin. */
   const input = join(dir, 'in');
   execFileSync('mkfifo', [output, input]);
-  // Open each read end first: opening a write end blocks until the FIFO has a reader.
+  /** Opened before the write end, because opening a write end blocks until the FIFO has a reader. */
   const outputReader = openSync(output, constants.O_RDONLY | constants.O_NONBLOCK);
   /** Write end the child gets as `fd`. */
   const outputWriter = openSync(output, constants.O_WRONLY);
   closeSync(outputReader);
-  /** Read end the child gets as stdin. */
+  /** Read end the child gets as stdin. Opened before its write end, as for `outputReader`. */
   const inputReader = openSync(input, constants.O_RDONLY | constants.O_NONBLOCK);
   /** Held open until the child exits, so its stdin never reaches end of input. */
   const inputWriter = openSync(input, constants.O_WRONLY);
@@ -360,26 +360,4 @@ describe('closed pipes', () => {
     expect(leftRunning).toBe(false);
     expect(status).toBe(141);
   });
-
-  test.each(['stdout', 'stderr'] as const)(
-    'a %s error other than EPIPE still stops the process',
-    (stream) => {
-      /** Module under test. The child imports it by URL. */
-      const prompts = new URL('../src/lib/prompts.ts', import.meta.url).href;
-      const { status, stderr } = spawnSync(
-        process.execPath,
-        [
-          '-e',
-          [
-            `const { createStdioPrompt } = await import(${JSON.stringify(prompts)});`,
-            'createStdioPrompt();',
-            `process.${stream}.destroy(Object.assign(new Error('write EIO'), { code: 'EIO' }));`,
-          ].join('\n'),
-        ],
-        { encoding: 'utf8' },
-      );
-      expect(stderr).toContain('write EIO');
-      expect(status).toBe(1);
-    },
-  );
 });

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import { describe, expect, test } from 'bun:test';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 
 /** Prompt source, imported by the spawned entry the same way `main.ts` uses it. */
@@ -43,4 +43,21 @@ describe('createStdioPrompt', () => {
     expect(status).toBe(0);
     expect(stdout).toBe('child:hello');
   });
+
+  test.each(['stdout', 'stderr'] as const)(
+    'a %s error other than EPIPE still stops the process',
+    (stream) => {
+      /** Entry that hits `stream` with EIO after `createStdioPrompt` adds its error listeners. */
+      const entry = [
+        `import { createStdioPrompt } from ${JSON.stringify(promptsUrl)};`,
+        'createStdioPrompt();',
+        `process.${stream}.destroy(Object.assign(new Error('write EIO'), { code: 'EIO' }));`,
+      ].join('\n');
+      const { status, stderr } = spawnSync(process.execPath, ['--eval', entry], {
+        encoding: 'utf8',
+      });
+      expect(stderr).toContain('write EIO');
+      expect(status).toBe(1);
+    },
+  );
 });
