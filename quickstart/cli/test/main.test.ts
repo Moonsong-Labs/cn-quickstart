@@ -169,9 +169,9 @@ describe('runCli', () => {
     );
   });
 
-  test('setup exits after piped answers while stdin stays open', async () => {
+  test('setup takes answers typed one at a time and exits while stdin stays open', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** CLI whose stdin pipe is never closed, like one fed by a writer that keeps running. */
+    /** CLI whose stdin pipe is never closed, like a terminal where the user answers each question. */
     const child = spawn(
       process.execPath,
       [
@@ -181,9 +181,25 @@ describe('runCli', () => {
         '--project',
         dir,
       ],
-      { env: { ...process.env, USER: '', USERNAME: '' }, stdio: ['pipe', 'ignore', 'ignore'] },
+      {
+        env: { ...process.env, USER: '', USERNAME: '', NO_COLOR: '1' },
+        stdio: ['pipe', 'pipe', 'ignore'],
+      },
     );
-    child.stdin.write('n\nApp-User-1\nn\n');
+    /** Answers in question order. Each one goes out after its question, so stdin is idle between them. */
+    const answers = ['n\n', 'App-User-1\n', 'n\n'];
+    /** Count of answers written to stdin. */
+    let sent = 0;
+    /** Stdout so far. Each question starts with `? `. */
+    let output = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (text: string) => {
+      output += text;
+      for (const answer of answers.slice(sent, output.split('? ').length - 1)) {
+        child.stdin.write(answer);
+        sent += 1;
+      }
+    });
     /** Stops a CLI that still waits on stdin, so the hang shows as a null status. */
     const timer = setTimeout(() => child.kill(), 3000);
     const [status] = await once(child, 'exit');
