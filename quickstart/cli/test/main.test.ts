@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: 0BSD
 
 import { afterEach, describe, expect, test } from 'bun:test';
-import { spawn } from 'node:child_process';
+import { execFileSync, type SpawnSyncReturns, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
+import { closeSync, constants, mkdtempSync, openSync, rmSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCli } from '../src/main.ts';
@@ -17,6 +19,60 @@ const cleaner = projectCleaner();
 
 /** Delete every temp checkout from this file, including ones a failed test left behind. */
 afterEach(() => cleaner.cleanup());
+
+/**
+ * Run `main.ts` with fd 1 or fd 2 on a pipe that has no reader, as after `qs --help | head -1`.
+ * Both pipes are FIFOs. The output FIFO loses its reader before the spawn, so the first write fails
+ * with EPIPE every time. Stdin stays open and silent, like a terminal where nobody types.
+ * The child is killed after 4 s, so a hang fails the test with status null.
+ */
+function runWithClosedPipe(
+  fd: 1 | 2,
+  args: string[],
+  env: Record<string, string> = {},
+): SpawnSyncReturns<string> {
+  /** Holds the FIFOs. Removed after the child exits. */
+  const dir = mkdtempSync(join(tmpdir(), 'qs-pipe-'));
+  /** FIFO for `fd`. A real pipe, so the child opens it as a pipe stream, as in a shell pipeline. */
+  const output = join(dir, 'out');
+  /** FIFO for stdin. */
+  const input = join(dir, 'in');
+  execFileSync('mkfifo', [output, input]);
+  // Open each read end first: opening a write end blocks until the FIFO has a reader.
+  const outputReader = openSync(output, constants.O_RDONLY | constants.O_NONBLOCK);
+  /** Write end the child gets as `fd`. */
+  const outputWriter = openSync(output, constants.O_WRONLY);
+  closeSync(outputReader);
+  /** Read end the child gets as stdin. */
+  const inputReader = openSync(input, constants.O_RDONLY | constants.O_NONBLOCK);
+  /** Held open until the child exits, so its stdin never reaches end of input. */
+  const inputWriter = openSync(input, constants.O_WRONLY);
+  try {
+    return spawnSync(
+      process.execPath,
+      ['--no-env-file', fileURLToPath(new URL('../src/main.ts', import.meta.url)), ...args],
+      {
+        stdio: [inputReader, fd === 1 ? outputWriter : 'pipe', fd === 2 ? outputWriter : 'pipe'],
+        env: { ...process.env, ...env },
+        encoding: 'utf8',
+        timeout: 4000,
+      },
+    );
+  } finally {
+    for (const open of [outputWriter, inputReader, inputWriter]) closeSync(open);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** True when a process with `pid` exists. Signal 0 checks without sending anything. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 describe('runCli', () => {
   test('no command prints help and exits 0', async () => {
@@ -239,4 +295,75 @@ describe('runCli', () => {
     expect(io.noted()).toContain('docker compose');
     expect(io.noted()).toContain('container');
   });
+});
+
+describe('closed pipes', () => {
+  test('--help keeps status 0 when stdout has no reader', () => {
+    const { status, stderr } = runWithClosedPipe(1, ['--help']);
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+  });
+
+  test('help on stderr keeps status 0 when stderr has no reader', () => {
+    const { status, stdout } = runWithClosedPipe(2, []);
+    expect(stdout).toBe('');
+    expect(status).toBe(0);
+  });
+
+  test('a question with no reader on stdout stops with 141 instead of waiting', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    const { status, stderr } = runWithClosedPipe(1, ['setup', '--project', dir]);
+    expect(stderr).toBe('');
+    expect(status).toBe(141);
+  });
+
+  test('logs --capture stops docker events and exits 141 when stdout has no reader', async () => {
+    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
+    /** Directory put first on PATH, so `docker` is the fake below. */
+    const bin = join(dir, 'bin');
+    /** Where the fake `docker events` writes its PID. */
+    const pidFile = join(dir, 'events.pid');
+    /** Fake Docker CLI: one container start on the project network, then a quiet event stream. */
+    const docker = [
+      '#!/bin/sh',
+      'case "$1" in',
+      `  events) echo $$ > '${pidFile}'; echo 'c1 0 canton start'; exec sleep 30 ;;`,
+      `  inspect) echo '{"quickstart_default":{}}' ;;`,
+      'esac',
+    ].join('\n');
+    await mkdir(bin);
+    await writeFile(join(bin, 'docker'), docker, { mode: 0o755 });
+    const { status } = runWithClosedPipe(1, ['logs', '--capture', '--project', dir], {
+      PATH: `${bin}:${process.env.PATH}`,
+    });
+    /** PID of the fake `docker events`, which qs must stop before it exits. */
+    const pid = Number(await readFile(pidFile, 'utf8'));
+    /** Checked before the cleanup below, which stops a fake that qs left running. */
+    const leftRunning = isRunning(pid);
+    if (leftRunning) process.kill(pid);
+    expect(leftRunning).toBe(false);
+    expect(status).toBe(141);
+  });
+
+  test.each(['stdout', 'stderr'] as const)(
+    'a %s error other than EPIPE still stops the process',
+    (stream) => {
+      /** Module under test. The child imports it by URL. */
+      const prompts = new URL('../src/lib/prompts.ts', import.meta.url).href;
+      const { status, stderr } = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          [
+            `const { createStdioPrompt } = await import(${JSON.stringify(prompts)});`,
+            'createStdioPrompt();',
+            `process.${stream}.destroy(Object.assign(new Error('write EIO'), { code: 'EIO' }));`,
+          ].join('\n'),
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(stderr).toContain('write EIO');
+      expect(status).toBe(1);
+    },
+  );
 });
