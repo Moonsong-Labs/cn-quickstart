@@ -180,7 +180,7 @@ export function createOidcAuth(
     )
     .get(
       '/oauth2/authorization/:registrationId',
-      async ({ params: { registrationId }, cookie: { OIDC_LOGIN }, redirect, status }) => {
+      async ({ request, params: { registrationId }, cookie: { OIDC_LOGIN }, redirect, status }) => {
         try {
           const registration = registrations.get(registrationId);
           if (!registration) return status(404, null);
@@ -224,8 +224,10 @@ export function createOidcAuth(
           });
           return redirect(url.href, 302);
         } catch (error) {
-          return internalServerError(error, 'OIDC authorization could not start', (code, message) =>
-            status(code, { message }),
+          return internalServerError(
+            { request, error },
+            'OIDC authorization could not start',
+            (code, message) => status(code, { message }),
           );
         }
       },
@@ -302,7 +304,7 @@ export function createOidcAuth(
                 ? error.cause.status
                 : undefined;
           return internalServerError(
-            error,
+            { request, error },
             'OIDC callback failed',
             (code, message) => status(code, { message }),
             { code: error instanceof oidc.ClientError ? error.code : undefined, upstream },

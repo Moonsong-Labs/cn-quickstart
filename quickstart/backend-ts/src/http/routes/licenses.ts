@@ -178,8 +178,10 @@ export function licenseRoutes(
           if (caller.kind !== 'party') return problemStatus(set, 401, 'Unauthorized');
           return await listLicenses(pqs, caller.party);
         } catch (error) {
-          return internalServerError(error, 'Listing licenses failed', (code, message) =>
-            problemStatus(set, code, message),
+          return internalServerError(
+            { request, error },
+            'Listing licenses failed',
+            (code, message) => problemStatus(set, code, message),
           );
         }
       },

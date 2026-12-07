@@ -5,6 +5,10 @@ import { LedgerApiError } from '../../integrations/ledger/error';
 import { TenantRegistrationError } from '../../modules/tenants';
 
 const problemMediaType = 'application/problem+json';
+const requestIds = new WeakMap<Request, string>();
+
+type ErrorContext = { request: Request; error: unknown; code: unknown };
+
 export const errorResponse = t.Object({ message: t.String() });
 
 export function problemResponse(description: string) {
@@ -25,21 +29,30 @@ export function actionAuthorizationProblem(failure: AuthorizationFailure) {
 
 /** Logs selected diagnostics and sends the generic failure in the route's response format. */
 export function internalServerError<T>(
-  error: unknown,
+  { request, error }: Pick<ErrorContext, 'request' | 'error'>,
   failureMessage: string,
   respond: (code: 500, message: string) => T,
   details?: Record<string, string | number | undefined>,
 ) {
-  console.error(failureMessage, {
-    errorName: error instanceof Error ? error.name : 'unknown error',
-    ...details,
-  });
+  let requestId = requestIds.get(request);
+  if (!requestId) {
+    requestId = crypto.randomUUID();
+    requestIds.set(request, requestId);
+  }
+  console.error(
+    JSON.stringify({
+      ...details,
+      message: failureMessage,
+      requestId,
+      errorName: error instanceof Error ? error.name : 'unknown error',
+    }),
+  );
   return respond(500, 'Internal Server Error');
 }
 
 /** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */
 export function actionError(
-  { error, code }: { error: unknown; code: unknown },
+  { request, error, code }: ErrorContext,
   notFoundMessage: string,
   failureMessage: string,
 ) {
@@ -53,7 +66,7 @@ export function actionError(
   )
     return actionProblem(404, notFoundMessage);
   return internalServerError(
-    error,
+    { request, error },
     failureMessage,
     actionProblem,
     error instanceof LedgerApiError
@@ -87,9 +100,12 @@ export function problem(status: number, message: string) {
 }
 
 /** Maps errors to problem responses and logs unexpected failures as generic 500s. */
-export function tenantRegistrationProblem(error: unknown, code: unknown, logMessage: string) {
+export function tenantRegistrationProblem(
+  { request, error, code }: ErrorContext,
+  logMessage: string,
+) {
   if (error instanceof Response) return error;
   if (error instanceof TenantRegistrationError) return problem(error.status, error.message);
   if (code === 'VALIDATION' || code === 'PARSE') return problem(400, 'Invalid request');
-  return internalServerError(error, logMessage, problem);
+  return internalServerError({ request, error }, logMessage, problem);
 }

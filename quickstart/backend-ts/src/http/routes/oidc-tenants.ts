@@ -58,8 +58,7 @@ export function oidcTenantRoutes(
     })
     .onError(
       /** Uses the shared mapper to log unexpected OIDC failures and return a generic response. */
-      ({ error, code }) =>
-        tenantRegistrationProblem(error, code, 'OIDC tenant administration failed'),
+      (context) => tenantRegistrationProblem(context, 'OIDC tenant administration failed'),
     )
     .get(
       '',

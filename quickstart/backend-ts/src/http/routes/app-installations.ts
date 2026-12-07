@@ -235,7 +235,7 @@ export function appInstallationRoutes(
         return await list(pqs, caller.party);
       } catch (error) {
         return internalServerError(
-          error,
+          { request, error },
           failureMessage,
           (code, message) => problemStatus(set, code, message),
           error instanceof PqsContractError ? { pqsOperation: error.operation } : undefined,
