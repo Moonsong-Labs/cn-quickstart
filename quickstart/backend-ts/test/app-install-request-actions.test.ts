@@ -357,10 +357,11 @@ test.each([
       expect(await response.json()).toEqual({ message: 'Internal Server Error' });
       expect(submissions).toHaveLength(1);
       expect(log).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalledWith('Processing installation action failed', {
+      expect(JSON.parse(log.mock.calls[0]?.[0])).toEqual({
+        message: 'Processing installation action failed',
+        requestId: expect.any(String),
         errorName: 'LedgerApiError',
         commandId,
-        updateId: undefined,
         ...expectedFields,
       });
     } finally {
@@ -384,7 +385,10 @@ test('Logs the command and update IDs when the confirmed acceptance result canno
   try {
     const response = await accept(app, provider);
 
-    expect(log).toHaveBeenCalledWith('Processing installation action failed', {
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(log.mock.calls[0]?.[0])).toEqual({
+      message: 'Processing installation action failed',
+      requestId: expect.any(String),
       errorName: 'LedgerApiError',
       commandId,
       updateId: ledgerResponse.transaction.updateId,

@@ -201,7 +201,9 @@ test.each(['query', 'decode'] as const)(
       expect(response.headers.get('content-type')).toBe('application/problem+json');
       expect(await response.json()).toEqual({ message: 'Internal Server Error' });
       expect(log).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalledWith('Listing installation requests failed', {
+      expect(JSON.parse(log.mock.calls[0]?.[0])).toEqual({
+        message: 'Listing installation requests failed',
+        requestId: expect.any(String),
         errorName: 'PqsContractError',
         pqsOperation,
       });

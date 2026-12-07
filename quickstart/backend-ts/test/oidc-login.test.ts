@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createApp } from '../src/app';
 import { readApplicationConfig } from '../src/config/application';
 import { appDependencies } from './fixtures/dependencies';
@@ -14,7 +14,7 @@ test('The provider login link starts a fresh public-client PKCE request after di
       if (url.pathname !== '/tenant/.well-known/openid-configuration')
         return new Response(null, { status: 404 });
       discoveries++;
-      if (!available) return new Response(null, { status: 503 });
+      if (!available) return new Response('private provider details', { status: 503 });
       return Response.json({
         issuer: `${url.origin}/tenant`,
         authorization_endpoint: `${url.origin}/custom/authorize`,
@@ -23,6 +23,7 @@ test('The provider login link starts a fresh public-client PKCE request after di
       });
     },
   });
+  const log = spyOn(console, 'error').mockImplementation(() => {});
   try {
     const application = readApplicationConfig({
       AUTH_MODE: 'oauth2',
@@ -42,8 +43,16 @@ test('The provider login link starts a fresh public-client PKCE request after di
     // A failed discovery leaves the browser free to retry once the provider recovers.
     const failed = await get(path);
     expect(failed.status).toBe(500);
+    expect(failed.headers.get('content-type')).toContain('application/json');
+    expect(failed.headers.get('cache-control')).toBe('no-store');
     expect(await failed.json()).toEqual({ message: 'Internal Server Error' });
     expect(failed.headers.has('set-cookie')).toBe(false);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(log.mock.calls[0]?.[0])).toEqual({
+      message: 'OIDC authorization could not start',
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      errorName: expect.any(String),
+    });
     available = true;
     const first = await get(path);
     expect(first.status).toBe(302);
@@ -82,6 +91,7 @@ test('The provider login link starts a fresh public-client PKCE request after di
       (await createApp(appDependencies).handle(new Request('http://localhost/login-links'))).status,
     ).toBe(404);
   } finally {
+    log.mockRestore();
     provider.stop(true);
   }
 });

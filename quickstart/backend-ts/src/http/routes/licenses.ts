@@ -1,4 +1,4 @@
-import { Elysia, status, t } from 'elysia';
+import { Elysia, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { ResolveCaller } from '../../auth/route-authorization';
@@ -16,8 +16,9 @@ import {
   actionError,
   actionProblem,
   errorResponse,
-  problemMediaType,
+  internalServerError,
   problemResponse,
+  problemStatus,
 } from '../plugins/errors';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas';
 import { contractActions } from './contract-actions';
@@ -174,18 +175,14 @@ export function licenseRoutes(
         set.headers['cache-control'] = 'no-store';
         try {
           const caller = await resolveCaller(request, JSESSIONID.value);
-          if (caller.kind !== 'party') {
-            set.headers['content-type'] = problemMediaType;
-            return status(401, { message: 'Unauthorized' });
-          }
+          if (caller.kind !== 'party') return problemStatus(set, 401, 'Unauthorized');
           return await listLicenses(pqs, caller.party);
         } catch (error) {
-          console.error(
+          return internalServerError(
+            { request, error },
             'Listing licenses failed',
-            error instanceof Error ? error.name : 'unknown error',
+            (code, message) => problemStatus(set, code, message),
           );
-          set.headers['content-type'] = problemMediaType;
-          return status(500, { message: 'Internal Server Error' });
         }
       },
       {
