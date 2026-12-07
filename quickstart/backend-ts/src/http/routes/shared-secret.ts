@@ -1,23 +1,13 @@
 import { Elysia } from 'elysia';
-import type { Pool } from 'pg';
 import type { ResolveCaller } from '../../auth/route-authorization';
 import { Sessions } from '../../auth/sessions';
 import { resolveSharedSecretUser } from '../../auth/shared-secret-user';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import type { RenewalRegistry } from '../../modules/licenses';
 import type { SharedSecretTenant } from '../../modules/tenants';
 
-import { appInstallationRoutes } from './app-installations';
-import { licenseRoutes } from './licenses';
 import { tenantRegistrationRoutes } from './tenant-registration';
 
-/** Registers shared-secret login, session, and tenant administration endpoints. */
-export function sharedSecretRoutes(
-  provider: SharedSecretTenant,
-  pqs: Pool,
-  ledger: LedgerConnection,
-  registry?: RenewalRegistry,
-) {
+/** Shares local sessions between the auth routes and the caller resolver. */
+export function createSharedSecretAuth(provider: SharedSecretTenant) {
   /** Holds the provider and the tenants registered through the admin API. */
   const tenants = [provider];
   const sessions = new Sessions<string>();
@@ -52,7 +42,7 @@ export function sharedSecretRoutes(
     };
   };
 
-  return new Elysia({ name: 'shared-secret' })
+  const routes = new Elysia({ name: 'shared-secret' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
@@ -92,12 +82,12 @@ export function sharedSecretRoutes(
       },
       { detail: { operationId: 'getAuthenticatedUser', tags: ['Auth'] } },
     )
-    .use(appInstallationRoutes(pqs, ledger, provider.partyId, resolveCaller))
-    .use(licenseRoutes(pqs, ledger, provider.partyId, resolveCaller, registry))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
       sessions.invalidate(JSESSIONID.value);
       JSESSIONID.set({ value: '', path: '/', httpOnly: true, maxAge: 0 });
       return redirect('/', 302);
     });
+
+  return { routes, resolveCaller };
 }

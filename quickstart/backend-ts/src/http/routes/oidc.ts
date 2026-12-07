@@ -1,19 +1,13 @@
 import { Elysia, t } from 'elysia';
 import * as oidc from 'openid-client';
-import type { Pool } from 'pg';
 import { createAdminBearerVerifier } from '../../auth/admin-bearer';
 import type { ResolveCaller } from '../../auth/route-authorization';
 import { Sessions } from '../../auth/sessions';
 import type { ApplicationConfig } from '../../config/application';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
 import {
   fetchLocalhostAlias,
   isLocalhostSubdomain,
 } from '../../integrations/oauth/localhost-fetch';
-import type { RenewalRegistry } from '../../modules/licenses';
-
-import { appInstallationRoutes } from './app-installations';
-import { licenseRoutes } from './licenses';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants';
 
 const loginLifetimeSeconds = 300;
@@ -47,13 +41,10 @@ function isLoginRejection(error: unknown): boolean {
   ].includes(error.code ?? '');
 }
 
-/** Registers tenant login, callback, and session-backed user endpoints. */
-export function oidcRoutes(
+/** Shares OIDC sessions between the auth routes and the caller resolver. */
+export function createOidcAuth(
   provider: ApplicationConfig['appProvider'],
   options: NonNullable<ApplicationConfig['oidc']>,
-  pqs: Pool,
-  ledger: LedgerConnection,
-  registry?: RenewalRegistry,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -155,12 +146,10 @@ export function oidcRoutes(
     return { kind: 'party', party: session.party, isAdmin: isAppProviderAdmin(session) };
   };
 
-  return new Elysia({ name: 'oidc' })
+  const routes = new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
-    .use(appInstallationRoutes(pqs, ledger, provider.partyId, resolveCaller))
-    .use(licenseRoutes(pqs, ledger, provider.partyId, resolveCaller, registry))
     .use(
       oidcTenantRoutes(
         registrations,
@@ -368,4 +357,6 @@ export function oidcRoutes(
       },
       { parse: 'none' },
     );
+
+  return { routes, resolveCaller };
 }
