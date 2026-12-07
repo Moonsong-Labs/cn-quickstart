@@ -187,15 +187,10 @@ export function createStdioPrompt(): PromptIo & { close(): void } {
         waiting.push(resolve);
       });
     },
-    /**
-     * Release stdin so the process can exit after the command finishes.
-     * Destroys stdin, because Node does not exit on `reader.close()` alone after it read an open stdin pipe.
-     */
+    /** Release stdin so the process can exit after the command finishes. */
     close() {
       closed = true;
-      if (reader === undefined) return;
-      reader.close();
-      process.stdin.destroy();
+      reader?.close();
     },
   };
 }
