@@ -21,6 +21,15 @@ const cleaner = projectCleaner();
 afterEach(() => cleaner.cleanup());
 
 /**
+ * Node.js arguments that run `main.ts`. Node.js 24.0 writes an ExperimentalWarning for type
+ * stripping to stderr, and the tests compare stderr.
+ */
+const mainArgs = [
+  '--disable-warning=ExperimentalWarning',
+  fileURLToPath(new URL('../src/main.ts', import.meta.url)),
+];
+
+/**
  * Run `main.ts` with fd 1 or fd 2 on a pipe that has no reader, as after `qs --help | head -1`.
  * Both pipes are FIFOs. The output FIFO loses its reader before the spawn, so the first write fails
  * with EPIPE every time. Stdin stays open and silent, like a terminal where nobody types.
@@ -48,16 +57,12 @@ function runWithClosedPipe(
   /** Held open until the child exits, so its stdin never reaches end of input. */
   const inputWriter = openSync(input, constants.O_WRONLY);
   try {
-    return spawnSync(
-      process.execPath,
-      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), ...args],
-      {
-        stdio: [inputReader, fd === 1 ? outputWriter : 'pipe', fd === 2 ? outputWriter : 'pipe'],
-        env: { ...process.env, ...env },
-        encoding: 'utf8',
-        timeout: 4000,
-      },
-    );
+    return spawnSync(process.execPath, [...mainArgs, ...args], {
+      stdio: [inputReader, fd === 1 ? outputWriter : 'pipe', fd === 2 ? outputWriter : 'pipe'],
+      env: { ...process.env, ...env },
+      encoding: 'utf8',
+      timeout: 4000,
+    });
   } finally {
     for (const open of [outputWriter, inputReader, inputWriter]) closeSync(open);
     rmSync(dir, { recursive: true, force: true });
@@ -144,7 +149,7 @@ describe('runCli', () => {
     const dir = await tempProject(cleaner.dirs);
     const { stdout, stderr, status } = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
+      [...mainArgs, 'setup', '--project', dir],
       {
         env: { ...process.env, USER: '', USERNAME: '' },
         input: 'n\nApp-User-1\nn\n',
@@ -162,14 +167,10 @@ describe('runCli', () => {
   test('setup takes answers typed one at a time and exits while stdin stays open', async () => {
     const dir = await tempProject(cleaner.dirs);
     /** CLI whose stdin pipe is never closed, like a terminal where the user answers each question. */
-    const child = spawn(
-      process.execPath,
-      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
-      {
-        env: { ...process.env, USER: '', USERNAME: '', NO_COLOR: '1' },
-        stdio: ['pipe', 'pipe', 'ignore'],
-      },
-    );
+    const child = spawn(process.execPath, [...mainArgs, 'setup', '--project', dir], {
+      env: { ...process.env, USER: '', USERNAME: '', NO_COLOR: '1' },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
     /** Answers in question order. Each one goes out after its question, so stdin is idle between them. */
     const answers = ['n\n', 'App-User-1\n', 'n\n'];
     /** Count of answers written to stdin. */
