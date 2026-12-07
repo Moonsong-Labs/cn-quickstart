@@ -519,5 +519,3 @@ export async function runIntegration(
   }
   process.exitCode = interrupted ? EXIT_CODE_INTERRUPTED : exitCode;
 }
-
-if (import.meta.main) await runIntegration();

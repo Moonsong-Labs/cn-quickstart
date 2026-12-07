@@ -34,7 +34,7 @@
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "test:integration": "node integration/run.ts",
+    "test:integration": "node integration/main.ts",
     "codegen:daml": "cd ../daml/licensing && dpm build && rm -rf ../../backend-ts/build/generated-daml-bindings && dpm codegen-js && cd ../../backend-ts && node scripts/link-daml-bindings.ts",
     "test:integration:backward-compatibility": "vitest run --project backward-compatibility"
   }
