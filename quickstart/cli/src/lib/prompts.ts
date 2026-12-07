@@ -1,14 +1,18 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { createInterface } from 'node:readline';
+import { createInterface, type Interface } from 'node:readline';
+import { ExitError } from './exit.ts';
 import { askMark, bad, paint, warn } from './style.ts';
 
 /**
  * Terminal used by prompts. Tests supply a scripted implementation; the real process uses stdin and stdout.
  */
 export type PromptIo = {
-  /** Write prompt text exactly. Does not add a newline of its own. */
+  /**
+   * Write prompt text exactly. Does not add a newline of its own.
+   * Can throw `ExitError`, which stops the command with its status.
+   */
   write(text: string): void;
   /**
    * Progress and check results. The real terminal writes these to stderr,
@@ -18,6 +22,7 @@ export type PromptIo = {
   /**
    * Next answer without its line terminator.
    * Null means end of input. Callers abort on null instead of asking again.
+   * Can reject with `ExitError`, which stops the command with its status.
    */
   readLine(): Promise<string | null>;
 };
@@ -124,63 +129,105 @@ export async function askText(
 }
 
 /**
+ * Status of a command that stopped after EPIPE on stdout.
+ * A shell reports this status, 128 plus SIGPIPE (13), for a process that SIGPIPE stopped.
+ */
+const BROKEN_PIPE_STATUS = 141;
+
+/**
  * Read answers from the process terminal. `close` must be called so stdin does not keep the process alive.
+ * Nothing reads stdin before the first `readLine`, and the reader pauses stdin while no `readLine` waits.
+ * So a child that shares the terminal gets the keys that the user presses while the child runs.
+ * The reader stays in line mode. In raw mode, the terminal sends no SIGINT on Ctrl-C.
  * Lines are queued by a listener that stays attached for the whole session. Subscribing once per question
  * drops lines that readline has already buffered from a pipe.
+ * EPIPE on stdout stops the command at its next `write`, or at once when it waits for an answer.
+ * EPIPE on stderr is ignored. Other stdout and stderr errors stay uncaught exceptions.
  */
 export function createStdioPrompt(): PromptIo & { close(): void } {
-  /** Line reader over stdin. It also owns the close event used as end of input. */
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  /** Line reader over stdin, opened by the first `readLine`. Its close event is end of input. */
+  let reader: Interface | undefined;
   /** Lines already received, including a trailing null once the stream has closed. */
   const queued: Array<string | null> = [];
-  /** Resolvers for `readLine` calls that arrived before the next line. */
-  const waiting: Array<(line: string | null) => void> = [];
-  /** True after the close event. Further closes do not enqueue another null. */
+  /** `readLine` calls that arrived before the next line, oldest first. */
+  const waiting: Array<{
+    resolve: (line: string | null) => void;
+    reject: (error: Error) => void;
+  }> = [];
+  /** True after the close event or `close`. Further closes do not enqueue another null. */
   let closed = false;
+  /** True after a write to stdout failed with EPIPE. */
+  let stdoutBroken = false;
 
   /**
    * Deliver one line to the oldest waiter, or store it until somebody asks.
-   * A null line means end of input.
+   * A null line means end of input. Pauses stdin once no `readLine` waits.
    */
   const push = (line: string | null) => {
     /** Waiter to wake, if a `readLine` call is already pending. */
-    const resolve = waiting.shift();
-    if (resolve) resolve(line);
+    const waiter = waiting.shift();
+    if (waiter) waiter.resolve(line);
     else queued.push(line);
+    if (waiting.length === 0 && !closed) reader?.pause();
   };
 
-  rl.on('line', push);
-  rl.on('close', () => {
-    if (closed) return;
-    closed = true;
-    push(null);
+  // SIGPIPE does not stop the process, so EPIPE arrives as an 'error' event after the write returns.
+  // The listeners stay after `close`, because the event for the last write can come after it.
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+    stdoutBroken = true;
+    // The question for a pending answer did not reach the user, so stop instead of waiting.
+    for (const waiter of waiting.splice(0)) waiter.reject(new ExitError(BROKEN_PIPE_STATUS));
+  });
+  process.stderr.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
   });
 
+  /** Start reading stdin and route its lines and close event to `push`. */
+  const open = (): Interface => {
+    /** Line reader. `terminal: false` keeps stdin out of raw mode. */
+    const rl = createInterface({ input: process.stdin, terminal: false });
+    rl.on('line', push);
+    rl.on('close', () => {
+      if (closed) return;
+      closed = true;
+      push(null);
+    });
+    return rl;
+  };
+
   return {
-    /** Write prompt text to stdout without going through readline, so prompts are not echoed twice. */
+    /** Write prompt text to stdout, unless an earlier write to stdout failed with EPIPE. */
     write(text: string) {
+      if (stdoutBroken) throw new ExitError(BROKEN_PIPE_STATUS);
       process.stdout.write(text);
     },
-    /** Progress, warnings, and check results. Kept off stdout so pipes stay clean. */
+    /**
+     * Progress, warnings, and check results. Kept off stdout so pipes stay clean.
+     * Does not throw after EPIPE on stderr, because `runCli` reports its errors through this.
+     */
     note(text: string) {
       process.stderr.write(text);
     },
     /**
-     * Return the next queued line. After close, further calls resolve to null
-     * instead of waiting forever.
+     * Return the next queued line, reading stdin only while this call waits.
+     * After close, further calls resolve to null instead of waiting forever.
      */
     readLine() {
       /** Next buffered line, or null if the buffer's next item is end of input. */
       const next = queued.shift();
       if (next !== undefined) return Promise.resolve(next);
       if (closed) return Promise.resolve(null);
-      return new Promise((resolve) => {
-        waiting.push(resolve);
+      reader ??= open();
+      reader.resume();
+      return new Promise((resolve, reject) => {
+        waiting.push({ resolve, reject });
       });
     },
-    /** Close stdin so the process can exit after the command finishes. */
+    /** Release stdin so the process can exit after the command finishes. */
     close() {
-      rl.close();
+      closed = true;
+      reader?.close();
     },
   };
 }
