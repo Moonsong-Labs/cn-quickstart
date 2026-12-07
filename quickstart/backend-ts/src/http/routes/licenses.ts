@@ -16,6 +16,7 @@ import {
   actionError,
   actionProblem,
   errorResponse,
+  internalServerError,
   problemResponse,
   problemStatus,
 } from '../plugins/errors';
@@ -177,11 +178,9 @@ export function licenseRoutes(
           if (caller.kind !== 'party') return problemStatus(set, 401, 'Unauthorized');
           return await listLicenses(pqs, caller.party);
         } catch (error) {
-          console.error(
-            'Listing licenses failed',
-            error instanceof Error ? error.name : 'unknown error',
+          return internalServerError(error, 'Listing licenses failed', (code, message) =>
+            problemStatus(set, code, message),
           );
-          return problemStatus(set, 500, 'Internal Server Error');
         }
       },
       {

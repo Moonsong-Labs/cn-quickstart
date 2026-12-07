@@ -8,6 +8,7 @@ import {
   fetchLocalhostAlias,
   isLocalhostSubdomain,
 } from '../../integrations/oauth/localhost-fetch';
+import { internalServerError } from '../plugins/errors';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants';
 
 const loginLifetimeSeconds = 300;
@@ -223,11 +224,9 @@ export function createOidcAuth(
           });
           return redirect(url.href, 302);
         } catch (error) {
-          console.error(
-            'OIDC authorization could not start',
-            error instanceof Error ? error.name : 'unknown error',
+          return internalServerError(error, 'OIDC authorization could not start', (code, message) =>
+            status(code, { message }),
           );
-          return status(500, { message: 'Internal Server Error' });
         }
       },
     )
@@ -302,16 +301,12 @@ export function createOidcAuth(
               : error instanceof Error && error.cause instanceof Response
                 ? error.cause.status
                 : undefined;
-          console.error('OIDC callback failed', {
-            code:
-              error instanceof oidc.ClientError
-                ? error.code
-                : error instanceof Error
-                  ? error.name
-                  : 'unknown',
-            upstream,
-          });
-          return status(500, { message: 'Internal Server Error' });
+          return internalServerError(
+            error,
+            'OIDC callback failed',
+            (code, message) => status(code, { message }),
+            { code: error instanceof oidc.ClientError ? error.code : undefined, upstream },
+          );
         }
       },
     )

@@ -28,7 +28,7 @@ test.each(['oidc', 'shared-secret'])(
         mode === 'oidc'
           ? 'OIDC tenant administration failed'
           : 'Shared-secret tenant administration failed',
-        'Error',
+        { errorName: 'Error' },
       );
     } finally {
       log.mockRestore();

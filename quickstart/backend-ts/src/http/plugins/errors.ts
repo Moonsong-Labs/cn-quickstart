@@ -23,6 +23,20 @@ export function actionAuthorizationProblem(failure: AuthorizationFailure) {
     : actionProblem(403, 'Forbidden');
 }
 
+/** Logs selected diagnostics and sends the generic failure in the route's response format. */
+export function internalServerError<T>(
+  error: unknown,
+  failureMessage: string,
+  respond: (code: 500, message: string) => T,
+  details?: Record<string, string | number | undefined>,
+) {
+  console.error(failureMessage, {
+    errorName: error instanceof Error ? error.name : 'unknown error',
+    ...details,
+  });
+  return respond(500, 'Internal Server Error');
+}
+
 /** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */
 export function actionError(
   { error, code }: { error: unknown; code: unknown },
@@ -38,15 +52,18 @@ export function actionError(
     error.cause.code === 'CONTRACT_NOT_FOUND'
   )
     return actionProblem(404, notFoundMessage);
-  console.error(failureMessage, {
-    errorName: error instanceof Error ? error.name : 'unknown error',
-    ...(error instanceof LedgerApiError && {
-      commandId: error.commandId,
-      updateId: error.updateId,
-      ...(isJsCantonError(error.cause) && { code: error.cause.code }),
-    }),
-  });
-  return actionProblem(500, 'Internal Server Error');
+  return internalServerError(
+    error,
+    failureMessage,
+    actionProblem,
+    error instanceof LedgerApiError
+      ? {
+          commandId: error.commandId,
+          updateId: error.updateId,
+          ...(isJsCantonError(error.cause) && { code: error.cause.code }),
+        }
+      : undefined,
+  );
 }
 
 /** Keeps the declared response schemas active on routes that return typed statuses. */
@@ -74,6 +91,5 @@ export function tenantRegistrationProblem(error: unknown, code: unknown, logMess
   if (error instanceof Response) return error;
   if (error instanceof TenantRegistrationError) return problem(error.status, error.message);
   if (code === 'VALIDATION' || code === 'PARSE') return problem(400, 'Invalid request');
-  console.error(logMessage, error instanceof Error ? error.name : 'unknown error');
-  return problem(500, 'Internal Server Error');
+  return internalServerError(error, logMessage, problem);
 }

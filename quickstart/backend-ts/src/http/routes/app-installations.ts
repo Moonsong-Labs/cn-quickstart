@@ -17,6 +17,7 @@ import {
   actionError,
   actionProblem,
   errorResponse,
+  internalServerError,
   problemResponse,
   problemStatus,
 } from '../plugins/errors';
@@ -233,11 +234,12 @@ export function appInstallationRoutes(
         if (caller.kind !== 'party') return problemStatus(set, 401, 'Unauthorized');
         return await list(pqs, caller.party);
       } catch (error) {
-        console.error(failureMessage, {
-          errorName: error instanceof Error ? error.name : 'unknown error',
-          ...(error instanceof PqsContractError && { pqsOperation: error.operation }),
-        });
-        return problemStatus(set, 500, 'Internal Server Error');
+        return internalServerError(
+          error,
+          failureMessage,
+          (code, message) => problemStatus(set, code, message),
+          error instanceof PqsContractError ? { pqsOperation: error.operation } : undefined,
+        );
       }
     };
   }
