@@ -1,5 +1,6 @@
 import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { t, ValidationError } from 'elysia';
+import type { AuthorizationFailure } from '../../auth/route-authorization';
 import { LedgerApiError } from '../../integrations/ledger/error';
 import { TenantRegistrationError } from '../../modules/tenants';
 
@@ -14,6 +15,12 @@ export function actionProblem(status: number, message: string) {
   const response = problem(status, message);
   response.headers.set('cache-control', 'no-store');
   return response;
+}
+
+export function actionAuthorizationProblem(failure: AuthorizationFailure) {
+  return failure.kind === 'unauthenticated'
+    ? actionProblem(401, 'Unauthorized')
+    : actionProblem(403, 'Forbidden');
 }
 
 /** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */

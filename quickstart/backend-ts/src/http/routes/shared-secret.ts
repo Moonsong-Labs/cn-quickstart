@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import { Sessions } from '../../auth/sessions';
 import { resolveSharedSecretUser } from '../../auth/shared-secret-user';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
@@ -41,16 +42,15 @@ export function sharedSecretRoutes(
     return username === null ? null : resolveSharedSecretUser(username, tenants);
   }
 
-  function authenticatedParty(_request: Request, sessionId: unknown) {
-    return sessionUser(sessionId)?.partyId ?? null;
-  }
-
-  /** Only the internal provider's active session can perform administrative writes. */
-  function authorizeAppProvider(_request: Request, sessionId: unknown) {
+  const resolveCaller: ResolveCaller = (_request, sessionId) => {
     const user = sessionUser(sessionId);
-    if (!user) return 401;
-    return user.isAdmin && user.partyId === provider.partyId ? 200 : 403;
-  }
+    if (!user) return { kind: 'unauthenticated' };
+    return {
+      kind: 'party',
+      party: user.partyId,
+      isAdmin: user.isAdmin && user.partyId === provider.partyId,
+    };
+  };
 
   return new Elysia({ name: 'shared-secret' })
     .onTransform(({ set }) => {
@@ -92,25 +92,8 @@ export function sharedSecretRoutes(
       },
       { detail: { operationId: 'getAuthenticatedUser', tags: ['Auth'] } },
     )
-    .use(
-      appInstallationRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-      ),
-    )
-    .use(
-      licenseRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-        registry,
-      ),
-    )
+    .use(appInstallationRoutes(pqs, ledger, provider.partyId, resolveCaller))
+    .use(licenseRoutes(pqs, ledger, provider.partyId, resolveCaller, registry))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
       sessions.invalidate(JSESSIONID.value);

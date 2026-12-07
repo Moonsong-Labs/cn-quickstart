@@ -3,9 +3,15 @@
 
 import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
 import { withdrawLicenseRenewalRequest } from '../../modules/licenses';
-import { actionError, actionProblem, problemResponse } from '../plugins/errors';
+import {
+  actionAuthorizationProblem,
+  actionError,
+  actionProblem,
+  problemResponse,
+} from '../plugins/errors';
 import { commandIdQuery } from '../schemas';
 
 const renewalRequestsPath = '/license-renewal-requests';
@@ -34,11 +40,7 @@ export function licenseRenewalRequestRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   provider: string,
-  authorizeAppProvider: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
 ) {
   const notFound = 'Allocation request not found';
   return new Elysia({ name: 'license-renewal-requests' }).post(
@@ -63,13 +65,13 @@ export function licenseRenewalRequestRoutes(
       async transform({ request, cookie, params, set }) {
         set.headers['cache-control'] = 'no-store';
         if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
-        const access = await authorizeAppProvider(
+        const caller = await resolveCaller(
           request,
           cookie.JSESSIONID.value,
           cookie['XSRF-TOKEN'].value,
         );
-        if (access !== 200)
-          throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
+        if (!caller.isAdmin) throw actionProblem(403, 'Forbidden');
       },
       error: (context) =>
         actionError(context, notFound, 'Withdrawing license renewal request failed'),

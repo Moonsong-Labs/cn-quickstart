@@ -1,6 +1,7 @@
 import { Elysia, status, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
 import {
   expireLicense,
@@ -11,6 +12,7 @@ import {
 import { completeLicenseRenewal } from '../../modules/licenses/complete-renewal';
 import { parseRenewalRequest } from '../../modules/licenses/renewal-input';
 import {
+  actionAuthorizationProblem,
   actionError,
   actionProblem,
   errorResponse,
@@ -156,31 +158,22 @@ export function licenseRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   providerParty: string,
-  authenticatedParty: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie?: unknown,
-  ) => string | null | 403 | Promise<string | null | 403>,
-  authorizeAppProvider: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
   registry?: RenewalRegistry,
 ) {
   return new Elysia({ name: 'licenses' })
-    .use(licenseRenewalRequestRoutes(pqs, ledger, providerParty, authorizeAppProvider))
+    .use(licenseRenewalRequestRoutes(pqs, ledger, providerParty, resolveCaller))
     .get(
       licensesPath,
       async ({ request, cookie: { JSESSIONID }, set }) => {
         set.headers['cache-control'] = 'no-store';
         try {
-          const party = await authenticatedParty(request, JSESSIONID.value);
-          if (typeof party !== 'string') {
+          const caller = await resolveCaller(request, JSESSIONID.value);
+          if (caller.kind !== 'party') {
             set.headers['content-type'] = problemMediaType;
             return status(401, { message: 'Unauthorized' });
           }
-          return await listLicenses(pqs, party);
+          return await listLicenses(pqs, caller.party);
         } catch (error) {
           console.error(
             'Listing licenses failed',
@@ -245,20 +238,19 @@ export function licenseRoutes(
           return { licenseId: result.licenseId };
         }
 
-        const party = await authenticatedParty(
+        const caller = await resolveCaller(
           request,
           cookie.JSESSIONID.value,
           cookie['XSRF-TOKEN'].value,
         );
-        if (party === null) throw actionProblem(401, 'Unauthorized');
-        if (party === 403) throw actionProblem(403, 'Forbidden');
+        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
 
         const contractId = params.contractAction.slice(0, -expireSuffix.length);
         if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
         const result = await expireLicense(pqs, ledger, providerParty, {
           contractId,
           commandId: query.commandId,
-          party,
+          party: caller.party,
           meta: { values: body?.meta.data ?? {} },
         });
         if (result === 'missing') throw actionProblem(404, 'License not found');
@@ -277,13 +269,13 @@ export function licenseRoutes(
         async transform({ request, cookie, params, set, body }) {
           set.headers['cache-control'] = 'no-store';
           if (isRenewalAction(params.contractAction)) {
-            const access = await authorizeAppProvider(
+            const caller = await resolveCaller(
               request,
               cookie.JSESSIONID.value,
               cookie['XSRF-TOKEN'].value,
             );
-            if (access !== 200)
-              throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+            if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
+            if (!caller.isAdmin) throw actionProblem(403, 'Forbidden');
             const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim() ?? '';
             if (!/^application\/(?:json|[^/;+]+\+json)$/i.test(mediaType))
               throw actionProblem(400, 'Invalid request');

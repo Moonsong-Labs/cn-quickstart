@@ -41,7 +41,7 @@ function setup(allowHttp: boolean) {
       oidc.discovery(issuer, clientId, undefined, oidc.None(), {
         execute: [oidc.allowInsecureRequests],
       }),
-    async () => 200,
+    () => ({ kind: 'party', party: 'provider', isAdmin: true }),
     () => {},
   );
   const payload = {
@@ -178,7 +178,7 @@ test('Two OIDC tenants with the same clientId on different issuers are created a
       oidc.discovery(issuer, clientId, undefined, oidc.None(), {
         execute: [oidc.allowInsecureRequests],
       }),
-    async () => 200,
+    () => ({ kind: 'party', party: 'provider', isAdmin: true }),
     () => {},
   );
   /** Identifies the client both tenants are allowed to share. */

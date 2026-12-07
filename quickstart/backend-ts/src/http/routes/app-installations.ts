@@ -1,6 +1,7 @@
 import { type Context, Elysia, status, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import type { LedgerConnection } from '../../integrations/ledger/connect';
 import { PqsContractError } from '../../integrations/pqs/contracts';
 import {
@@ -12,6 +13,7 @@ import {
   rejectAppInstallRequest,
 } from '../../modules/app-installations';
 import {
+  actionAuthorizationProblem,
   actionError,
   actionProblem,
   errorResponse,
@@ -203,20 +205,16 @@ export function appInstallationRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   providerParty: string,
-  authenticatedParty: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie?: unknown,
-  ) => string | null | 403 | Promise<string | null | 403>,
-  authorizeAppProvider: (
+  resolveCaller: ResolveCaller,
+) {
+  async function requireAppProviderAdmin(
     request: Request,
     sessionId: unknown,
     csrfCookie: unknown,
-  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
-) {
-  async function requireAppProvider(request: Request, sessionId: unknown, csrfCookie: unknown) {
-    const access = await authorizeAppProvider(request, sessionId, csrfCookie);
-    if (access !== 200) throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+  ) {
+    const caller = await resolveCaller(request, sessionId, csrfCookie);
+    if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
+    if (!caller.isAdmin) throw actionProblem(403, 'Forbidden');
   }
 
   /** Authenticates before querying PQS and keeps party-specific results out of caches. */
@@ -229,12 +227,12 @@ export function appInstallationRoutes(
       set.headers['cache-control'] = 'no-store';
       try {
         /** Party established by the configured session or trusted OIDC bearer. */
-        const party = await authenticatedParty(request, JSESSIONID.value);
-        if (typeof party !== 'string') {
+        const caller = await resolveCaller(request, JSESSIONID.value);
+        if (caller.kind !== 'party') {
           set.headers['content-type'] = problemMediaType;
           return status(401, { message: 'Unauthorized' });
         }
-        return await list(pqs, party);
+        return await list(pqs, caller.party);
       } catch (error) {
         console.error(failureMessage, {
           errorName: error instanceof Error ? error.name : 'unknown error',
@@ -310,7 +308,11 @@ export function appInstallationRoutes(
           if (!isAccept && !params.contractAction.endsWith(rejectSuffix))
             throw actionProblem(404, 'Not found');
           /** Uses the same provider authentication and CSRF rules as tenant administration. */
-          await requireAppProvider(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
+          await requireAppProviderAdmin(
+            request,
+            cookie.JSESSIONID.value,
+            cookie['XSRF-TOKEN'].value,
+          );
           if (!hasMetadataShape(body?.meta) || (isAccept && !hasMetadataShape(body?.installMeta)))
             throw actionProblem(400, 'Invalid metadata');
           if (!isAccept) delete body.installMeta;
@@ -349,17 +351,16 @@ export function appInstallationRoutes(
         }
 
         /** Resolves a browser session with CSRF protection or a verified bearer. */
-        const party = await authenticatedParty(
+        const caller = await resolveCaller(
           request,
           cookie.JSESSIONID.value,
           cookie['XSRF-TOKEN'].value,
         );
-        if (party === null) throw actionProblem(401, 'Unauthorized');
-        if (party === 403) throw actionProblem(403, 'Forbidden');
+        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
 
         /** Waits for the ledger to confirm cancellation before sending no content. */
         const result = await cancelAppInstall(pqs, ledger, providerParty, {
-          party,
+          party: caller.party,
           contractId,
           commandId: query.commandId,
           meta: { values: body.meta?.data ?? {} },
@@ -377,7 +378,11 @@ export function appInstallationRoutes(
         async transform({ request, params, set, body, cookie }) {
           set.headers['cache-control'] = 'no-store';
           if (params.contractAction.endsWith(createLicenseSuffix)) {
-            await requireAppProvider(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
+            await requireAppProviderAdmin(
+              request,
+              cookie.JSESSIONID.value,
+              cookie['XSRF-TOKEN'].value,
+            );
             const licenseParams = body?.params;
             if (!isJsonObject(licenseParams))
               throw actionProblem(400, 'Invalid license parameters');

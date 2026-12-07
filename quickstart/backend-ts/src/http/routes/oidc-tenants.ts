@@ -1,5 +1,6 @@
 import { Elysia, t } from 'elysia';
 import type { Configuration } from 'openid-client';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import type { ApplicationConfig } from '../../config/application';
 import {
   assertOidcTenantAvailable,
@@ -41,18 +42,19 @@ export function oidcTenantRoutes(
   registrations: Map<string, OidcRegistration>,
   allowHttp: boolean,
   discover: (issuer: URL, clientId: string) => Promise<Configuration>,
-  authorize: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
   revoke: (registration: OidcRegistration) => void,
 ) {
   return new Elysia({ name: 'oidc-tenants', prefix: '/admin/tenant-registrations' })
     .onTransform(async ({ request, cookie, set }) => {
       set.headers['cache-control'] = 'no-store';
-      const access = await authorize(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
-      if (access !== 200) throw problem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+      const caller = await resolveCaller(
+        request,
+        cookie.JSESSIONID.value,
+        cookie['XSRF-TOKEN'].value,
+      );
+      if (caller.kind === 'unauthenticated') throw problem(401, 'Unauthorized');
+      if (caller.kind === 'forbidden' || !caller.isAdmin) throw problem(403, 'Forbidden');
     })
     .onError(
       /** Uses the shared mapper to log unexpected OIDC failures and return a generic response. */
