@@ -197,69 +197,75 @@ export function licenseRoutes(
       licenseActions.route,
       async ({ request, cookie, params, query, body, set }) => {
         const { action, contractId } = licenseActions.requireAction(params.contractAction);
-        if (action === 'renew') {
-          if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
-          const input = parseRenewalRequest(await request.text());
-          if (!input.ok) throw actionProblem(400, input.message);
-          const result = await requestLicenseRenewal(
-            pqs,
-            ledger,
-            registry,
-            providerParty,
-            contractId,
-            query.commandId,
-            input,
-          );
-          if (result === 'missing') throw actionProblem(404, 'License not found');
-          if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
-          if (result === 'invalid-deadline')
-            throw actionProblem(400, 'Invalid settleBeforeDuration');
-          return new Response(null, { status: 201 });
+        switch (action) {
+          case 'renew': {
+            if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
+            const input = parseRenewalRequest(await request.text());
+            if (!input.ok) throw actionProblem(400, input.message);
+            const result = await requestLicenseRenewal(
+              pqs,
+              ledger,
+              registry,
+              providerParty,
+              contractId,
+              query.commandId,
+              input,
+            );
+            if (result === 'missing') throw actionProblem(404, 'License not found');
+            if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
+            if (result === 'invalid-deadline')
+              throw actionProblem(400, 'Invalid settleBeforeDuration');
+            return new Response(null, { status: 201 });
+          }
+
+          case 'complete-renewal': {
+            if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
+            const input: unknown = await request.json().catch(() => {
+              throw actionProblem(400, 'Invalid request');
+            });
+            if (
+              !isJsonObject(input) ||
+              typeof input.renewalRequestContractId !== 'string' ||
+              !input.renewalRequestContractId.trim() ||
+              typeof input.allocationContractId !== 'string' ||
+              !input.allocationContractId.trim()
+            )
+              throw actionProblem(400, 'Invalid renewal or allocation contract ID');
+
+            const result = await completeLicenseRenewal(pqs, ledger, registry, providerParty, {
+              licenseId: contractId,
+              renewalRequestContractId: input.renewalRequestContractId,
+              allocationContractId: input.allocationContractId,
+              commandId: query.commandId,
+            });
+            if (result.kind !== 'completed')
+              throw actionProblem(completeRenewalStatus[result.kind], result.message);
+            return { licenseId: result.licenseId };
+          }
+
+          case 'expire': {
+            const caller = await resolveCaller(
+              request,
+              cookie.JSESSIONID.value,
+              cookie['XSRF-TOKEN'].value,
+            );
+            if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
+
+            if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
+            const result = await expireLicense(pqs, ledger, providerParty, {
+              contractId,
+              commandId: query.commandId,
+              party: caller.party,
+              meta: { values: body?.meta.data ?? {} },
+            });
+            if (result === 'missing') throw actionProblem(404, 'License not found');
+            if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
+            set.headers['content-type'] = 'text/plain; charset=utf-8';
+            return 'License expired successfully';
+          }
+          default:
+            throw new Error(`Unhandled contract action: ${action satisfies never}`);
         }
-
-        if (action === 'complete-renewal') {
-          if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
-          const input: unknown = await request.json().catch(() => {
-            throw actionProblem(400, 'Invalid request');
-          });
-          if (
-            !isJsonObject(input) ||
-            typeof input.renewalRequestContractId !== 'string' ||
-            !input.renewalRequestContractId.trim() ||
-            typeof input.allocationContractId !== 'string' ||
-            !input.allocationContractId.trim()
-          )
-            throw actionProblem(400, 'Invalid renewal or allocation contract ID');
-
-          const result = await completeLicenseRenewal(pqs, ledger, registry, providerParty, {
-            licenseId: contractId,
-            renewalRequestContractId: input.renewalRequestContractId,
-            allocationContractId: input.allocationContractId,
-            commandId: query.commandId,
-          });
-          if (result.kind !== 'completed')
-            throw actionProblem(completeRenewalStatus[result.kind], result.message);
-          return { licenseId: result.licenseId };
-        }
-
-        const caller = await resolveCaller(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
-        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
-
-        if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
-        const result = await expireLicense(pqs, ledger, providerParty, {
-          contractId,
-          commandId: query.commandId,
-          party: caller.party,
-          meta: { values: body?.meta.data ?? {} },
-        });
-        if (result === 'missing') throw actionProblem(404, 'License not found');
-        if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
-        set.headers['content-type'] = 'text/plain; charset=utf-8';
-        return 'License expired successfully';
       },
       {
         detail: { hide: true },

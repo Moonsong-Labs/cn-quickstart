@@ -265,34 +265,40 @@ export function appInstallationRoutes(
 
         /** Operation metadata is passed to either Daml choice. */
         const meta = { values: body.meta.data ?? {} };
-        if (action === 'reject') {
-          /** Waits for the consuming choice before returning no content. */
-          const rejected = await rejectAppInstallRequest(
-            pqs,
-            ledger,
-            providerParty,
-            contractId,
-            query.commandId,
-            { meta },
-          );
-          if (!rejected) throw actionProblem(404, 'Installation request not found');
-          return status(204, undefined);
-        }
+        switch (action) {
+          case 'reject': {
+            /** Waits for the consuming choice before returning no content. */
+            const rejected = await rejectAppInstallRequest(
+              pqs,
+              ledger,
+              providerParty,
+              contractId,
+              query.commandId,
+              { meta },
+            );
+            if (!rejected) throw actionProblem(404, 'Installation request not found');
+            return status(204, undefined);
+          }
 
-        /** Exercises the consuming choice and returns the confirmed installation directly. */
-        const install = await acceptAppInstallRequest(
-          pqs,
-          ledger,
-          providerParty,
-          contractId,
-          query.commandId,
-          {
-            installMeta: { values: body.installMeta?.data ?? {} },
-            meta,
-          },
-        );
-        if (!install) throw actionProblem(404, 'Installation request not found');
-        return status(201, install);
+          case 'accept': {
+            /** Exercises the consuming choice and returns the confirmed installation directly. */
+            const install = await acceptAppInstallRequest(
+              pqs,
+              ledger,
+              providerParty,
+              contractId,
+              query.commandId,
+              {
+                installMeta: { values: body.installMeta?.data ?? {} },
+                meta,
+              },
+            );
+            if (!install) throw actionProblem(404, 'Installation request not found');
+            return status(201, install);
+          }
+          default:
+            throw new Error(`Unhandled contract action: ${action satisfies never}`);
+        }
       },
       {
         // The router treats text after a parameter's colon as part of its name.
@@ -329,41 +335,47 @@ export function appInstallationRoutes(
         const { action, contractId } = installActions.requireAction(params.contractAction);
         if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
 
-        if (action === 'create-license') {
-          const result = await createLicense(
-            pqs,
-            ledger,
-            providerParty,
-            contractId,
-            query.commandId,
-            {
-              meta: { values: body.params?.meta?.data ?? {} },
-            },
-          );
-          if (result === 'missing') throw actionProblem(404, 'Installation not found');
-          if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
-          // Java's API returns the consumed installation ID. PQS exposes the successor.
-          return status(201, { installId: contractId, licenseId: result.licenseId });
+        switch (action) {
+          case 'create-license': {
+            const result = await createLicense(
+              pqs,
+              ledger,
+              providerParty,
+              contractId,
+              query.commandId,
+              {
+                meta: { values: body.params?.meta?.data ?? {} },
+              },
+            );
+            if (result === 'missing') throw actionProblem(404, 'Installation not found');
+            if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
+            // Java's API returns the consumed installation ID. PQS exposes the successor.
+            return status(201, { installId: contractId, licenseId: result.licenseId });
+          }
+
+          case 'cancel': {
+            /** Resolves a browser session with CSRF protection or a verified bearer. */
+            const caller = await resolveCaller(
+              request,
+              cookie.JSESSIONID.value,
+              cookie['XSRF-TOKEN'].value,
+            );
+            if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
+
+            /** Waits for the ledger to confirm cancellation before sending no content. */
+            const result = await cancelAppInstall(pqs, ledger, providerParty, {
+              party: caller.party,
+              contractId,
+              commandId: query.commandId,
+              meta: { values: body.meta?.data ?? {} },
+            });
+            if (result === 'missing') throw actionProblem(404, 'Installation not found');
+            if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
+            return status(204, undefined);
+          }
+          default:
+            throw new Error(`Unhandled contract action: ${action satisfies never}`);
         }
-
-        /** Resolves a browser session with CSRF protection or a verified bearer. */
-        const caller = await resolveCaller(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
-        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
-
-        /** Waits for the ledger to confirm cancellation before sending no content. */
-        const result = await cancelAppInstall(pqs, ledger, providerParty, {
-          party: caller.party,
-          contractId,
-          commandId: query.commandId,
-          meta: { values: body.meta?.data ?? {} },
-        });
-        if (result === 'missing') throw actionProblem(404, 'Installation not found');
-        if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
-        return status(204, undefined);
       },
       {
         // The public OpenAPI path includes the suffix validated here.
