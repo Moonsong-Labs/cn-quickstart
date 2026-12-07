@@ -2,7 +2,7 @@
 # Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: 0BSD
 
-# Installs dpm 3.7.3 under RUNNER_TEMP and exports DPM_HOME, DPM_SDK_VERSION
+# Installs dpm under RUNNER_TEMP and exports DPM_HOME, DPM_SDK_VERSION
 # and PATH for the rest of the job.
 #
 # Downloads the pinned SDK tarball, checks its SHA-256, then extracts it and
