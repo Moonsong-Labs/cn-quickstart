@@ -1,22 +1,13 @@
 import { Elysia } from 'elysia';
-import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import { Sessions } from '../../auth/sessions';
 import { resolveSharedSecretUser } from '../../auth/shared-secret-user';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import type { RenewalRegistry } from '../../modules/licenses';
 import type { SharedSecretTenant } from '../../modules/tenants';
 
-import { appInstallationRoutes } from './app-installations';
-import { licenseRoutes } from './licenses';
 import { tenantRegistrationRoutes } from './tenant-registration';
 
-/** Registers shared-secret login, session, and tenant administration endpoints. */
-export function sharedSecretRoutes(
-  provider: SharedSecretTenant,
-  pqs: Pool,
-  ledger: LedgerConnection,
-  registry?: RenewalRegistry,
-) {
+/** Shares local sessions between the auth routes and the caller resolver. */
+export function createSharedSecretAuth(provider: SharedSecretTenant) {
   /** Holds the provider and the tenants registered through the admin API. */
   const tenants = [provider];
   const sessions = new Sessions<string>();
@@ -41,18 +32,17 @@ export function sharedSecretRoutes(
     return username === null ? null : resolveSharedSecretUser(username, tenants);
   }
 
-  function authenticatedParty(_request: Request, sessionId: unknown) {
-    return sessionUser(sessionId)?.partyId ?? null;
-  }
-
-  /** Only the internal provider's active session can perform administrative writes. */
-  function authorizeAppProvider(_request: Request, sessionId: unknown) {
+  const resolveCaller: ResolveCaller = (_request, sessionId) => {
     const user = sessionUser(sessionId);
-    if (!user) return 401;
-    return user.isAdmin && user.partyId === provider.partyId ? 200 : 403;
-  }
+    if (!user) return { kind: 'unauthenticated' };
+    return {
+      kind: 'party',
+      party: user.partyId,
+      isAdmin: user.isAdmin && user.partyId === provider.partyId,
+    };
+  };
 
-  return new Elysia({ name: 'shared-secret' })
+  const routes = new Elysia({ name: 'shared-secret' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
@@ -92,29 +82,12 @@ export function sharedSecretRoutes(
       },
       { detail: { operationId: 'getAuthenticatedUser', tags: ['Auth'] } },
     )
-    .use(
-      appInstallationRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-      ),
-    )
-    .use(
-      licenseRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-        registry,
-      ),
-    )
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
       sessions.invalidate(JSESSIONID.value);
       JSESSIONID.set({ value: '', path: '/', httpOnly: true, maxAge: 0 });
       return redirect('/', 302);
     });
+
+  return { routes, resolveCaller };
 }

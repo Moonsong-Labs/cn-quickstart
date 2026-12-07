@@ -1,18 +1,13 @@
 import { Elysia, t } from 'elysia';
 import * as oidc from 'openid-client';
-import type { Pool } from 'pg';
 import { createAdminBearerVerifier } from '../../auth/admin-bearer';
+import type { ResolveCaller } from '../../auth/route-authorization';
 import { Sessions } from '../../auth/sessions';
 import type { ApplicationConfig } from '../../config/application';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
 import {
   fetchLocalhostAlias,
   isLocalhostSubdomain,
 } from '../../integrations/oauth/localhost-fetch';
-import type { RenewalRegistry } from '../../modules/licenses';
-
-import { appInstallationRoutes } from './app-installations';
-import { licenseRoutes } from './licenses';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants';
 
 const loginLifetimeSeconds = 300;
@@ -46,13 +41,10 @@ function isLoginRejection(error: unknown): boolean {
   ].includes(error.code ?? '');
 }
 
-/** Registers tenant login, callback, and session-backed user endpoints. */
-export function oidcRoutes(
+/** Shares OIDC sessions between the auth routes and the caller resolver. */
+export function createOidcAuth(
   provider: ApplicationConfig['appProvider'],
   options: NonNullable<ApplicationConfig['oidc']>,
-  pqs: Pool,
-  ledger: LedgerConnection,
-  registry?: RenewalRegistry,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -110,7 +102,7 @@ export function oidcRoutes(
     return configuration;
   }
 
-  /** Whether this session may administer tenants (provider issuer and AppProvider party). */
+  /** AppProvider admin sessions must come from the provider issuer and party. */
   function isAppProviderAdmin(session: { party: string; registration: OidcRegistration }): boolean {
     return (
       session.registration.tenant.issuerUrl === options.issuer.href &&
@@ -139,57 +131,31 @@ export function oidcRoutes(
     );
   }
 
-  /** Authorizes a trusted AppProvider bearer or a provider session with CSRF on mutations. */
-  async function authorizeAppProvider(request: Request, sessionId: unknown, csrfCookie: unknown) {
-    /** An explicit bearer takes precedence over a session cookie. */
-    const authorization = request.headers.get('authorization');
-    if (authorization !== null) return (await authenticateBearer(authorization)) ? 200 : 401;
-    /** The session must belong to the trusted issuer and configured provider party. */
+  /** Explicit authorization headers take precedence over browser sessions. */
+  const resolveCaller: ResolveCaller = async (request, sessionId, csrfCookie) => {
+    const header = request.headers.get('authorization');
+    if (header !== null) {
+      const bearer = await authenticateBearer(header);
+      return bearer
+        ? { kind: 'party', party: bearer.partyId, isAdmin: bearer.isAdmin }
+        : { kind: 'unauthenticated' };
+    }
     const session = sessions.read(sessionId);
-    if (!session) return 401;
-    if (!isAppProviderAdmin(session)) return 403;
-    if (!hasValidCsrf(request, csrfCookie, session.csrf)) return 403;
-    return 200;
-  }
+    if (!session) return { kind: 'unauthenticated' };
+    if (!hasValidCsrf(request, csrfCookie, session.csrf)) return { kind: 'forbidden' };
+    return { kind: 'party', party: session.party, isAdmin: isAppProviderAdmin(session) };
+  };
 
-  /** Explicit bearer credentials take precedence over a browser session. */
-  async function authenticatedParty(request: Request, sessionId: unknown, csrfCookie?: unknown) {
-    const authorization = request.headers.get('authorization');
-    if (authorization !== null) return (await authenticateBearer(authorization))?.partyId ?? null;
-    const session = sessions.read(sessionId);
-    if (!session) return null;
-    return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
-  }
-
-  return new Elysia({ name: 'oidc' })
+  const routes = new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
-    .use(
-      appInstallationRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-      ),
-    )
-    .use(
-      licenseRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-        registry,
-      ),
-    )
     .use(
       oidcTenantRoutes(
         registrations,
         options.allowHttp,
         discoverClient,
-        authorizeAppProvider,
+        resolveCaller,
         /** Revokes sessions and unfinished browser logins belonging to this registration. */
         (registration) => {
           sessions.revokeWhere((session) => session.registration === registration);
@@ -391,4 +357,6 @@ export function oidcRoutes(
       },
       { parse: 'none' },
     );
+
+  return { routes, resolveCaller };
 }
