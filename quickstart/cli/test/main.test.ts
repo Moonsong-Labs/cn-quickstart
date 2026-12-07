@@ -98,6 +98,31 @@ describe('runCli', () => {
     expect(io.output()).toBe('0.1.0\n');
   });
 
+  test('a compiled qs prints its version with no package.json on disk', () => {
+    /** Holds the binary. Its modules resolve against `/$bunfs`, so no `package.json` is near them. */
+    const dir = mkdtempSync(join(tmpdir(), 'qs-binary-'));
+    try {
+      /** Output of `bun build --compile`. */
+      const binary = join(dir, 'qs');
+      execFileSync(
+        process.execPath,
+        [
+          'build',
+          '--compile',
+          fileURLToPath(new URL('../src/main.ts', import.meta.url)),
+          '--outfile',
+          binary,
+        ],
+        { cwd: dir, stdio: 'ignore' },
+      );
+      const { status, stdout } = spawnSync(binary, ['--version'], { cwd: dir, encoding: 'utf8' });
+      expect(stdout).toBe('0.1.0\n');
+      expect(status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('an unknown command exits 2', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['nope'], io.io)).toBe(2);
