@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: 0BSD
 
 import { afterEach, describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runCli } from '../src/main.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
@@ -109,6 +112,29 @@ describe('runCli', () => {
       'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\nTEST_MODE=off',
     );
   });
+
+  test('setup exits after piped answers while stdin stays open', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    /** CLI whose stdin pipe is never closed, like one fed by a writer that keeps running. */
+    const child = spawn(
+      process.execPath,
+      [
+        '--no-env-file',
+        fileURLToPath(new URL('../src/main.ts', import.meta.url)),
+        'setup',
+        '--project',
+        dir,
+      ],
+      { env: { ...process.env, USER: '', USERNAME: '' }, stdio: ['pipe', 'ignore', 'ignore'] },
+    );
+    child.stdin.write('n\nApp-User-1\nn\n');
+    /** Stops a CLI that still waits on stdin, so the hang shows as a null status. */
+    const timer = setTimeout(() => child.kill(), 3000);
+    const [status] = await once(child, 'exit');
+    clearTimeout(timer);
+    child.stdin.end();
+    expect(status).toBe(0);
+  }, 10_000);
 
   test('shared flags before the command name reach setup', async () => {
     const dir = await tempProject(cleaner.dirs);
