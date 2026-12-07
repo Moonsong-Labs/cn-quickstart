@@ -60,6 +60,7 @@ describe('runCli', () => {
         ],
         { cwd: dir, stdio: 'ignore' },
       );
+      /** Result of `qs --version`, run from the folder that holds only the binary. */
       const { status, stdout } = spawnSync(binary, ['--version'], { cwd: dir, encoding: 'utf8' });
       expect(stdout).toBe('0.1.0\n');
       expect(status).toBe(0);
