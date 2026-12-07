@@ -257,7 +257,7 @@ describe('composeFetched', () => {
       },
       /** Returns a finished child because this path spawns no background process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     /** Loaded checkout whose default `localnetDir` points at the missing cache directory. */
@@ -314,7 +314,7 @@ describe('composeFetched', () => {
       },
       /** Returns a finished child because this path spawns no background process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     /** Loaded checkout pointing at the default commit-keyed cache directory. */
@@ -385,7 +385,7 @@ describe('composeFetched', () => {
       },
       /** Returns a finished child because this path spawns no background process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     /** Loaded checkout whose default `localnetDir` points at the missing cache directory. */

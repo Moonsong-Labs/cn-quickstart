@@ -109,7 +109,7 @@ describe('runBuild', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context } = await ctx(runner);
@@ -310,7 +310,7 @@ describe('runClean', () => {
       },
       /** No background child. This clean path does not detach a process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context } = await ctx(runner);
@@ -343,7 +343,7 @@ describe('runClean', () => {
       },
       /** No background child. This clean path does not detach a process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context, noted } = await ctx(runner);
@@ -436,7 +436,7 @@ describe('runClean', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context } = await ctx(runner);

@@ -27,12 +27,10 @@ export type Captured = {
   stderr: string;
 };
 
-/** A child that keeps running after `background` returns. `stop` kills it. */
+/** A child that keeps running after `background` resolves. `stop` kills it. */
 export type BackgroundChild = {
   /** Kill the child. A second call does nothing harmful. */
   stop(): void;
-  /** Status once the child exits. 130 when a signal stopped it. */
-  exited: Promise<number>;
 };
 
 /** Where a background child appends its combined output. */
@@ -55,8 +53,11 @@ export type Runner = {
   capture(cmd: string[], opts: SpawnOptions): Promise<Captured>;
   /** Stream stdout one line at a time. The child is killed when iteration stops. */
   lines(cmd: string[], opts: SpawnOptions): AsyncIterable<string>;
-  /** Start `cmd` and append both streams to `opts.output`. Does not wait for it. */
-  background(cmd: string[], opts: BackgroundOptions): BackgroundChild;
+  /**
+   * Start `cmd` and append both streams to `opts.output`. Resolves once the child runs,
+   * and rejects with the spawn error. Does not wait for the child to exit.
+   */
+  background(cmd: string[], opts: BackgroundOptions): Promise<BackgroundChild>;
 };
 
 /** Characters that need quoting before a command is shown in a shell. */
@@ -176,25 +177,22 @@ async function* readLines(cmd: string[], opts: SpawnOptions): AsyncIterable<stri
 
 /**
  * Start `cmd` with both streams appended to `opts.output`.
- * The file descriptor stays open until the child exits. A missing executable exits with 127.
+ * Rejects with the spawn error, ENOENT for a missing executable.
  */
-function spawnBackground(cmd: string[], opts: BackgroundOptions): BackgroundChild {
-  /** Append descriptor shared by both streams, matching `>> file 2>&1`. */
+async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<BackgroundChild> {
+  /** Append descriptor shared by both streams, matching `>> file 2>&1`. The child keeps its own copy. */
   const output = openSync(opts.output, 'a');
-  /** Detached from the terminal. Killing it is `stop`. */
-  const child = started(cmd, opts, ['ignore', output, output]);
-  return {
-    stop() {
-      void child.then((running) => running.kill()).catch(() => {});
-    },
-    exited: child
-      .then(closed)
-      .catch((error: unknown) => {
-        if (isMissingExecutable(error)) return 127;
-        throw error;
-      })
-      .finally(() => closeSync(output)),
-  };
+  try {
+    /** Detached from the terminal. Killing it is `stop`. */
+    const child = await started(cmd, opts, ['ignore', output, output]);
+    return {
+      stop() {
+        child.kill();
+      },
+    };
+  } finally {
+    closeSync(output);
+  }
 }
 
 /** Runner that executes commands. `run` inherits the terminal. `capture` collects both streams. */
@@ -232,7 +230,7 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
       return (async function* empty() {})();
     },
     background() {
-      return { stop() {}, exited: Promise.resolve(0) };
+      return Promise.resolve({ stop() {} });
     },
   };
 }

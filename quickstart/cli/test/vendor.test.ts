@@ -114,7 +114,7 @@ describe('runVendor', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const context: CommandContext = {
@@ -171,7 +171,7 @@ describe('runVendor', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const context: CommandContext = {
@@ -247,7 +247,7 @@ describe('runVendor', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const context: CommandContext = {
@@ -288,7 +288,7 @@ describe('runVendor', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const context: CommandContext = {
