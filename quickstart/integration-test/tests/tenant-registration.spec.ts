@@ -132,7 +132,6 @@ test.describe('Tenant Registrations (E2E)', () => {
   test('409 conflict on duplicate tenantId -> shows reason + delete confirmation flow', async ({
     provider,
   }) => {
-    await provider.tenants.getAuthMode();
     const tenantId = `e2e-tenant-dup-${Date.now()}`;
     const partyId = `party-${Math.floor(Math.random() * 1e6)}`;
     const walletUrl = WALLET_URL;

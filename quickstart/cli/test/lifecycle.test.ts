@@ -266,7 +266,7 @@ describe('runClean', () => {
     /** Both `down -v` commands. `docker rm` and the info probes are the other calls. */
     const downs = fake.calls.filter((call) => call.cmd.includes('down'));
     expect(downs).toHaveLength(2);
-    expect(downs[0]?.cmd.slice(-2)).toEqual(['down', '-v']);
+    expect(downs[0]?.cmd.slice(-3)).toEqual(['down', '-v', '--remove-orphans']);
     expect(downs[0]?.cmd).not.toContain('docker/create-app-install-request/compose.yaml');
     expect(downs[1]?.cmd).toContain('docker/create-app-install-request/compose.yaml');
     expect(downs[1]?.cmd.slice(-2)).toEqual(['down', '-v']);
@@ -284,8 +284,8 @@ describe('runClean', () => {
     /** Every Compose `down`, in order: stop, then the two stacks of `clean docker`. */
     const downs = fake.calls.filter((call) => call.cmd.includes('down')).map((call) => call.cmd);
     expect(downs).toEqual([
-      ['docker', 'compose', '-p', 'quickstart', 'down'],
-      ['docker', 'compose', '-p', 'quickstart', 'down', '-v'],
+      ['docker', 'compose', '-p', 'quickstart', 'down', '--remove-orphans'],
+      ['docker', 'compose', '-p', 'quickstart', 'down', '-v', '--remove-orphans'],
       ['docker', 'compose', '-p', 'create-app-install-request', 'down', '-v'],
     ]);
   });
