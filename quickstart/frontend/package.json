@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "gen:openapi": "bunx openapicmd typegen --client ../common/openapi.yaml >| src/openapi.d.ts",
+    "gen:openapi": "bunx openapicmd@2.9.2 typegen --client ../common/openapi.yaml >| src/openapi.d.ts",
     "dev": "vite",
     "build": "bun run gen:openapi && tsc -b --noEmit && vite build",
     "lint": "biome check .",
