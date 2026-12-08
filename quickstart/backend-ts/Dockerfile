@@ -16,15 +16,17 @@ COPY quickstart/daml/licensing/daml.yaml ./
 COPY quickstart/daml/licensing/daml/ ./daml/
 RUN dpm build && dpm codegen-js
 
-FROM oven/bun:1.4.4-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
-
-COPY package.json bun.lock ./
+COPY --from=oven/bun:1.4.4-slim /usr/local/bin/bun /usr/local/bin/bun
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# corepack installs the pnpm version that packageManager in package.json pins.
+RUN corepack enable pnpm
 COPY quickstart/backend-ts/package.json ./quickstart/backend-ts/package.json
 COPY quickstart/cli/package.json ./quickstart/cli/package.json
 COPY quickstart/frontend/package.json ./quickstart/frontend/package.json
 COPY quickstart/integration-test/package.json ./quickstart/integration-test/package.json
-RUN bun install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --filter @cn-quickstart/backend
 
 COPY tsconfig.base.json ./
 COPY quickstart/backend-ts/tsconfig.json ./quickstart/backend-ts/tsconfig.json

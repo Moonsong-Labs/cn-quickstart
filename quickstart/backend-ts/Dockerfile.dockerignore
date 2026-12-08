@@ -1,6 +1,7 @@
 **
 !package.json
-!bun.lock
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
 !tsconfig.base.json
 !quickstart/
 !quickstart/backend-ts/
