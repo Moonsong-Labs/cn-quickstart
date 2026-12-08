@@ -1,10 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
-import manifest from '../package.json' with { type: 'json' };
 import { registerBuild } from './commands/build.ts';
 import { registerConsole } from './commands/console.ts';
 import { registerDemo } from './commands/demo.ts';
@@ -128,7 +128,7 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
     })
     .exitOverride()
     .enablePositionalOptions()
-    .version(manifest.version, '-v, --version', 'Show version')
+    .version(readVersion(), '-v, --version', 'Show version')
     .helpCommand('help [command]', 'Show help for a command');
   addSharedOptions(program);
 
@@ -186,6 +186,17 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
       ...(options?.fetch !== undefined ? { fetch: options.fetch } : {}),
     };
   }
+}
+
+/**
+ * Version string from this package's `package.json`, read from disk so it stays aligned with the package.
+ */
+function readVersion(): string {
+  /** Path to `quickstart/cli/package.json`, one directory above this source file. */
+  const path = join(cliDir, '..', 'package.json');
+  /** Parsed package manifest. Only `version` is used. */
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as { version: string };
+  return parsed.version;
 }
 
 /**
