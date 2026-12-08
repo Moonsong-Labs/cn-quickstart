@@ -7,7 +7,8 @@ let
     bun
     dpm
     jdk21
-    nodejs_20
+    nodejs_24
+    (callPackage ./pnpm.nix { })
     typescript
   ] ++ (if ci then [ # these packages should only be installed on CI
     docutils

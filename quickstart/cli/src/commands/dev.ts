@@ -11,7 +11,7 @@ import { runStart } from './stack.ts';
 /**
  * Run the frontend's Vite dev server in the foreground.
  * With `start`, the stack is started first and a failed start does not launch Vite.
- * The child Bun loads `quickstart/.env` itself, which is how `make vite-dev` behaved.
+ * Vite reads `quickstart/.env` itself, through `loadEnv` in `vite.config.ts`.
  */
 export async function runDevFrontend(ctx: CommandContext, start: boolean): Promise<number> {
   if (start) {
@@ -21,7 +21,7 @@ export async function runDevFrontend(ctx: CommandContext, start: boolean): Promi
   }
   /** Checkout whose frontend workspace script is `dev`. */
   const project = projectFromContext(ctx);
-  return loggedRun(ctx.io, ctx.runner, ['bun', 'run', '--filter', 'frontend', 'dev'], {
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'dev'], {
     cwd: project.dir,
     env: definedEnv(ctx.env),
   });

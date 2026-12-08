@@ -46,7 +46,7 @@ gradle-app.setting
 
 .envrc.private
 
-# Bun workspace install at the repository root
+# pnpm workspace
 node_modules/
 
 logs

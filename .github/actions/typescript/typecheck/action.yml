@@ -12,11 +12,9 @@ runs:
         distribution: temurin
         java-version: '21'
     - uses: ./.github/actions/setup/install-dpm
-    - shell: bash
-      run: bun run --filter frontend gen:openapi
     - name: Generate Daml bindings
       shell: bash
       working-directory: quickstart/backend-ts
-      run: bun run codegen:daml
+      run: pnpm run codegen:daml
     - shell: bash
-      run: bun run typecheck
+      run: pnpm run typecheck

@@ -49,18 +49,18 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
 }
 
 /**
- * Install dependencies and build the frontend from the workspace root Bun walks up to.
+ * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  /** Shared environment for both Bun invocations. */
+  /** Shared environment for both pnpm invocations. */
   const env = definedEnv(ctx.env);
   /** Frozen install. A failure stops the build before Vite runs. */
-  const install = await loggedRun(ctx.io, ctx.runner, ['bun', 'install', '--frozen-lockfile'], {
+  const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
     env,
   });
   if (install !== 0) return install;
-  return loggedRun(ctx.io, ctx.runner, ['bun', 'run', '--filter', 'frontend', 'build'], {
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'build'], {
     cwd: dir,
     env,
   });
