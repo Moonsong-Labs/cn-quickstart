@@ -59,7 +59,7 @@ pnpm --version
 
 ### Bun
 
-From the repository root, install the Bun version pinned in `.bun-version`. Bun runs the CLI, the backend, and their tests. `qs doctor` warns when `bun` is missing from `PATH` or `bun --version` differs from that file.
+From the repository root, install the Bun version pinned in `.bun-version`. Bun runs the CLI, the TypeScript backend in `quickstart/backend-ts`, and their tests. `qs doctor` warns when `bun` is missing from `PATH` or `bun --version` differs from that file.
 
 ```bash
 curl -fsSL https://bun.sh/install | bash -s "bun-v$(tr -d '[:space:]' < .bun-version)"
