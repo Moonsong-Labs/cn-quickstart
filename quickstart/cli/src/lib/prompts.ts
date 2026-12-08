@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { createInterface } from 'node:readline';
+import { createInterface, type Interface } from 'node:readline';
 import { askMark, bad, paint, warn } from './style.ts';
 
 /**
@@ -125,17 +125,19 @@ export async function askText(
 
 /**
  * Read answers from the process terminal. `close` must be called so stdin does not keep the process alive.
+ * Nothing reads stdin before the first `readLine`, so a command that asks nothing leaves the keys to its child.
+ * The reader stays in line mode. In raw mode, the terminal sends no SIGINT on Ctrl-C.
  * Lines are queued by a listener that stays attached for the whole session. Subscribing once per question
  * drops lines that readline has already buffered from a pipe.
  */
 export function createStdioPrompt(): PromptIo & { close(): void } {
-  /** Line reader over stdin. It also owns the close event used as end of input. */
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  /** Line reader over stdin, opened by the first `readLine`. Its close event is end of input. */
+  let reader: Interface | undefined;
   /** Lines already received, including a trailing null once the stream has closed. */
   const queued: Array<string | null> = [];
   /** Resolvers for `readLine` calls that arrived before the next line. */
   const waiting: Array<(line: string | null) => void> = [];
-  /** True after the close event. Further closes do not enqueue another null. */
+  /** True after the close event or `close`. Further closes do not enqueue another null. */
   let closed = false;
 
   /**
@@ -149,15 +151,21 @@ export function createStdioPrompt(): PromptIo & { close(): void } {
     else queued.push(line);
   };
 
-  rl.on('line', push);
-  rl.on('close', () => {
-    if (closed) return;
-    closed = true;
-    push(null);
-  });
+  /** Start reading stdin and route its lines and close event to `push`. */
+  const open = (): Interface => {
+    /** Line reader. `terminal: false` keeps stdin out of raw mode. */
+    const rl = createInterface({ input: process.stdin, terminal: false });
+    rl.on('line', push);
+    rl.on('close', () => {
+      if (closed) return;
+      closed = true;
+      push(null);
+    });
+    return rl;
+  };
 
   return {
-    /** Write prompt text to stdout without going through readline, so prompts are not echoed twice. */
+    /** Write prompt text to stdout. */
     write(text: string) {
       process.stdout.write(text);
     },
@@ -166,21 +174,23 @@ export function createStdioPrompt(): PromptIo & { close(): void } {
       process.stderr.write(text);
     },
     /**
-     * Return the next queued line. After close, further calls resolve to null
-     * instead of waiting forever.
+     * Return the next queued line. The first call starts reading stdin.
+     * After close, further calls resolve to null instead of waiting forever.
      */
     readLine() {
       /** Next buffered line, or null if the buffer's next item is end of input. */
       const next = queued.shift();
       if (next !== undefined) return Promise.resolve(next);
       if (closed) return Promise.resolve(null);
+      reader ??= open();
       return new Promise((resolve) => {
         waiting.push(resolve);
       });
     },
-    /** Close stdin so the process can exit after the command finishes. */
+    /** Release stdin so the process can exit after the command finishes. */
     close() {
-      rl.close();
+      closed = true;
+      reader?.close();
     },
   };
 }
