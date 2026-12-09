@@ -4,6 +4,7 @@
 import { type ChildProcess, spawn as spawnChild } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, openSync } from 'node:fs';
+import { constants } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import type { PromptIo } from './prompts.ts';
@@ -46,7 +47,7 @@ export type BackgroundOptions = SpawnOptions & {
 export type Runner = {
   /**
    * Run `cmd` with the terminal attached. Resolves to the child status.
-   * A signal that kills the child with no status becomes 130.
+   * A signal that kills the child gives 128 plus the signal number, as in a shell.
    */
   run(cmd: string[], opts: SpawnOptions): Promise<number>;
   /** Run `cmd` and collect both streams. Does not attach them to the terminal. */
@@ -106,14 +107,25 @@ async function started(
   return child;
 }
 
-/** Status once the child and its streams close. 130 when a signal stopped it. */
+/**
+ * Status of a finished child as a shell reports it: the exit code, or 128 plus the signal number.
+ * `util.convertProcessSignalToExitCode` does the same, but only from Node.js 24.14.
+ */
+function shellStatus(code: number | null, signal: NodeJS.Signals | null): number {
+  if (signal !== null) return 128 + constants.signals[signal];
+  return code ?? 1;
+}
+
+/** Status once the child and its streams close, from `shellStatus`. */
 function closed(child: ChildProcess): Promise<number> {
   if (child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve(child.exitCode ?? 130);
+    return Promise.resolve(shellStatus(child.exitCode, child.signalCode));
   }
   return new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('close', (code: number | null) => resolve(code ?? 130));
+    child.once('close', (code: number | null, signal: NodeJS.Signals | null) =>
+      resolve(shellStatus(code, signal)),
+    );
   });
 }
 

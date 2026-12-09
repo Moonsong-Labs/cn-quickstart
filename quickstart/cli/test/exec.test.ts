@@ -56,6 +56,12 @@ describe('dryRunRunner', () => {
   });
 });
 
+describe('realRunner run', () => {
+  test('returns 128 plus the signal number when a signal kills the child', async () => {
+    expect(await realRunner().run(['sh', '-c', 'kill -TERM $$'], { cwd: '/' })).toBe(143);
+  });
+});
+
 describe('realRunner background', () => {
   test('appends the child output to the file', async () => {
     const dir = await tempDir();
