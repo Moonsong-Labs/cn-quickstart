@@ -1,11 +1,11 @@
-import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { awaitCompletion } from '@canton-network/core-ledger-client';
-import { readApplicationConfig } from '../src/config/application';
-import { AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
+import { beforeAll, expect, test } from 'vitest';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // The SDK waits up to one second per idle completion poll; bound the number of polls.

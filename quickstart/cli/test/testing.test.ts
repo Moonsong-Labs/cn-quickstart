@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'vitest';
 import { runDevFrontend } from '../src/commands/dev.ts';
 import { runBrowsers, runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
 import type { CommandContext } from '../src/lib/context.ts';

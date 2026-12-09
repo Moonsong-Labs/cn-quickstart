@@ -7,34 +7,35 @@
     "@canton-network/core-ledger-client": "2.0.0",
     "@canton-network/core-ledger-client-types": "2.0.0",
     "@daml/types": "3.7.2",
+    "@elysia/node": "1.4.7",
     "@elysiajs/openapi": "1.4.15",
     "@mojotech/json-type-validation": "3.1.0",
     "elysia": "1.4.30",
     "jose": "6.2.13",
     "openid-client": "6.8.8",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "srvx": "0.11.22"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",
-    "@types/bun": "1.4.4",
+    "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
     "openapi-types": "12.1.3",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   },
   "scripts": {
-    "dev": "bun --watch src/server.ts",
-    "start": "bun src/server.ts",
-    "test": "bun test ./test",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "test": "vitest run --project unit",
     "typecheck": "tsc --noEmit",
-    "build": "bun run codegen:daml && bun run build:bundle",
-    "start:prod": "bun dist/server.js",
+    "build": "pnpm run codegen:daml && pnpm run typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "test:integration": "bun --no-env-file integration/run.ts",
-    "codegen:daml": "cd ../daml/licensing && dpm build && rm -rf ../../backend-ts/build/generated-daml-bindings && dpm codegen-js && cd ../../backend-ts && bun --no-env-file scripts/link-daml-bindings.ts",
-    "build:bundle": "bun run typecheck && bun build src/server.ts --target bun --outdir dist --sourcemap=external",
-    "test:integration:backward-compatibility": "bun --no-env-file test ./integration/backward-compatibility"
+    "test:integration": "node integration/main.ts",
+    "codegen:daml": "cd ../daml/licensing && dpm build && rm -rf ../../backend-ts/build/generated-daml-bindings && dpm codegen-js && cd ../../backend-ts && node scripts/link-daml-bindings.ts",
+    "test:integration:backward-compatibility": "vitest run --project backward-compatibility"
   }
 }

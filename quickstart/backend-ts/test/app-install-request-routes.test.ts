@@ -1,8 +1,8 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
 import { Pool } from 'pg';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { appDependencies } from './fixtures/dependencies';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 /** Keeps the test pools available for cleanup after each request scenario. */
 const pools: Pool[] = [];
@@ -13,7 +13,7 @@ function setup(rows: object[]) {
   const pool = new Pool();
   pools.push(pool);
   /** Captures the SQL and returns rows in the same shape as PQS. */
-  const query = spyOn(pool, 'query').mockResolvedValue({ rows } as never);
+  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
   /** Uses the built-in provider login to register the test tenants. */
   const application = readApplicationConfig({
     AUTH_MODE: 'shared-secret',
@@ -35,7 +35,7 @@ function setup(rows: object[]) {
     expect(response.status).toBe(302);
     /** The browser cookie contains the session issued by the login handler. */
     const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toStartWith('JSESSIONID=');
+    expect(cookie).toMatch(/^JSESSIONID=/);
     return cookie;
   };
 
@@ -191,7 +191,7 @@ test.each(['query', 'decode'] as const)(
       );
 
     const cookie = await login('app-provider');
-    const log = spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const response = await app.handle(
         new Request('http://localhost/app-install-requests', { headers: { cookie } }),

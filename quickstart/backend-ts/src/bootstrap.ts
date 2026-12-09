@@ -1,10 +1,10 @@
 import { Pool } from 'pg';
-import { createApp } from './app';
-import { readApplicationConfig } from './config/application';
-import { loadConfig } from './config/env';
-import { readPostgresConfig } from './config/postgres';
-import { connectLedger } from './integrations/ledger/connect';
-import { LedgerApiError } from './integrations/ledger/error';
+import { createApp } from './app.ts';
+import { readApplicationConfig } from './config/application.ts';
+import { loadConfig } from './config/env.ts';
+import { readPostgresConfig } from './config/postgres.ts';
+import { connectLedger } from './integrations/ledger/connect.ts';
+import { LedgerApiError } from './integrations/ledger/error.ts';
 
 /**
  * Loads configuration, connects to the Ledger, and verifies that the authenticated user

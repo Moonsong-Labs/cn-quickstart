@@ -1,15 +1,15 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { readPostgresConfig } from '../src/config/postgres';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { readPostgresConfig } from '../src/config/postgres.ts';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../src/daml/licensing';
-import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
+} from '../src/daml/licensing.ts';
+import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
 
 const schema = `pqs_fixture_${randomUUID().replaceAll('-', '')}`;
 const config = readPostgresConfig();

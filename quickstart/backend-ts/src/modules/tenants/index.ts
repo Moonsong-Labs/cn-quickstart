@@ -18,12 +18,12 @@ export type OidcTenant = TenantIdentity & {
 
 /** Reports registration input the administrator can correct, including a conflict with saved data. */
 export class TenantRegistrationError extends Error {
+  readonly status: 400 | 409;
+
   /** Associates a correctable registration failure with its HTTP status and message. */
-  constructor(
-    readonly status: 400 | 409,
-    message: string,
-  ) {
+  constructor(status: 400 | 409, message: string) {
     super(message);
+    this.status = status;
   }
 }
 

@@ -7,11 +7,11 @@ SHELL := /usr/bin/env bash
 # Set default goal to 'help' if no target is specified
 .DEFAULT_GOAL := help
 
-QS := bun --no-env-file cli/src/main.ts
+QS := node cli/src/main.ts
 SETUP_COMMAND := $(QS) setup
 # Parent of this Makefile. package.json and pnpm-lock.yaml live here, and qs imports those packages.
 REPO_ROOT := $(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST))))/..)
-# Frozen install of that lockfile. setup and build run it before qs, which cannot start without the packages.
+# Frozen install of that lockfile. Targets that can run first run it before qs, which cannot start without the packages.
 INSTALL_WORKSPACE := cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile
 
 # Build targets
@@ -34,10 +34,12 @@ build-daml: ## Build the Daml model
 
 .PHONY: docker-available
 docker-available: ## Check if Docker CLI exists and is running
+	$(INSTALL_WORKSPACE)
 	$(QS) doctor
 
 .PHONY: check-docker
 check-docker: ## Check Docker and Docker Compose versions
+	$(INSTALL_WORKSPACE)
 	$(QS) doctor
 
 .PHONY: test

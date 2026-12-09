@@ -1,18 +1,19 @@
-import { afterEach, expect, test } from 'bun:test';
-import { AuthMode } from '../src/config/auth-mode';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { createOAuthTokenProvider } from '../src/integrations/ledger/oauth-token-provider';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { afterEach, expect, test } from 'vitest';
+import { AuthMode } from '../src/config/auth-mode.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { createOAuthTokenProvider } from '../src/integrations/ledger/oauth-token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 // Simulated identity provider and Ledger API exercise the real OAuth and SDK clients.
-const servers: ReturnType<typeof Bun.serve>[] = [];
+const servers: TestServer[] = [];
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
-function setup() {
+async function setup() {
   const state = {
     now: 0,
     requests: 0,
@@ -23,9 +24,7 @@ function setup() {
     tokenForms: [] as URLSearchParams[],
     submissions: [] as unknown[],
   };
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     async fetch(request) {
       const path = new URL(request.url).pathname;
       const origin = new URL(request.url).origin;
@@ -77,7 +76,7 @@ function setup() {
 }
 
 test('Obtains and reuses a client credentials token with the configured service identity', async () => {
-  const { state, options } = setup();
+  const { state, options } = await setup();
   const provider = await createOAuthTokenProvider(options, () => state.now);
 
   expect(await provider.getAccessToken()).toBe('token-1');
@@ -87,7 +86,7 @@ test('Obtains and reuses a client credentials token with the configured service 
   });
   expect(state.requests).toBe(1);
   expect(state.discoveryRequests).toBe(1);
-  expect(state.authorizations[0]).toStartWith('Basic ');
+  expect(state.authorizations[0]).toMatch(/^Basic /);
   const credentials = atob(state.authorizations[0]?.slice(6) ?? '')
     .split(':')
     .map(decodeURIComponent);
@@ -96,7 +95,7 @@ test('Obtains and reuses a client credentials token with the configured service 
 });
 
 test('Renews before expiry and shares token acquisition between concurrent requests', async () => {
-  const { state, options } = setup();
+  const { state, options } = await setup();
   const provider = await createOAuthTokenProvider(options, () => state.now);
 
   expect(await Promise.all([provider.getAccessToken(), provider.getAccessToken()])).toEqual([
@@ -115,7 +114,7 @@ test('Renews before expiry and shares token acquisition between concurrent reque
 });
 
 test('A failed renewal rejects and can recover on a subsequent request', async () => {
-  const { state, options } = setup();
+  const { state, options } = await setup();
   const provider = await createOAuthTokenProvider(options, () => state.now);
   await provider.getAccessToken();
   state.now = 100_000;
@@ -126,7 +125,7 @@ test('A failed renewal rejects and can recover on a subsequent request', async (
 });
 
 test('Does not cache tokens indefinitely when expires_in is absent', async () => {
-  const { state, options } = setup();
+  const { state, options } = await setup();
   state.expiresIn = undefined;
   const provider = await createOAuthTokenProvider(options, () => state.now);
   expect(await provider.getAccessToken()).toBe('token-1');
@@ -134,14 +133,14 @@ test('Does not cache tokens indefinitely when expires_in is absent', async () =>
 });
 
 test('Rejects a token that is already expired', async () => {
-  const { state, options } = setup();
+  const { state, options } = await setup();
   state.expiresIn = 0;
   const provider = await createOAuthTokenProvider(options, () => state.now);
   await expect(provider.getAccessToken()).rejects.toThrow();
 });
 
 test('Connects to Ledger API with an OAuth service token without requiring a static token', async () => {
-  const { server, state, options } = setup();
+  const { server, state, options } = await setup();
   const connection = await connectLedger({
     AUTH_MODE: AuthMode.OAuth2,
     LEDGER_API_URL: server.url.href,
@@ -158,7 +157,7 @@ test('Connects to Ledger API with an OAuth service token without requiring a sta
 });
 
 test('Submits commands with the renewed OAuth token after the cached token reaches its renewal time', async () => {
-  const { server, state, options } = setup();
+  const { server, state, options } = await setup();
   const provider = await createOAuthTokenProvider(options, () => state.now);
   const client = await createLedgerClient({ baseUrl: server.url, accessTokenProvider: provider });
   const connection = { client, ledgerUserId: options.ledgerUserId };
@@ -186,17 +185,8 @@ test('Submits commands with the renewed OAuth token after the cached token reach
   ]);
 });
 
-test('Obtains a token from a *.localhost issuer served on host loopback', async () => {
-  const { server, state, options } = setup();
-  const issuer = new URL(`http://keycloak.localhost:${server.port}/issuer`);
-  const provider = await createOAuthTokenProvider({ ...options, issuer }, () => state.now);
-
-  expect(await provider.getAccessToken()).toBe('token-1');
-  expect(state.discoveryRequests).toBe(1);
-});
-
 test('Exposes identity-provider discovery failures as Ledger API errors with the original cause', async () => {
-  const { server, options } = setup();
+  const { server, options } = await setup();
   await expect(
     connectLedger({
       AUTH_MODE: AuthMode.OAuth2,

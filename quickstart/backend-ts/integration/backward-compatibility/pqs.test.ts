@@ -1,24 +1,25 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
+import { afterAll, beforeAll, expect, test } from 'vitest';
 import {
   AllocationRequest,
   AllocationRequestView,
-} from '../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
+} from '../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../../src/daml/licensing';
-import { findActiveById, listActive } from '../../src/integrations/pqs/contracts';
-import { findActiveLicenses } from '../../src/modules/licenses';
-import { run } from '../run';
-import { seedFixtures } from './fixtures';
+} from '../../src/daml/licensing.ts';
+import { findActiveById, listActive } from '../../src/integrations/pqs/contracts.ts';
+import { findActiveLicenses } from '../../src/modules/licenses/index.ts';
+import { run } from '../run.ts';
+import { seedFixtures } from './fixtures.ts';
 
 interface WireContract {
   contractId: string;
@@ -93,7 +94,7 @@ beforeAll(async () => {
     })) !== 'healthy\n'
   ) {
     if (Date.now() >= deadline) throw new Error('Parity PostgreSQL did not become healthy');
-    await Bun.sleep(250);
+    await sleep(250);
   }
   const address = (await run(['docker', 'port', container, '5432/tcp'], { capture: true })).trim();
   const port = Number(address.split(':').at(-1));

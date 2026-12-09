@@ -1,15 +1,16 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
-import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { LedgerApiError } from '../src/integrations/ledger/error';
-import { exerciseChoice } from '../src/integrations/ledger/exercise';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
+import { afterEach, expect, test, vi } from 'vitest';
+import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger.ts';
+import { AppInstall, AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { LedgerApiError } from '../src/integrations/ledger/error.ts';
+import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 // Real SDK and generated bindings, with simulated participant HTTP responses.
-const servers: ReturnType<typeof Bun.serve>[] = [];
+const servers: TestServer[] = [];
 const accept = AppInstallRequest.AppInstallRequest_Accept;
 /** Default generated accept-choice input exercised by the tests. */
 const options = {
@@ -52,9 +53,7 @@ async function setup(
 ) {
   const state = { requests: [] as { path: string; authorization: string | null; body: unknown }[] };
   const failure = { code: 'PERMISSION_DENIED', cause: 'Simulated missing ActAs permission' };
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path === '/v2/version') return Response.json({ version: '3.5.2' });
@@ -91,7 +90,7 @@ async function setup(
 }
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
 test('Encodes the generated choice, authenticates and returns its decoded contract ID', async () => {
@@ -285,9 +284,9 @@ test('Cancels a choice request on HTTP timeout without resubmitting', async () =
   /** Preserves native cancellation while shortening only the timeout created by the command. */
   const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
   /** Checks the production deadline while substituting a short native timeout for this test. */
-  const timeout = spyOn(AbortSignal, 'timeout').mockImplementation(() =>
-    nativeTimeout(testTimeoutMs),
-  );
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation(() => nativeTimeout(testTimeoutMs));
 
   try {
     await expect(exerciseChoice(connection, options)).rejects.toMatchObject({

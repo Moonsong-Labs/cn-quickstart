@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
 import { formatEventTime, logFileFor, parseEvent, runCapture } from '../src/commands/capture.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { scriptedIo } from './io.ts';

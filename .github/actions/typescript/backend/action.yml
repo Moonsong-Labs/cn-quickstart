@@ -4,7 +4,7 @@ description: Checks, builds, and tests the TypeScript backend.
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup/bun
+    - uses: ./.github/actions/setup/pnpm
     - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
       with:
         distribution: temurin

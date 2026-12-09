@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'vitest';
 import { expandEnvValue, parseDotEnv, upsertEnvFile } from '../src/lib/env.ts';
 
 /** Key order used when an empty or partial file is updated. Later tests rely on this order. */

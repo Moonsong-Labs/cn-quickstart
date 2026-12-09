@@ -81,7 +81,7 @@ Gradle
 Gradle builds the Java backend and Daml contracts.
 The backend uses Transcode-generated classes from DAR files to interact with the Ledger API.
 
-**Build helpers** (Gradle plugins in ``buildSrc/src/main/kotlin/``, and the Bun CLI):
+**Build helpers** (Gradle plugins in ``buildSrc/src/main/kotlin/``, and the Node.js CLI):
 
 .. list-table::
    :header-rows: 1

@@ -14,7 +14,7 @@ Do not comment on formatting or import order. Biome enforces both in CI.
 
 ## Showing the bug
 
-For a blocker or a should-fix, show how the bug happens when that is clearer than describing it: the input or sequence of steps that triggers it, what happens, and what should happen instead. Where the area has a test suite, write it as a test that fails on this PR: a Daml Script in `quickstart/daml/licensing-tests`, a `bun test` case in `quickstart/cli/test`, or a Playwright step. Keep it to the few lines that reproduce the bug. Skip it for nits, and when a one-line explanation already makes the bug obvious.
+For a blocker or a should-fix, show how the bug happens when that is clearer than describing it: the input or sequence of steps that triggers it, what happens, and what should happen instead. Where the area has a test suite, write it as a test that fails on this PR: a Daml Script in `quickstart/daml/licensing-tests`, a Vitest case in `quickstart/cli/test`, or a Playwright step. Keep it to the few lines that reproduce the bug. Skip it for nits, and when a one-line explanation already makes the bug obvious.
 
 ## Whole repository
 
@@ -43,7 +43,7 @@ Copied from upstream Splice. Only check that the versions match the Splice relea
 
 ## CLI: `quickstart/cli/**`
 
-- Bun and TypeScript. External processes go through `src/lib/exec.ts`, never a raw `Bun.spawn` or `child_process`.
+- Node.js and TypeScript. External processes go through `src/lib/exec.ts`, never a raw `child_process` call.
 - Exit codes are part of the interface: `0` success, `1` failure, `2` bad usage. Flag a changed exit code that no test covers.
 - New commands and flags need tests in `quickstart/cli/test/`. Snapshot fixtures change only when the output is meant to change.
 

@@ -6,7 +6,7 @@ description: >-
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup/bun
+    - uses: ./.github/actions/setup/pnpm
     - shell: bash
       run: pnpm --filter frontend run build
     - shell: bash

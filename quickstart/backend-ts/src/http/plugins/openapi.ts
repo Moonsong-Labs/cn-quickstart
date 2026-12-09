@@ -10,7 +10,7 @@ import {
   listAppInstallsOperation,
   rejectAppInstallRequestOperation,
   rejectAppInstallRequestPath,
-} from '../routes/app-installations';
+} from '../routes/app-installations.ts';
 
 export function createApiDocumentation() {
   return openapi({

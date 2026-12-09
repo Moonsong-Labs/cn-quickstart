@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test';
-import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
-import { createApp } from '../src/app';
-import { createAdminBearerVerifier } from '../src/auth/admin-bearer';
-import { readApplicationConfig } from '../src/config/application';
-import { appDependencies } from './fixtures/dependencies';
+import { type CryptoKey, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { createAdminBearerVerifier } from '../src/auth/admin-bearer.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
+import { startServer } from './fixtures/server.ts';
 
 /** Matches the audience and client used by LocalNet onboarding. */
 const onboardingBearer = {
@@ -17,9 +18,7 @@ test('Tenant administration accepts only a valid bearer for the configured audie
   const jwk = { ...(await exportJWK(trusted.publicKey)), kid: 'active', alg: 'RS256' };
   let requests = 0;
   let tenantAvailable = false;
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     /** Publishes only the trusted signing key at the discovered JWKS endpoint. */
     fetch(request) {
       const url = new URL(request.url);
@@ -179,7 +178,7 @@ test('Tenant administration accepts only a valid bearer for the configured audie
     expect(remaining).toContainEqual(expect.objectContaining({ tenantId: 'customer-web' }));
     expect(remaining).toContainEqual(expect.objectContaining({ tenantId: 'AppProvider' }));
   } finally {
-    server.stop(true);
+    await server.stop();
   }
 });
 
@@ -193,9 +192,7 @@ test('Administrative bearer during JWKS rotation verifies tokens without kid', a
     { ...(await exportJWK(previous.publicKey)), alg: 'RS256', kid: 'previous' },
     { ...(await exportJWK(current.publicKey)), alg: 'RS256', kid: 'current' },
   ];
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     /** Publishes both signing keys during the issuer's rotation window. */
     fetch(request) {
       const url = new URL(request.url);
@@ -265,6 +262,6 @@ test('Administrative bearer during JWKS rotation verifies tokens without kid', a
       notYetValid: 401,
     });
   } finally {
-    server.stop(true);
+    await server.stop();
   }
 });

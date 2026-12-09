@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runInstallRequest } from '../src/commands/demo.ts';
@@ -109,7 +109,7 @@ describe('runBuild', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context } = await ctx(runner);
@@ -310,7 +310,7 @@ describe('runClean', () => {
       },
       /** No background child. This clean path does not detach a process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context } = await ctx(runner);
@@ -343,7 +343,7 @@ describe('runClean', () => {
       },
       /** No background child. This clean path does not detach a process. */
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context, noted } = await ctx(runner);
@@ -436,7 +436,7 @@ describe('runClean', () => {
         return (async function* empty() {})();
       },
       background() {
-        return { stop() {}, exited: Promise.resolve(0) };
+        return Promise.resolve({ stop() {} });
       },
     };
     const { context } = await ctx(runner);

@@ -1,9 +1,10 @@
 {
   "name": "cn-quickstart",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@12.25.1",
   "scripts": {
-    "qs": "bun --no-env-file quickstart/cli/src/main.ts",
+    "qs": "node quickstart/cli/src/main.ts",
     "typecheck": "pnpm --recursive --no-bail run typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."

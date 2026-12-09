@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
-import { resolveSharedSecretUser } from '../src/auth/shared-secret-user';
-import { readApplicationConfig } from '../src/config/application';
+import { expect, test } from 'vitest';
+import { resolveSharedSecretUser } from '../src/auth/shared-secret-user.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
 
 test('Resolves shared-secret identities using the tenant that owns the username', () => {
   const { appProvider } = readApplicationConfig({ APP_PROVIDER_PARTY: 'provider::123' });

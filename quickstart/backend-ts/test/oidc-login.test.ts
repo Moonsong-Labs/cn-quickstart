@@ -1,14 +1,13 @@
-import { expect, test } from 'bun:test';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { appDependencies } from './fixtures/dependencies';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
+import { startServer } from './fixtures/server.ts';
 
 test('The provider login link starts a fresh public-client PKCE request after discovery', async () => {
   let available = false;
   let discoveries = 0;
-  const provider = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const provider = await startServer({
     fetch(request) {
       const url = new URL(request.url);
       if (url.pathname !== '/tenant/.well-known/openid-configuration')
@@ -82,6 +81,6 @@ test('The provider login link starts a fresh public-client PKCE request after di
       (await createApp(appDependencies).handle(new Request('http://localhost/login-links'))).status,
     ).toBe(404);
   } finally {
-    provider.stop(true);
+    await provider.stop();
   }
 });

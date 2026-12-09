@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { expect, test } from 'bun:test';
+import { expect, test } from 'vitest';
 import { selectedItem } from '../src/lifecycle/selection';
 import type { AppInstallUnified } from '../src/types';
 

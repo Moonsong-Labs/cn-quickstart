@@ -37,7 +37,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. You also need `make`. CI installs the same Node.js, pnpm, and Bun versions, JDK, and dpm, and `make build` runs Gradle and `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
+Install these tools on the host before the first build. You also need `make`. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `make build` runs Gradle and `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix install. The toolchain for this repository is the host install below.
 
@@ -47,9 +47,9 @@ Install Docker Engine 27.0.0 or newer and Docker Compose 2.27.0 or newer (`docke
 
 ### Node.js and pnpm
 
-Install the Node.js major version pinned in `.nvmrc`, from <https://nodejs.org/en/download> or with a version manager that reads `.nvmrc`, such as `nvm install`. pnpm and the frontend build run on Node.js.
+Install Node.js 24.12.0 or a later 24.x release, from <https://nodejs.org/en/download> or with a version manager that reads `.nvmrc`, such as `nvm install`. Node.js runs the CLI, the backend, and their tests.
 
-From the repository root, enable pnpm through Corepack, which ships with that Node.js version. Corepack then runs the pnpm version pinned in the `packageManager` field of `package.json`. pnpm installs the workspace packages:
+From the repository root, enable pnpm through Corepack, which ships with that Node.js version. Corepack then runs the pnpm version pinned in the `packageManager` field of `package.json`:
 
 ```bash
 corepack enable pnpm
@@ -57,19 +57,9 @@ node --version
 pnpm --version
 ```
 
-### Bun
+The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong entry point, and pnpm then fails with `Cannot find module .../bin/pnpm.cjs`. Corepack keeps that install after a Node.js upgrade. To repair it, upgrade Node.js, then run `corepack cache clean`.
 
-From the repository root, install the Bun version pinned in `.bun-version`. Bun runs the CLI, the TypeScript backend in `quickstart/backend-ts`, and their tests. `qs doctor` warns when `bun` is missing from `PATH` or `bun --version` differs from that file.
-
-```bash
-curl -fsSL https://bun.sh/install | bash -s "bun-v$(tr -d '[:space:]' < .bun-version)"
-```
-
-The installer places the `bun` binary in `~/.bun/bin`. Add that directory to `PATH` when the installer asks, then open a new shell and check the version:
-
-```bash
-bun --version
-```
+`qs doctor` warns when `node` or `pnpm` is missing from `PATH` or fails, or when a version differs from its pin.
 
 ### JDK 21
 
@@ -101,13 +91,13 @@ That prints `3.7.3`. `dpm --version` prints the dpm CLI version, a different num
 
 ### Check the install
 
-From `quickstart/`, with `bun` already on `PATH`:
+From `quickstart/`, with `node` and `pnpm` already on `PATH`:
 
 ```bash
 make check-docker
 ```
 
-That target runs `qs doctor` through `bun` (`quickstart/Makefile`). Without `bun` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing Bun, dpm, or JDK is a warning. `make build` needs those three, Node.js, and pnpm.
+That target installs the workspace with pnpm, then runs `qs doctor` through `node` (`quickstart/Makefile`). Without `node` and `pnpm` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing dpm or JDK is a warning, and `make build` needs both.
 
 ## Quickstart
 
@@ -143,7 +133,7 @@ You may change this later by running `make setup`.
 ## LocalNet only
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
-This needs Docker, `git`, and [Node.js, pnpm, and Bun](#setup): no `make setup`, no `make build`, and no JDK or dpm.
+This needs Docker, `git`, and [Node.js and pnpm](#setup): no `make setup`, no `make build`, and no JDK or dpm.
 The make targets call `qs localnet start|stop|clean|status`, so they read `LOCALNET_DIR` and `MODULES_DIR` from the shell, `.env` and `.env.local` like every other `qs` command.
 Compose settings such as `COMPOSE_PROJECT_NAME`, `HOST_BIND_IP` and `DB_PORT` come only from the shell, because this stack does not load `.env` or `.env.local`.
 `start-localnet` fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.

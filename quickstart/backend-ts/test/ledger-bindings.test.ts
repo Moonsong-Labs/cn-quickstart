@@ -1,11 +1,11 @@
-import { expect, test } from 'bun:test';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
+import { expect, test } from 'vitest';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../src/daml/licensing';
+} from '../src/daml/licensing.ts';
 
 const installation = {
   provider: 'provider::test',

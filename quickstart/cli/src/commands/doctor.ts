@@ -59,17 +59,48 @@ export function javaMajor(text: string): number | null {
   return Number.parseInt(match[1], 10);
 }
 
+/** A tool version pinned in the workspace root, and the file that pins it. */
+type Pin = { version: string; file: string };
+
 /**
- * Read `.bun-version` from the checkout's parent, which is the workspace root in this repo.
+ * Read `file` from the checkout's parent, which is the workspace root in this repo.
  * Returns null when the file is absent.
  */
-function pinnedBun(projectDir: string): string | null {
+function readRootFile(projectDir: string, file: string): string | null {
   try {
-    return readFileSync(join(projectDir, '..', '.bun-version'), 'utf8').trim();
+    return readFileSync(join(projectDir, '..', file), 'utf8');
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
     throw error;
   }
+}
+
+/** Node.js version from `.nvmrc`. Null when the file is absent. */
+function pinnedNode(projectDir: string): Pin | null {
+  const version = readRootFile(projectDir, '.nvmrc')?.trim();
+  return version ? { version, file: '.nvmrc' } : null;
+}
+
+/**
+ * pnpm version from `packageManager` in `package.json`, without a `+sha` suffix.
+ * Null when the file is absent or pins another package manager.
+ */
+function pinnedPnpm(projectDir: string): Pin | null {
+  const manifest = readRootFile(projectDir, 'package.json');
+  if (manifest === null) return null;
+  const packageManager = (JSON.parse(manifest) as { packageManager?: unknown }).packageManager;
+  const match = typeof packageManager === 'string' ? /^pnpm@([^+]+)/.exec(packageManager) : null;
+  return match?.[1] ? { version: match[1], file: 'package.json' } : null;
+}
+
+/**
+ * True when `have` is the pinned version or a release under it, so `24` covers `v24.23.0`.
+ * A leading `v` on either side is ignored.
+ */
+function matchesPin(have: string, pinned: string): boolean {
+  const version = have.replace(/^v/, '');
+  const pin = pinned.replace(/^v/, '');
+  return version === pin || version.startsWith(`${pin}.`);
 }
 
 /**
@@ -119,7 +150,8 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
     checks.push({ kind: 'ok', name: '.env.local', detail: project.settings.partyHint });
   }
 
-  checks.push(await toolVersion(ctx, 'Bun', ['bun', '--version'], pinnedBun(dir)));
+  checks.push(await toolVersion(ctx, 'Node.js', ['node', '--version'], pinnedNode(dir)));
+  checks.push(await toolVersion(ctx, 'pnpm', ['pnpm', '--version'], pinnedPnpm(dir)));
   checks.push(await dpmSdkCheck(ctx, dir));
   checks.push(await dpmCliCheck(ctx));
   checks.push(await javaCheck(ctx));
@@ -175,24 +207,27 @@ function versionCheck(name: string, captured: Captured, minimum: string): Check 
 }
 
 /**
- * Advisory version probe. A missing tool is a warning.
- * When `expected` is set, a different installed version is also a warning.
+ * Advisory version probe. A missing tool is a warning, and so is a tool that fails, with its reason.
+ * When `pin` is set, an installed version that `matchesPin` rejects is also a warning.
  */
 async function toolVersion(
   ctx: CommandContext,
   name: string,
   cmd: string[],
-  expected: string | null,
+  pin: Pin | null,
 ): Promise<Check> {
   /** Probe result. Status 127 means the executable is not on `PATH`. */
   const result = await ctx.runner.capture(cmd, { cwd: ctx.cwd });
-  if (result.code !== 0) {
+  if (result.code === 127) {
     return { kind: 'warn', name, detail: 'not found on PATH' };
   }
-  /** First line of the version output. Bun prints the number alone. */
+  if (result.code !== 0) {
+    return { kind: 'warn', name, detail: failureReason(result, 'version') };
+  }
+  /** First line of the version output. Node.js and pnpm print the number alone. */
   const have = (result.stdout || result.stderr).trim().split(/\r?\n/)[0] ?? '';
-  if (expected !== null && have !== expected) {
-    return { kind: 'warn', name, detail: `${have} (pinned ${expected} in .bun-version)` };
+  if (pin !== null && !matchesPin(have, pin.version)) {
+    return { kind: 'warn', name, detail: `${have} (pinned ${pin.version} in ${pin.file})` };
   }
   return { kind: 'ok', name, detail: have };
 }
@@ -222,7 +257,7 @@ async function dpmSdkCheck(ctx: CommandContext, projectDir: string): Promise<Che
     return { kind: 'warn', name: 'Daml SDK', detail: 'not found on PATH' };
   }
   if (result.code !== 0) {
-    return { kind: 'warn', name: 'Daml SDK', detail: activeSdkFailure(result) };
+    return { kind: 'warn', name: 'Daml SDK', detail: failureReason(result, 'active SDK') };
   }
   /** First line. `dpm version --active` prints the version alone, installed or not. */
   const have = (result.stdout || result.stderr).trim().split(/\r?\n/)[0] ?? '';
@@ -319,15 +354,18 @@ function spawnFailure(bin: string, error: unknown): string {
 }
 
 /**
- * First error line from a failed `dpm version --active`.
- * Drops a leading `Error:` so the checklist shows dpm's reason, not "not found on PATH".
+ * Reason a probe failed: its first line that names an error, else its first line, without a
+ * leading `Error:`. Node.js prints the location of an uncaught throw before the `Error:` line.
+ * With no output, the reason is that the `what` could not be read.
  */
-function activeSdkFailure(result: Captured): string {
+function failureReason(result: Captured, what: string): string {
   /** stderr first. A usage dump on stdout is not the reason. */
-  const line = (result.stderr || result.stdout).trim().split(/\r?\n/)[0] ?? '';
-  /** Reason without the `Error:` prefix dpm prints. */
+  const lines = (result.stderr || result.stdout).trim().split(/\r?\n/);
+  /** Line that names the error, else the first line. */
+  const line = lines.find((text) => /^\w*Error\b/.test(text)) ?? lines[0] ?? '';
+  /** Reason without the `Error:` prefix. */
   const text = line.replace(/^Error:\s*/, '');
-  if (text.length === 0) return `could not read the active SDK (exit ${result.code})`;
+  if (text.length === 0) return `could not read the ${what} (exit ${result.code})`;
   return text;
 }
 

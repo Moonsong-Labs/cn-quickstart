@@ -1,8 +1,8 @@
 import type { LedgerClient } from '@canton-network/core-ledger-client';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import type { Choice, ContractId } from '@daml/types';
-import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger';
-import { LedgerApiError } from './error';
+import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger.ts';
+import { LedgerApiError } from './error.ts';
 
 /** Couples a generated choice and typed arguments with its contract, parties, and disclosures. */
 interface ExerciseOptions<T extends object, C, R, K> {

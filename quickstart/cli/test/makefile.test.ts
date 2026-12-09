@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { runCli } from '../src/main.ts';
+import { afterEach, describe, expect, test } from 'vitest';
+import { runCli } from '../src/cli.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
@@ -60,7 +60,7 @@ function targetRecipe(makefile: string, target: string): string[] {
 }
 
 describe('Makefile workspace install', () => {
-  test('setup and build install the root workspace before qs', () => {
+  test('targets that can run first on a fresh clone install the root workspace before qs', () => {
     /** Makefile next to this package. The install is a Make recipe, not a qs command. */
     const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
     /** Assignment of the workspace root. It is derived from this Makefile, not from the shell cwd. */
@@ -69,8 +69,8 @@ describe('Makefile workspace install', () => {
     /** Assignment of the install command. It uses the frozen lockfile at that root. */
     const install = /^INSTALL_WORKSPACE := (.+)$/m.exec(makefile)?.[1];
     expect(install).toBe('cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile');
-    /** Targets that start qs, and therefore need the packages on disk first. */
-    for (const target of ['setup', 'build'] as const) {
+    /** Targets that can run first on a fresh clone. qs cannot start before the install. */
+    for (const target of ['setup', 'build', 'check-docker', 'docker-available'] as const) {
       /** Recipe for this target. The install is the first line, and qs follows it. */
       const recipe = targetRecipe(makefile, target);
       expect(recipe[0], target).toBe('$(INSTALL_WORKSPACE)');

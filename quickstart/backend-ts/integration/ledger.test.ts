@@ -1,12 +1,12 @@
-import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { createApplication } from '../src/bootstrap';
-import { readApplicationConfig } from '../src/config/application';
-import { AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { beforeAll, expect, test } from 'vitest';
+import { createApplication } from '../src/bootstrap.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 
 const INTEGRATION_TIMEOUT_MS = 30_000;
 let connection: Awaited<ReturnType<typeof connectLedger>>;
