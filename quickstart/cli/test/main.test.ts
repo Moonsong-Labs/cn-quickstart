@@ -1,7 +1,8 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +103,25 @@ describe('runCli', () => {
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
       'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\nTEST_MODE=off',
     );
+  });
+
+  test('piped answers end qs while the pipe stays open', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    /** qs on a stdin pipe that stays open. The abort signal stops a qs that waits for the pipe to close. */
+    const qs = spawn(
+      process.execPath,
+      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
+      {
+        env: { ...process.env, USER: '', USERNAME: '' },
+        stdio: ['pipe', 'ignore', 'ignore'],
+        signal: AbortSignal.timeout(4_000),
+      },
+    );
+    qs.stdin.write('n\nApp-User-1\nn\n');
+    /** Exit code. `once` rejects with an AbortError when qs is still running at the timeout. */
+    const [status] = await once(qs, 'exit');
+    qs.stdin.destroy();
+    expect(status).toBe(0);
   });
 
   test('shared flags before the command name reach setup', async () => {
