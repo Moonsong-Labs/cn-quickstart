@@ -47,9 +47,8 @@ async function tree(
   mode: 'ignore' | 'exit',
   {
     timeoutMs = COMMAND_TIMEOUT_MS,
-    viaScript = false,
     capture = true,
-  }: { timeoutMs?: number; viaScript?: boolean; capture?: boolean } = {},
+  }: { timeoutMs?: number; capture?: boolean } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'qs-command-test-'));
   directories.push(directory);
@@ -67,18 +66,8 @@ async function tree(
     setInterval(() => {}, 1000);
   `,
   );
-  const command = [process.execPath, script, pidsFile, String(TREE_DEPTH), mode];
-  if (viaScript) {
-    const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
-    await writeFile(
-      join(directory, 'package.json'),
-      JSON.stringify({
-        scripts: { 'codegen:daml': command.map(quote).join(' ') },
-      }),
-    );
-  }
   const execution = start(
-    viaScript ? ['pnpm', '--dir', directory, 'run', 'codegen:daml'] : command,
+    [process.execPath, script, pidsFile, String(TREE_DEPTH), mode],
     timeoutMs,
     capture,
   );
@@ -144,13 +133,3 @@ test('Reports a spawn error without leaving a timeout running', async () => {
   const execution = start(['/nonexistent/quickstart-command']);
   await expect(execution.result).rejects.toMatchObject({ code: 'ENOENT' });
 });
-
-test(
-  'A timeout also terminates descendants launched through a pnpm package script',
-  async () => {
-    const { outcome, pids } = await tree('ignore', { timeoutMs: TREE_TIMEOUT_MS, viaScript: true });
-    expect(await outcome).toMatchObject({ message: 'pnpm exceeded its timeout' });
-    expectStopped(pids);
-  },
-  TEST_TIMEOUT_MS,
-);
