@@ -169,6 +169,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/typescript/typecheck
+        id: workspace-typecheck
+      - name: Check OpenAPI generation order
+        if: ${{ !cancelled() && hashFiles('pnpm-lock.yaml') != '' && (steps.workspace-typecheck.outcome == 'success' || steps.workspace-typecheck.outcome == 'failure') }}
+        shell: bash
+        run: bash quickstart/integration-test/reproduce-openapi-typecheck-race.sh --check
 
   cli-test:
     name: CLI tests
