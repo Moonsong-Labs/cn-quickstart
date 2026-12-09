@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
 import { serve } from 'srvx';
 
 /** HTTP server that a test started. */
