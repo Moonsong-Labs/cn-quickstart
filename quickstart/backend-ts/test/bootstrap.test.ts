@@ -1,4 +1,8 @@
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { connect } from 'node:net';
+import { createInterface } from 'node:readline';
+import { text } from 'node:stream/consumers';
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApplication } from '../src/bootstrap.ts';
@@ -7,6 +11,8 @@ import { startServer, type TestServer } from './fixtures/server.ts';
 const STARTUP_PROCESS_TIMEOUT_MS = 5_000;
 const TOKEN = 'startup-test-secret';
 const servers: TestServer[] = [];
+/** Backend processes that `startBackend` started, killed after each test. */
+const children: ChildProcess[] = [];
 
 // The SDK and bootstrap are real; only the participant HTTP endpoint is simulated.
 async function serve(fetch: (request: Request) => Response | Promise<Response>) {
@@ -34,6 +40,7 @@ function environment(server: TestServer): NodeJS.ProcessEnv {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  for (const child of children.splice(0)) child.kill('SIGKILL');
   await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
@@ -257,41 +264,85 @@ test(
   WATCHDOG_TEST_TIMEOUT_MS,
 );
 
-test('The server rejects a request body above its limit', async () => {
-  const server = await serve((request) =>
+/**
+ * Starts `server.ts` against a participant that accepts it, with PQS queries stubbed out.
+ * Resolves once the backend listens, with a reader that waits for later output lines.
+ */
+async function startBackend() {
+  const participant = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
       : Response.json({ user: { id: 'backend-service', isDeactivated: false } }),
   );
+  /** Free port, from a listener that stops before the backend starts. */
   const reservation = await startServer({ fetch: () => new Response() });
   const port = reservation.port;
   await reservation.stop();
+  /** Entry point with the PQS pool replaced, so no database is needed. */
   const script = `import { Pool } from 'pg';
     Pool.prototype.query = async () => ({ rows: [] });
     Pool.prototype.end = async () => {};
     await import(${JSON.stringify(new URL('../src/server.ts', import.meta.url).href)});`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-    env: { ...process.env, ...environment(server), PORT: String(port) },
+    env: { ...process.env, ...environment(participant), PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
-  try {
-    let stdout = '';
-    await new Promise<void>((resolve, reject) => {
-      child.stdout.on('data', (chunk) => {
-        stdout += chunk;
-        if (stdout.includes('Backend listening')) resolve();
-      });
-      child.once('exit', () => reject(new Error('Backend exited before listening')));
-    });
-    const response = await fetch(`http://127.0.0.1:${port}/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: `username=${'a'.repeat(2 * 1024 * 1024)}`,
-      redirect: 'manual',
-    });
-    expect(response.status).toBe(400);
-  } finally {
-    child.kill('SIGTERM');
-    await exited;
+  children.push(child);
+  /** Exit code and signal of the backend. */
+  const exited = once(child, 'exit');
+  /** Backend output lines, read in order by `printed`. */
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  /** Reads backend output up to a line that contains `expected`; rejects if the output ends first. */
+  async function printed(expected: string) {
+    for (let line = await lines.next(); !line.done; line = await lines.next()) {
+      if (line.value.includes(expected)) return;
+    }
+    throw new Error(`Backend output ended before "${expected}"`);
   }
+  await printed('Backend listening');
+  return { child, port, exited, printed };
+}
+
+test('The server rejects a request body above its limit', async () => {
+  const { port } = await startBackend();
+  const response = await fetch(`http://127.0.0.1:${port}/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: `username=${'a'.repeat(2 * 1024 * 1024)}`,
+    redirect: 'manual',
+  });
+  expect(response.status).toBe(400);
 });
+
+/** The `docker stop` default time from SIGTERM to SIGKILL. */
+const DOCKER_STOP_TIMEOUT_MS = 10_000;
+
+test(
+  'Finishes an in-flight request on SIGTERM and exits before docker stop sends SIGKILL',
+  async () => {
+    const { child, port, exited, printed } = await startBackend();
+    // Like a browser's speculative connection, this one never sends a request.
+    const silent = connect(port, '127.0.0.1');
+    await once(silent, 'connect');
+    const upload = connect(port, '127.0.0.1');
+    await once(upload, 'connect');
+    const response = text(upload);
+    const form = 'username=nobody';
+    upload.write(
+      'POST /login HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n' +
+        `Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ${form.length}\r\n\r\n`,
+    );
+    // The backend accepts in order, so an answered later request shows it holds both connections.
+    await (await fetch(`http://127.0.0.1:${port}/health`)).text();
+
+    child.kill('SIGTERM');
+    const kill = setTimeout(() => child.kill('SIGKILL'), DOCKER_STOP_TIMEOUT_MS);
+    await printed('Received SIGTERM, shutting down');
+    upload.write(form);
+    expect(await response).toMatch(/^HTTP\/1\.1 302 /);
+    const status = await exited;
+    clearTimeout(kill);
+    expect(status).toEqual([0, null]);
+  },
+  DOCKER_STOP_TIMEOUT_MS + STARTUP_PROCESS_TIMEOUT_MS,
+);

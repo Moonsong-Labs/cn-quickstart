@@ -7,6 +7,9 @@ const STARTUP_FAILURE_EXIT_CODE = 1;
 /** Allows 30 seconds for configuration, authentication, and listener startup together. */
 const BACKEND_STARTUP_TIMEOUT_MS = 30_000;
 
+/** Lets in-flight requests finish on shutdown, well inside the 10 second `docker stop` timeout. */
+const SHUTDOWN_GRACE_MS = 5_000;
+
 /** Authenticates against the Ledger before listening and registers orderly shutdown handlers. */
 async function main() {
   const { app, config, pqs } = await createApplication();
@@ -34,9 +37,12 @@ async function main() {
     console.info(`Received ${signal}, shutting down`);
     let exitCode = 0;
     try {
+      // Node's close() waits even for a connection that never sent a request.
+      const forceClose = setTimeout(() => void server.close(true), SHUTDOWN_GRACE_MS);
       try {
         await server.close();
       } finally {
+        clearTimeout(forceClose);
         await pqs.end();
       }
     } catch {
