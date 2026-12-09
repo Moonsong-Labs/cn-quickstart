@@ -207,7 +207,7 @@ function versionCheck(name: string, captured: Captured, minimum: string): Check 
 }
 
 /**
- * Advisory version probe. A missing tool is a warning.
+ * Advisory version probe. A missing tool is a warning, and so is a tool that fails, with its reason.
  * When `pin` is set, an installed version that `matchesPin` rejects is also a warning.
  */
 async function toolVersion(
@@ -218,8 +218,11 @@ async function toolVersion(
 ): Promise<Check> {
   /** Probe result. Status 127 means the executable is not on `PATH`. */
   const result = await ctx.runner.capture(cmd, { cwd: ctx.cwd });
-  if (result.code !== 0) {
+  if (result.code === 127) {
     return { kind: 'warn', name, detail: 'not found on PATH' };
+  }
+  if (result.code !== 0) {
+    return { kind: 'warn', name, detail: failureReason(result, 'version') };
   }
   /** First line of the version output. Node.js and pnpm print the number alone. */
   const have = (result.stdout || result.stderr).trim().split(/\r?\n/)[0] ?? '';
@@ -254,7 +257,7 @@ async function dpmSdkCheck(ctx: CommandContext, projectDir: string): Promise<Che
     return { kind: 'warn', name: 'Daml SDK', detail: 'not found on PATH' };
   }
   if (result.code !== 0) {
-    return { kind: 'warn', name: 'Daml SDK', detail: activeSdkFailure(result) };
+    return { kind: 'warn', name: 'Daml SDK', detail: failureReason(result, 'active SDK') };
   }
   /** First line. `dpm version --active` prints the version alone, installed or not. */
   const have = (result.stdout || result.stderr).trim().split(/\r?\n/)[0] ?? '';
@@ -351,15 +354,18 @@ function spawnFailure(bin: string, error: unknown): string {
 }
 
 /**
- * First error line from a failed `dpm version --active`.
- * Drops a leading `Error:` so the checklist shows dpm's reason, not "not found on PATH".
+ * Reason a probe failed: its first line that names an error, else its first line, without a
+ * leading `Error:`. Node.js prints the location of an uncaught throw before the `Error:` line.
+ * With no output, the reason is that the `what` could not be read.
  */
-function activeSdkFailure(result: Captured): string {
+function failureReason(result: Captured, what: string): string {
   /** stderr first. A usage dump on stdout is not the reason. */
-  const line = (result.stderr || result.stdout).trim().split(/\r?\n/)[0] ?? '';
-  /** Reason without the `Error:` prefix dpm prints. */
+  const lines = (result.stderr || result.stdout).trim().split(/\r?\n/);
+  /** Line that names the error, else the first line. */
+  const line = lines.find((text) => /^\w*Error\b/.test(text)) ?? lines[0] ?? '';
+  /** Reason without the `Error:` prefix. */
   const text = line.replace(/^Error:\s*/, '');
-  if (text.length === 0) return `could not read the active SDK (exit ${result.code})`;
+  if (text.length === 0) return `could not read the ${what} (exit ${result.code})`;
   return text;
 }
 

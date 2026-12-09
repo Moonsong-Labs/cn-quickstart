@@ -171,6 +171,7 @@ describe('runDoctor', () => {
     ]);
     expect(await runDoctor(context)).toBe(1);
     expect(noted()).toContain('CLI not found');
+    expect(noted()).toContain('! pnpm          not found on PATH');
   });
 
   test('fails when the daemon is stopped', async () => {
@@ -287,6 +288,35 @@ describe('runDoctor', () => {
     expect(noted()).not.toContain('not found on PATH');
     expect(noted()).toContain('✓ dpm CLI');
     expect(noted()).toContain('✓ JDK');
+  });
+
+  test('reports a pnpm error instead of a missing binary', async () => {
+    /** What pnpm prints when an older Corepack installed it with the wrong entry point. */
+    const crash = [
+      'node:internal/modules/cjs/loader:1408',
+      '  throw err;',
+      '  ^',
+      '',
+      "Error: Cannot find module '/home/dev/.cache/node/corepack/v1/pnpm/12.25.1/bin/pnpm.cjs'",
+      '    at Module._resolveFilename (node:internal/modules/cjs/loader:1405:15)',
+      '',
+      'Node.js v24.11.1',
+    ].join('\n');
+    const { context, noted } = await ctx([
+      { code: 0 },
+      { stdout: '29.8.2\n' },
+      { stdout: '5.5.0\n' },
+      { stdout: 'v24.11.1\n' },
+      { code: 1, stderr: crash },
+      { stdout: '3.7.1\n' },
+      installedJson('3.7.1'),
+      { stdout: 'version: 1.0.21\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
+    ]);
+    expect(await runDoctor(context)).toBe(0);
+    expect(noted()).toContain(
+      "! pnpm          Cannot find module '/home/dev/.cache/node/corepack/v1/pnpm/12.25.1/bin/pnpm.cjs'\n",
+    );
   });
 
   test('warns when daml.yaml cannot be read and still prints the other checks', async () => {

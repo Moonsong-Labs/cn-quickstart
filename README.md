@@ -47,7 +47,7 @@ Install Docker Engine 27.0.0 or newer and Docker Compose 2.27.0 or newer (`docke
 
 ### Node.js and pnpm
 
-Install the Node.js major version pinned in `.nvmrc`, from <https://nodejs.org/en/download> or with a version manager that reads `.nvmrc`, such as `nvm install`. Node.js runs the CLI, the backend, and their tests.
+Install Node.js 24.12.0 or a later 24.x release, from <https://nodejs.org/en/download> or with a version manager that reads `.nvmrc`, such as `nvm install`. Node.js runs the CLI, the backend, and their tests.
 
 From the repository root, enable pnpm through Corepack, which ships with that Node.js version. Corepack then runs the pnpm version pinned in the `packageManager` field of `package.json`:
 
@@ -57,7 +57,9 @@ node --version
 pnpm --version
 ```
 
-`qs doctor` warns when `node` or `pnpm` is missing from `PATH`, or when a version differs from its pin.
+The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong entry point, and pnpm then fails with `Cannot find module .../bin/pnpm.cjs`. Corepack keeps that install after a Node.js upgrade. To repair it, upgrade Node.js, then run `corepack cache clean`.
+
+`qs doctor` warns when `node` or `pnpm` is missing from `PATH` or fails, or when a version differs from its pin.
 
 ### JDK 21
 
