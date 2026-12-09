@@ -1,7 +1,7 @@
 import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { t, ValidationError } from 'elysia';
-import { LedgerApiError } from '../../integrations/ledger/error';
-import { TenantRegistrationError } from '../../modules/tenants';
+import { LedgerApiError } from '../../integrations/ledger/error.ts';
+import { TenantRegistrationError } from '../../modules/tenants/index.ts';
 
 export const problemMediaType = 'application/problem+json';
 export const errorResponse = t.Object({ message: t.String() });

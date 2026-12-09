@@ -1,8 +1,8 @@
 import { type Context, Elysia, status, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import { PqsContractError } from '../../integrations/pqs/contracts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { PqsContractError } from '../../integrations/pqs/contracts.ts';
 import {
   acceptAppInstallRequest,
   cancelAppInstall,
@@ -10,15 +10,15 @@ import {
   listAppInstallRequests,
   listAppInstalls,
   rejectAppInstallRequest,
-} from '../../modules/app-installations';
+} from '../../modules/app-installations/index.ts';
 import {
   actionError,
   actionProblem,
   errorResponse,
   problemMediaType,
   problemResponse,
-} from '../plugins/errors';
-import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas';
+} from '../plugins/errors.ts';
+import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 
 /** Paths shared by the HTTP routes and their OpenAPI operations. */
 export const appInstallRequestsPath = '/app-install-requests';

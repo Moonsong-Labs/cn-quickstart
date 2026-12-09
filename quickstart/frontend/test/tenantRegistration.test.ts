@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates.
 // SPDX-License-Identifier: 0BSD
 
-import { expect, test } from 'bun:test';
+import { expect, test } from 'vitest';
 import { appendCreatedTenant } from '../src/stores/appendCreatedTenant';
 
 test('two shared-secret tenants with null client ids both stay in the list', () => {

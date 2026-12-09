@@ -1,4 +1,4 @@
-import { AuthMode, readAuthMode, readProviderIssuer } from './auth-mode';
+import { AuthMode, readAuthMode, readProviderIssuer } from './auth-mode.ts';
 
 /** Describes the validated AppProvider settings and authentication configuration returned by the loader. */
 export type ApplicationConfig = ReturnType<typeof readApplicationConfig>;

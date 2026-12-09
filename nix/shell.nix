@@ -4,10 +4,10 @@ let
   requiredPackages = with pkgs; ([
     # these packages are required both in CI and for local development
     coreutils # provides gdate command needed by Makefile for Docker log timestamp formatting on macOS
-    bun
     dpm
     jdk21
-    nodejs_20
+    nodejs_24
+    (callPackage ./pnpm.nix { })
     typescript
   ] ++ (if ci then [ # these packages should only be installed on CI
     docutils

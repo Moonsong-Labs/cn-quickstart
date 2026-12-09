@@ -39,16 +39,16 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          bun-version-file: .bun-version
+          node-version-file: .nvmrc
       - id: tests
         name: Test the checker
-        run: bun test ./.github/scripts
+        run: node --test '.github/scripts/*.test.ts'
       - name: Check the description
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: bun .github/scripts/pr-description.ts
+        run: node .github/scripts/pr-description.ts
       # An if with no status function is implicitly success(), which would
       # skip this step after a description failure. cancelled() turns that
       # guard off. A failed checker test, or a cancelled run, still skips it.
@@ -56,4 +56,4 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: bun .github/scripts/pr-title.ts
+        run: node .github/scripts/pr-title.ts

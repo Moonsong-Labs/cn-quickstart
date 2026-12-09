@@ -1,11 +1,11 @@
 import { ContractId } from '@daml/types';
 import type { Pool } from 'pg';
-import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
-import { Allocation } from '../../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/licensing';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import { exerciseChoice } from '../../integrations/ledger/exercise';
-import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts';
+import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
+import { Allocation } from '../../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
+import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/licensing.ts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
+import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
 
 export interface LicenseRenewalRequestWithAllocationCid {
   renewal: Contract<LicenseRenewalRequest>;

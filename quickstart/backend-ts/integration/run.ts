@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { composeArgs, composeEnv } from '../../cli/src/lib/compose';
-import { readProject } from '../../cli/src/lib/project';
+import { composeArgs, composeEnv } from '../../cli/src/lib/compose.ts';
+import { localnetCacheStale } from '../../cli/src/lib/localnet.ts';
+import { readProject } from '../../cli/src/lib/project.ts';
 
 /** Bounds how long Compose waits for LocalNet services to become ready. */
 const STARTUP_TIMEOUT_SECONDS = 600;
@@ -21,7 +22,7 @@ const COMMAND_TIMEOUT_MS = 15 * MILLISECONDS_PER_MINUTE;
 const backend = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Provides the default working directory for Quickstart commands. */
 const quickstart = resolve(backend, '..');
-/** Identifies the checkout mounted in the test container and its pinned Bun version. */
+/** Identifies the checkout mounted in the test container and its pinned Node.js version. */
 const repository = resolve(quickstart, '..');
 
 /** Retains mount paths so the runner can replace onboarding DAR bindings. */
@@ -94,12 +95,12 @@ const GROUP_POLL_INTERVAL_MS = 25;
 
 /** Carries a failed command exit code through cleanup to the integration runner exit status. */
 export class CommandError extends Error {
+  readonly code: number;
+
   /** Creates an error that preserves a command's exit code for the runner. */
-  constructor(
-    readonly code: number,
-    command: string,
-  ) {
+  constructor(code: number, command: string) {
     super(`${command} failed (exit ${code})`);
+    this.code = code;
   }
 }
 
@@ -263,13 +264,21 @@ export async function runIntegration(
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     console.info('Building licensing DAR and regenerating bindings...');
-    await run([process.execPath, 'run', '--cwd', backend, 'codegen:daml']);
+    await run(['pnpm', '--dir', backend, 'run', 'codegen:daml']);
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     /** Selects the test network without inheriting the developer's Compose settings. */
     const renderEnv = { ...hostEnv, DOCKER_NETWORK: project };
     /** Uses the same files and profiles as the CLI with the integration fixture as its overlay. */
     const localnet = readProject(quickstart, renderEnv, join(backend, 'integration/localnet.env'));
+    if (
+      !localnet.settings.localnetDirExplicit &&
+      (await localnetCacheStale(localnet.settings.localnetDir, localnet.settings.modulesDir))
+    ) {
+      console.info('Fetching pinned Splice LocalNet into cache...');
+      await run([process.execPath, join(quickstart, 'cli/src/main.ts'), 'vendor', 'localnet']);
+      if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
+    }
     const configuration = JSON.parse(
       await run(
         ['docker', 'compose', ...composeArgs(localnet.settings), 'config', '--format', 'json'],
@@ -426,12 +435,8 @@ export async function runIntegration(
       { mode: 0o600 },
     );
     if (runLedgerTests) {
-      const bunVersion = (await readFile(join(repository, '.bun-version'), 'utf8')).trim();
-      // Java migration comparisons require a host JDK and run through their own command.
-      const testFiles = (await readdir(join(backend, 'integration')))
-        .filter((name) => name.endsWith('.test.ts'))
-        .sort()
-        .map((name) => `./integration/${name}`);
+      const nodeVersion = (await readFile(join(repository, '.nvmrc'), 'utf8')).trim();
+
       console.info('Running ledger tests against the provisioned participants...');
       await run([
         'docker',
@@ -448,11 +453,16 @@ export async function runIntegration(
         `type=bind,source=${repository},target=/workspace,readonly`,
         '--workdir',
         '/workspace/quickstart/backend-ts',
-        `oven/bun:${bunVersion}-slim`,
-        'bun',
-        '--no-env-file',
-        'test',
-        ...testFiles,
+        `node:${nodeVersion}-slim`,
+        'node_modules/.bin/vitest',
+        'run',
+        // The checkout is mounted read-only, so Vitest must not write its config bundle or caches.
+        '--configLoader',
+        'runner',
+        '--no-fsModuleCache',
+        '--no-cache',
+        '--project',
+        'integration',
         ...process.argv.slice(2),
       ]);
     }
@@ -515,5 +525,3 @@ export async function runIntegration(
   }
   process.exitCode = interrupted ? EXIT_CODE_INTERRUPTED : exitCode;
 }
-
-if (import.meta.main) await runIntegration();

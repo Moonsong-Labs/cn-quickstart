@@ -1,5 +1,5 @@
 import { LedgerClient } from '@canton-network/core-ledger-client';
-import { LedgerApiError } from './error';
+import { LedgerApiError } from './error.ts';
 
 /** Reuses the SDK constructor contract for endpoint, token provider, and optional API version. */
 type LedgerClientOptions = ConstructorParameters<typeof LedgerClient>[0];

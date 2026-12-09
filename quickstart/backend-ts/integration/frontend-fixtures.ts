@@ -3,14 +3,14 @@
 
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { readPostgresConfig } from '../src/config/postgres';
-import { License } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { exerciseChoice } from '../src/integrations/ledger/exercise';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { findActiveById } from '../src/integrations/pqs/contracts';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { readPostgresConfig } from '../src/config/postgres.ts';
+import { License } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { findActiveById } from '../src/integrations/pqs/contracts.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 
 const { APP_PROVIDER_PARTY: providerParty, APP_USER_PARTY: userParty } = process.env;
 if (!providerParty || !userParty) throw new Error('Missing LocalNet fixture parties');

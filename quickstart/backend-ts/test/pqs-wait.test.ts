@@ -1,10 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { expect, mock, test } from 'bun:test';
 import { DatabaseError } from 'pg';
-import { waitForPqs } from '../integration/fixtures/pqs';
-import { SqlState } from '../src/integrations/postgres/sqlstate';
+import { expect, test, vi } from 'vitest';
+import { waitForPqs } from '../integration/fixtures/pqs.ts';
+import { SqlState } from '../src/integrations/postgres/sqlstate.ts';
 
 test.each([
   [SqlState.INTERNAL_ERROR, 'unrelated internal error'],
@@ -12,7 +12,7 @@ test.each([
 ])('Propagates unexpected PQS errors immediately (%s)', async (code, message) => {
   const error = new DatabaseError(message, 0, 'error');
   error.code = code;
-  const check = mock(async () => true).mockRejectedValueOnce(error);
+  const check = vi.fn(async () => true).mockRejectedValueOnce(error);
 
   await expect(waitForPqs('the fixture', check, { retrySchemaErrors: 'standard' })).rejects.toBe(
     error,
@@ -28,7 +28,7 @@ test.each([
   async (code, message, retrySchemaErrors) => {
     const error = new DatabaseError(message, 0, 'error');
     error.code = code;
-    const check = mock(async () => true).mockRejectedValueOnce(error);
+    const check = vi.fn(async () => true).mockRejectedValueOnce(error);
 
     await waitForPqs('the fixture', check, { retrySchemaErrors, pollIntervalMs: 1 });
     expect(check).toHaveBeenCalledTimes(2);

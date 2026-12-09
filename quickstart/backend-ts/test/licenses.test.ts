@@ -1,18 +1,22 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import type { JsCantonError } from '@canton-network/core-ledger-client';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
-import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
-import { Allocation } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { License, LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing';
-import { findActiveLicenses, type listLicenses } from '../src/modules/licenses';
-import { appDependencies } from './fixtures/dependencies';
+import { afterEach, expect, test, vi } from 'vitest';
+import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
+import { Allocation } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import {
+  License,
+  LicenseRenewalRequest,
+  RenewalSettlementReference,
+} from '../src/daml/licensing.ts';
+import { findActiveLicenses, type listLicenses } from '../src/modules/licenses/index.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 const pools: Pool[] = [];
 
-function poolWithRows(rows: object[] = []) {
+function poolWithRows(rows: readonly object[] = []) {
   const pool = new Pool({
     host: '127.0.0.1',
     database: 'pqs-test',
@@ -20,7 +24,7 @@ function poolWithRows(rows: object[] = []) {
     password: 'test',
   });
   pools.push(pool);
-  const query = spyOn(pool, 'query').mockResolvedValue({ rows } as never);
+  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
   return { pool, query };
 }
 
@@ -95,7 +99,7 @@ function licenseApp(rows: ReturnType<typeof row>[] = [], ledger = appDependencie
     });
     expect(response.status).toBe(302);
     const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toStartWith('JSESSIONID=');
+    expect(cookie).toMatch(/^JSESSIONID=/);
     return cookie;
   }
   const register = (cookie: string, username: string, partyId: string) =>
@@ -108,7 +112,7 @@ function licenseApp(rows: ReturnType<typeof row>[] = [], ledger = appDependencie
 }
 
 test('Lists party-visible licenses and renewals with the API fields, ordering and deadline boundaries', async () => {
-  const clock = spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-30T00:00:00Z'));
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-30T00:00:00Z'));
   try {
     const provider = 'provider::test';
     const user = 'user::test';
@@ -248,7 +252,7 @@ const expireCommandId = 'expire+command';
 const expireMetadata = { reason: 'Customer offboarded', Note: 'Submitted note' };
 
 function expirationApp() {
-  const post = mock(async (_path: string, _body: unknown) => ({
+  const post = vi.fn(async (_path: string, _body: unknown) => ({
     transaction: {
       updateId: 'expiration-update',
       events: [
@@ -302,7 +306,7 @@ test.each([
 
     const response = await expire(cookie);
     expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toStartWith('text/plain');
+    expect(response.headers.get('content-type')).toMatch(/^text\/plain/);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.text()).toBe('License expired successfully');
     expect(query).toHaveBeenCalledWith(

@@ -1,6 +1,6 @@
-import { expect, spyOn, test } from 'bun:test';
-import { oidcTenantRoutes } from '../src/http/routes/oidc-tenants';
-import { tenantRegistrationRoutes } from '../src/http/routes/tenant-registration';
+import { expect, test, vi } from 'vitest';
+import { oidcTenantRoutes } from '../src/http/routes/oidc-tenants.ts';
+import { tenantRegistrationRoutes } from '../src/http/routes/tenant-registration.ts';
 
 /** Exercises both real route hooks with an unexpected authorization failure. */
 test.each(['oidc', 'shared-secret'])(
@@ -16,7 +16,7 @@ test.each(['oidc', 'shared-secret'])(
         ? oidcTenantRoutes(new Map(), false, fail, fail, () => {})
         : tenantRegistrationRoutes([], fail, () => {});
     /** Captures diagnostics without writing the simulated failure to stderr. */
-    const log = spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       /** Calls the public endpoint so Elysia's error hook determines the response. */
       const response = await app.handle(new Request('http://localhost/admin/tenant-registrations'));

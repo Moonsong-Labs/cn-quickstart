@@ -32,9 +32,11 @@ gradle-app.setting
 # backups
 *.bak
 
-# IDEs
+# IDEs & local agent configs
 .vscode/
 .cursor/
+.agents/
+.claude/
 
 # MacOS
 .DS_Store
@@ -44,9 +46,12 @@ gradle-app.setting
 
 .envrc.private
 
-# Bun workspace install at the repository root
+# pnpm workspace
 node_modules/
 
 logs
 
 plan/
+
+# Cached upstream LocalNet checkouts fetched from quickstart/links.csv
+quickstart/.cache/

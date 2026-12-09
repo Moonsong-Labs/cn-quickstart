@@ -1,15 +1,16 @@
-import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { readPostgresConfig } from '../src/config/postgres';
-import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { createAppInstallRequest } from '../src/modules/app-installations';
-import { waitForPqs } from './fixtures/pqs';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { readPostgresConfig } from '../src/config/postgres.ts';
+import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { startServer, type TestServer } from '../test/fixtures/server.ts';
+import { waitForPqs } from './fixtures/pqs.ts';
 
 /** Checks a known contract ID without requiring PQS to have indexed its template yet. */
 async function isActiveInPqs(pqs: Pool, contractId: string) {
@@ -80,11 +81,11 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
   const pqs = new Pool(readPostgresConfig());
   /** Runs the real routes on an ephemeral loopback port inside the test container. */
   const app = createApp({ ledger, application, pqs }, { port: 0, apiDocsEnabled: false });
+  let server: TestServer | undefined;
   try {
-    app.listen({ hostname: '127.0.0.1', port: 0 });
+    server = await startServer({ fetch: (request) => app.fetch(request) });
     /** All HTTP calls hit the real listener rather than bypassing its server adapter. */
-    const origin = app.server?.url;
-    if (!origin) throw new Error('The backend did not start listening');
+    const origin = server.url;
 
     /** Opens a browser-style session and captures its cookie without following the redirect. */
     async function login(username: string) {
@@ -336,7 +337,7 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     }
   } finally {
     try {
-      if (app.server) await app.stop();
+      await server?.stop();
     } finally {
       await pqs.end();
     }

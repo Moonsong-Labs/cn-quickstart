@@ -3,7 +3,7 @@
 
 import type { Command } from 'commander';
 import { Argument } from 'commander';
-import { compose } from '../lib/compose.ts';
+import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild } from '../lib/dpm.ts';
@@ -49,18 +49,18 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
 }
 
 /**
- * Install dependencies and build the frontend from the workspace root Bun walks up to.
+ * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  /** Shared environment for both Bun invocations. */
+  /** Shared environment for both pnpm invocations. */
   const env = definedEnv(ctx.env);
   /** Frozen install. A failure stops the build before Vite runs. */
-  const install = await loggedRun(ctx.io, ctx.runner, ['bun', 'install', '--frozen-lockfile'], {
+  const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
     env,
   });
   if (install !== 0) return install;
-  return loggedRun(ctx.io, ctx.runner, ['bun', 'run', '--filter', 'frontend', 'build'], {
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'build'], {
     cwd: dir,
     env,
   });
@@ -121,7 +121,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
       const docker = await ensureDocker(ctx);
       if (docker !== 0) return docker;
       const status = await step(ctx.io, 'Building images', 'Images built', () =>
-        compose(ctx, project, ['build']),
+        composeFetched(ctx, project, ['build']),
       );
       if (status !== 0) return status;
     }

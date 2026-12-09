@@ -2,8 +2,8 @@
 # Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: 0BSD
 
-# Run from the repository root with Git, Node.js 24, pnpm, Bun, JDK 21, and dpm on PATH.
-# Usage: bash quickstart/integration-test/reproduce-openapi-typecheck-race.sh [local-merge-revision]
+# Run from the repository root with Git, Node.js 24, pnpm, JDK 21, and dpm on PATH.
+# Usage: bash quickstart/integration-test/reproduce-openapi-typecheck-race.sh [revision]
 # Use --check in CI after installing dependencies and generating Daml bindings.
 # Optional PNPM_STORE_DIR selects an existing pnpm store. The before/after run keeps its logs.
 set -euo pipefail
@@ -12,7 +12,7 @@ repo_root="$(git rev-parse --show-toplevel)"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/cnqs-openapi-race.XXXXXX")"
 original_dir="${work_dir}/original"
 fixed_dir="${work_dir}/fixed"
-trap 'rm -rf "${original_dir}" "${fixed_dir}" "${work_dir}/preview.git" "${work_dir}/bin"' EXIT
+trap 'rm -rf "${original_dir}" "${fixed_dir}" "${work_dir}/bin"' EXIT
 mkdir "${work_dir}/bin"
 export CNQS_REPRO_REAL_PNPM
 CNQS_REPRO_REAL_PNPM="$(command -v pnpm)"
@@ -57,35 +57,28 @@ if [[ ${1:-} == --check ]]; then
 fi
 
 echo "Reproduction logs: ${work_dir}"
-snapshot_repo="${repo_root}"
-if [[ $# -eq 0 ]]; then
-  # The standalone PR branch still uses Bun. Its merge preview includes the pnpm workspace from msl.
-  snapshot_repo="${work_dir}/preview.git"
-  git init --bare --quiet "${snapshot_repo}"
-  git -C "${snapshot_repo}" fetch --quiet --depth=1 \
-    "$(git -C "${repo_root}" remote get-url origin)" refs/pull/30/merge
-  revision=FETCH_HEAD
-else
-  revision="$1"
-fi
-
-commit="$(git -C "${snapshot_repo}" rev-parse --verify --end-of-options "${revision}^{commit}")"
+revision="${1:-HEAD}"
+commit="$(git -C "${repo_root}" rev-parse --verify --end-of-options "${revision}^{commit}")"
 echo "Snapshot: ${commit}"
 mkdir "${original_dir}" "${fixed_dir}"
-git -C "${snapshot_repo}" archive "${commit}" | tar -x -C "${original_dir}"
-git -C "${snapshot_repo}" archive "${commit}" | tar -x -C "${fixed_dir}"
+git -C "${repo_root}" archive "${commit}" | tar -x -C "${original_dir}"
+git -C "${repo_root}" archive "${commit}" | tar -x -C "${fixed_dir}"
 
-node --input-type=module - "${fixed_dir}/package.json" <<'JS'
+node --input-type=module - "${original_dir}/package.json" "${fixed_dir}/package.json" <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const manifestPath = process.argv[2];
-const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-if (manifest.scripts?.typecheck !== 'pnpm --recursive --no-bail run typecheck') {
-  throw new Error('Choose a pnpm merge snapshot with the original PR #30 typecheck script.');
-}
-manifest.scripts.typecheck =
+const [originalPath, fixedPath] = process.argv.slice(2);
+const parallel = 'pnpm --recursive --no-bail run typecheck';
+const ordered =
   "pnpm --filter frontend run typecheck && pnpm --filter '!frontend' --recursive --no-bail run typecheck";
-writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+for (const [manifestPath, typecheck] of [[originalPath, parallel], [fixedPath, ordered]]) {
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (![parallel, ordered].includes(manifest.scripts?.typecheck)) {
+    throw new Error('Choose a pnpm revision with the PR #30 workspace typecheck script.');
+  }
+  manifest.scripts.typecheck = typecheck;
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
 JS
 
 for checkout in "${original_dir}" "${fixed_dir}"; do

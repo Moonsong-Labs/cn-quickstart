@@ -37,7 +37,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. You also need `make`. CI installs the same Bun version, JDK, and dpm, and `make build` runs Gradle and `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
+Install these tools on the host before the first build. You also need `make`. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `make build` runs Gradle and `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix install. The toolchain for this repository is the host install below.
 
@@ -45,19 +45,21 @@ The published [Quickstart installation guide](https://docs.canton.network/appdev
 
 Install Docker Engine 27.0.0 or newer and Docker Compose 2.27.0 or newer (`docker compose version`), and leave the daemon running. `qs doctor` rejects an older Docker client or an older Compose release. Give Docker at least 8 GB of memory. Install instructions are in the [Docker Engine documentation](https://docs.docker.com/engine/install/).
 
-### Bun
+### Node.js and pnpm
 
-From the repository root, install the Bun version pinned in `.bun-version`. `qs doctor` warns when `bun` is missing from `PATH` or `bun --version` differs from that file.
+Install Node.js 24.12.0 or a later 24.x release, from <https://nodejs.org/en/download> or with a version manager that reads `.nvmrc`, such as `nvm install`. Node.js runs the CLI, the backend, and their tests.
 
-```bash
-curl -fsSL https://bun.sh/install | bash -s "bun-v$(tr -d '[:space:]' < .bun-version)"
-```
-
-The installer places the `bun` binary in `~/.bun/bin`. Add that directory to `PATH` when the installer asks, then open a new shell and check the version:
+From the repository root, enable pnpm through Corepack, which ships with that Node.js version. Corepack then runs the pnpm version pinned in the `packageManager` field of `package.json`:
 
 ```bash
-bun --version
+corepack enable pnpm
+node --version
+pnpm --version
 ```
+
+The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong entry point, and pnpm then fails with `Cannot find module .../bin/pnpm.cjs`. Corepack keeps that install after a Node.js upgrade. To repair it, upgrade Node.js, then run `corepack cache clean`.
+
+`qs doctor` warns when `node` or `pnpm` is missing from `PATH` or fails, or when a version differs from its pin.
 
 ### JDK 21
 
@@ -73,10 +75,10 @@ java -version
 
 ### dpm
 
-The installer installs Daml SDK 3.7.1 through dpm. Put the `dpm` binary on `PATH`. 3.7.1 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI follows the same steps as the installer below. `make build` runs `dpm build --all`.
+The installer installs Daml SDK 3.7.3 through dpm. Put the `dpm` binary on `PATH`. 3.7.3 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI runs the same installer below and checks the SDK tarball checksum. `make build` runs `dpm build --all`.
 
 ```bash
-curl -fsSL https://get.digitalasset.com/install/install.sh | sh -s 3.7.1
+curl -fsSL https://get.digitalasset.com/install/install.sh | sh -s 3.7.3
 ```
 
 The installer writes dpm under `~/.dpm` by default. Add `~/.dpm/bin` to `PATH`, then check the active SDK version:
@@ -85,17 +87,17 @@ The installer writes dpm under `~/.dpm` by default. Add `~/.dpm/bin` to `PATH`, 
 dpm version --active
 ```
 
-That prints `3.7.1`. `dpm --version` prints the dpm CLI version, a different number (for example `1.0.x`). `qs doctor` runs `dpm version --active`, or `$DPM_PATH version --active` when `DPM_PATH` is set, and reports that SDK version as `Daml SDK`. It warns when that SDK is not installed or differs from the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. It also runs `dpm --version` and reports that CLI version on a separate `dpm CLI` line.
+That prints `3.7.3`. `dpm --version` prints the dpm CLI version, a different number (for example `1.0.x`). `qs doctor` runs `dpm version --active`, or `$DPM_PATH version --active` when `DPM_PATH` is set, and reports that SDK version as `Daml SDK`. It warns when that SDK is not installed or differs from the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. It also runs `dpm --version` and reports that CLI version on a separate `dpm CLI` line.
 
 ### Check the install
 
-From `quickstart/`, with `bun` already on `PATH`:
+From `quickstart/`, with `node` and `pnpm` already on `PATH`:
 
 ```bash
 make check-docker
 ```
 
-That target runs `qs doctor` through `bun` (`quickstart/Makefile`). Without `bun` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing Bun, dpm, or JDK is a warning, and `make build` needs all three.
+That target installs the workspace with pnpm, then runs `qs doctor` through `node` (`quickstart/Makefile`). Without `node` and `pnpm` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing dpm or JDK is a warning, and `make build` needs both.
 
 ## Quickstart
 
@@ -105,7 +107,7 @@ To start the application, from the repository root, with the tools above on `PAT
 # Host tools from the Setup section must already be on PATH.
 # Do not run direnv allow. That enters the unsupported Nix shell.
 # The CLI imports these workspace packages. Install them before entering quickstart.
-$ bun install --frozen-lockfile
+$ pnpm install --frozen-lockfile
 $ cd quickstart
 
 # Setup your quickstart environment
@@ -131,7 +133,11 @@ You may change this later by running `make setup`.
 ## LocalNet only
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
-This needs only Docker: no `make setup`, no `make build`, and no Bun, JDK, or Node.js.
+This needs Docker, `git`, and [Node.js and pnpm](#setup): no `make setup`, no `make build`, and no JDK or dpm.
+The make targets call `qs localnet start|stop|clean|status`, so they read `LOCALNET_DIR` and `MODULES_DIR` from the shell, `.env` and `.env.local` like every other `qs` command.
+Compose settings such as `COMPOSE_PROJECT_NAME`, `HOST_BIND_IP` and `DB_PORT` come only from the shell, because this stack does not load `.env` or `.env.local`.
+`start-localnet` fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
+The other targets never fetch, so you can stop or clean LocalNet offline.
 
 ```bash
 $ cd quickstart
@@ -153,11 +159,13 @@ See [LocalNet](https://docs.canton.network/sdks-tools/development-tools/localnet
 
 Don't run `make start-localnet` and `make start` at the same time: both use the same ports.
 
+LocalNet's Postgres data directory is `/var/lib/postgresql` (Postgres 18). A volume created by an older LocalNet will not start; run `make clean-localnet` before starting again.
+
 ### Versions
 
-`quickstart/.env` pins the versions this project builds and runs with. `SPLICE_VERSION` sets the LocalNet images, and `DAML_RUNTIME_VERSION` sets the Daml libraries the Java backend builds against.
-This fork pins Daml SDK 3.7.1 in each `daml.yaml` and in dpm, ledger API proto `DAML_RUNTIME_VERSION` 3.7.3, and Splice `SPLICE_VERSION` 0.10.2. PQS and daml-shell images are 3.7.0. Those pins stay ahead of the Canton 3.6 / Splice 0.9 versions on upstream `main`.
-They can still differ from the versions running on DevNet, TestNet and MainNet.
+`quickstart/.env` pins the versions this project builds and runs with: `SPLICE_VERSION` is `0.10.3` (the LocalNet images) and `DAML_RUNTIME_VERSION` is `3.7.4` (the Canton ledger API libraries the Java backend builds against).
+Each `daml.yaml` and the dpm install pin Daml SDK `3.7.3`. The PQS image is `3.7.2` and the daml-shell image is `3.7.0`. These follow DevNet.
+These can still differ from the versions running on DevNet, TestNet and MainNet.
 Before you deploy to a shared network, check the [Version Compatibility Dashboard](https://docs.canton.network/shared/version-compatibility-dashboard).
 
 ## Debugging TL;DR
@@ -340,7 +348,7 @@ The `AppUser` organization is registered on the Quickstart startup by calling th
 
 # Port mappings
 
-Published ports bind to `127.0.0.1`. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That value publishes every Quickstart port on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated, and the JVM debug port on 5005.
+Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the JVM debug port, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
 
 ## Web UIs
 
@@ -439,7 +447,7 @@ Quickstart uses a port suffix scheme for participant/validator services:
 # Docker Compose-based development for LocalNet
 Quickstart leverages Docker Compose for modular development. 
 Instead of relying on a single extensive docker-compose.yaml file, this approach orchestrates multiple compose files and corresponding environment files for each Quickstart module. 
-Splice LocalNet is housed within the `docker/modules/localnet` directory. 
+Splice LocalNet is fetched from the commit pinned in `quickstart/links.csv` into the git-ignored cache `quickstart/.cache/localnet/<sha>/`, with QuickStart-specific overrides layered from `docker/modules/localnet-overrides/`.
 In the `Makefile`, Docker Compose commands are dynamically assembled from Splice LocalNet, Quickstart modules, and Quickstart-specific compose and environment files, arranged in an order that respects the interdependencies of the various components.
 
 Some modules (e.g., Keycloak) are optional and can be toggled on or off based on your selections made during `make setup`. 
@@ -481,7 +489,7 @@ This approach enhances security and clearly separates services in line with ente
 The Quickstart repository includes modular components that can be reused in developer projects outside of Quickstart. 
 These modules are located in the `docker/modules` directory by default, however, they can be sourced from any directory by setting the `MODULES_DIR` environment variable accordingly.
 
-Splice LocalNet is a special module borrowed from the [Splice repository](https://github.com/hyperledger-labs/splice/tree/main/cluster/compose/localnet) and is placed by default in `docker/modules`. It can also be relocated by properly configuring the LOCALNET_DIR environment variable.
+Splice LocalNet is a special module fetched on demand from the [Splice repository](https://github.com/canton-network/splice/tree/main/cluster/compose/localnet) at the commit pinned in `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/`. QuickStart-specific customizations belong in `docker/modules/localnet-overrides/` (`compose.yaml`, `localnet.env`, and optional `patches/*.patch`). When `MODULES_DIR` is set, both `qs` and the `make *-localnet` targets read them from `$MODULES_DIR/localnet-overrides/` instead. You can also point `LOCALNET_DIR` at an existing local copy.
 
 Each module provides specific functionality and may depend on other modules. The currently supported modules are:
 

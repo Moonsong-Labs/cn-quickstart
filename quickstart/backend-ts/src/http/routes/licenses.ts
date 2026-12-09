@@ -1,16 +1,16 @@
 import { Elysia, status, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import { expireLicense, listLicenses } from '../../modules/licenses';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { expireLicense, listLicenses } from '../../modules/licenses/index.ts';
 import {
   actionError,
   actionProblem,
   errorResponse,
   problemMediaType,
   problemResponse,
-} from '../plugins/errors';
-import { choiceMetadata, commandIdQuery, hasMetadataShape } from '../schemas';
+} from '../plugins/errors.ts';
+import { choiceMetadata, commandIdQuery, hasMetadataShape } from '../schemas.ts';
 
 export const licensesPath = '/licenses';
 const expireSuffix = ':expire';

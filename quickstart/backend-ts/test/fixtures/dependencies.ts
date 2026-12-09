@@ -1,8 +1,8 @@
 import { LedgerClient } from '@canton-network/core-ledger-client';
 import { Pool } from 'pg';
-import type { AppDependencies } from '../../src/app';
-import { readApplicationConfig } from '../../src/config/application';
-import { createStaticTokenProvider } from '../../src/integrations/ledger/token-provider';
+import type { AppDependencies } from '../../src/app.ts';
+import { readApplicationConfig } from '../../src/config/application.ts';
+import { createStaticTokenProvider } from '../../src/integrations/ledger/token-provider.ts';
 
 const ledgerUserId = 'test-backend';
 

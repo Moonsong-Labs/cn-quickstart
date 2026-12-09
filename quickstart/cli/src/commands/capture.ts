@@ -152,7 +152,7 @@ async function recordEvent(
   if (event.action !== 'start') return;
   await writeBoth(ctx, logsDir, `>> ${event.name}\n`);
   children.push(
-    ctx.runner.background(['docker', 'logs', '-f', event.id], {
+    await ctx.runner.background(['docker', 'logs', '-f', event.id], {
       cwd: project.dir,
       env: definedEnv(ctx.env),
       output: join(logsDir, `${event.name}${logFileFor(event.name)}`),

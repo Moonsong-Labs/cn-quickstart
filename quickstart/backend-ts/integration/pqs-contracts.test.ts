@@ -1,16 +1,15 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { readPostgresConfig } from '../src/config/postgres';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { readPostgresConfig } from '../src/config/postgres.ts';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../src/daml/licensing';
-import { SqlState } from '../src/integrations/postgres/sqlstate';
-import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
+} from '../src/daml/licensing.ts';
+import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
 
 const schema = `pqs_fixture_${randomUUID().replaceAll('-', '')}`;
 const config = readPostgresConfig();
@@ -152,7 +151,7 @@ test('Preserves database failures when the PQS SQL function is unavailable', asy
   try {
     await expect(listActive(unconfigured, AppInstall)).rejects.toMatchObject({
       message: `Failed to list active PQS contracts for ${AppInstall.templateId}`,
-      cause: { code: SqlState.UNDEFINED_FUNCTION },
+      cause: { code: '42883' },
     });
   } finally {
     await unconfigured.end();

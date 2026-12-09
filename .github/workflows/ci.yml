@@ -52,6 +52,7 @@ jobs:
       java_backend: ${{ steps.filter.outputs.java_backend }}
       # Daml inputs of the generated bindings the backend compiles against.
       bindings: ${{ steps.resolve.outputs.bindings }}
+      nix-pnpm: ${{ steps.resolve.outputs.nix-pnpm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -66,12 +67,13 @@ jobs:
               - 'quickstart/frontend/**'
               - 'quickstart/integration-test/**'
               - 'package.json'
-              - 'bun.lock'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
               - 'biome.json'
               - 'tsconfig.base.json'
-              - '.bun-version'
               - 'quickstart/common/openapi.yaml'
-              - '.github/actions/setup/bun/**'
+              - '.github/actions/setup/pnpm/**'
               - '.github/actions/typescript/**'
               - '.github/workflows/ci.yml'
             daml:
@@ -84,6 +86,7 @@ jobs:
               - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
+              - 'quickstart/links.csv'
               - 'quickstart/Makefile'
               - '.github/workflows/ci.yml'
             ledger:
@@ -93,6 +96,7 @@ jobs:
               - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
+              - 'quickstart/links.csv'
               - 'quickstart/Makefile'
               - 'quickstart/cli/package.json'
               - 'quickstart/frontend/package.json'
@@ -100,9 +104,10 @@ jobs:
               - 'tsconfig.base.json'
               - '.dockerignore'
               - 'package.json'
-              - 'bun.lock'
-              - '.bun-version'
-              - '.github/actions/setup/bun/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
+              - '.github/actions/setup/pnpm/**'
               - '.github/actions/setup/install-dpm/**'
               - '.github/actions/typescript/backend-integration/**'
               - '.github/workflows/ci.yml'
@@ -121,6 +126,11 @@ jobs:
               - 'quickstart/*.gradle.kts'
               - 'quickstart/daml/**'
               - 'quickstart/.env'
+            nix-pnpm:
+              - 'package.json'
+              - 'nix/pnpm.nix'
+              - '.github/actions/nix/check-pnpm/**'
+              - '.github/workflows/ci.yml'
       - id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -129,6 +139,7 @@ jobs:
           STACK: ${{ steps.filter.outputs.stack }}
           LEDGER: ${{ steps.filter.outputs.ledger }}
           BINDINGS: ${{ steps.filter.outputs.bindings }}
+          NIX_PNPM: ${{ steps.filter.outputs.nix-pnpm }}
         run: |
           if [ "${EVENT_NAME}" != "pull_request" ]; then
             {
@@ -137,6 +148,7 @@ jobs:
               echo "stack=true"
               echo "ledger=true"
               echo "bindings=true"
+              echo "nix-pnpm=true"
             } >> "${GITHUB_OUTPUT}"
           else
             {
@@ -145,6 +157,7 @@ jobs:
               echo "stack=${STACK}"
               echo "ledger=${LEDGER}"
               echo "bindings=${BINDINGS}"
+              echo "nix-pnpm=${NIX_PNPM}"
             } >> "${GITHUB_OUTPUT}"
           fi
 
@@ -169,9 +182,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/typescript/typecheck
-        id: workspace-typecheck
       - name: Check OpenAPI generation order
-        if: ${{ !cancelled() && hashFiles('pnpm-lock.yaml') != '' && (steps.workspace-typecheck.outcome == 'success' || steps.workspace-typecheck.outcome == 'failure') }}
         shell: bash
         run: bash quickstart/integration-test/reproduce-openapi-typecheck-race.sh --check
 
@@ -215,6 +226,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/daml/test
 
+  nix-pnpm:
+    name: Nix pnpm hashes
+    needs: [changes]
+    if: needs.changes.outputs.nix-pnpm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/nix/check-pnpm
+
   integration-test:
     name: Integration tests
     # Set the INTEGRATION_RUNNER repository variable to an 8-vCPU runner
@@ -232,6 +253,10 @@ jobs:
       PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: quickstart/.cache/localnet
+          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
       - uses: ./.github/actions/integration/test
         with:
           is-fork-pr: ${{ env.IS_FORK_PR }}
@@ -250,6 +275,10 @@ jobs:
       COMPOSE_PROGRESS: plain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: quickstart/.cache/localnet
+          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
       - uses: ./.github/actions/typescript/backend-integration
 
   ci-ok:
@@ -263,6 +292,7 @@ jobs:
         frontend-build,
         backend,
         daml,
+        nix-pnpm,
         integration-test,
         backend-integration,
       ]

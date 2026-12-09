@@ -1,10 +1,12 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runCli } from '../src/main.ts';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, test } from 'vitest';
+import { runCli } from '../src/cli.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
@@ -83,27 +85,19 @@ describe('runCli', () => {
 
   test('piped answers are all read', async () => {
     const dir = await tempProject(cleaner.dirs);
-    const proc = Bun.spawn({
-      cmd: [
-        'bun',
-        '--no-env-file',
-        new URL('../src/main.ts', import.meta.url).pathname,
-        'setup',
-        '--project',
-        dir,
-      ],
-      env: { ...process.env, USER: '', USERNAME: '' },
-      stdin: new Blob(['n\nApp-User-1\nn\n']),
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
+    const { stdout, stderr, status } = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
+      {
+        env: { ...process.env, USER: '', USERNAME: '' },
+        input: 'n\nApp-User-1\nn\n',
+        encoding: 'utf8',
+        // spawnSync blocks the worker, so Vitest's own test timeout cannot stop a hung qs.
+        timeout: 5_000,
+      },
+    );
     expect(stderr).toBe('');
-    expect(code).toBe(0);
+    expect(status).toBe(0);
     expect(stdout).toContain('Wrote .env.local');
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
       'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\nTEST_MODE=off',
@@ -194,9 +188,16 @@ describe('runCli', () => {
       { cwd: dir, runner: fake.runner },
     );
     expect(code).toBe(0);
-    /** Playwright invocation. Earlier calls are the Docker probe, rm, and bun install. */
+    /** Playwright invocation. Earlier calls are the Docker probe, rm, and pnpm install. */
     const playwright = fake.calls.at(-1);
-    expect(playwright?.cmd).toEqual(['bunx', 'playwright', 'test', '--project', 'chromium']);
+    expect(playwright?.cmd).toEqual([
+      'pnpm',
+      'exec',
+      'playwright',
+      'test',
+      '--project',
+      'chromium',
+    ]);
     expect(playwright?.cwd).toBe(join(dir, 'integration-test'));
   });
 

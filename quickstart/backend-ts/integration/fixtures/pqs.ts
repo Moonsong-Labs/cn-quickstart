@@ -1,8 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseError } from 'pg';
-import { SqlState } from '../../src/integrations/postgres/sqlstate';
+import { SqlState } from '../../src/integrations/postgres/sqlstate.ts';
 
 interface PqsWaitOptions {
   timeoutMs?: number;
@@ -39,7 +40,7 @@ export async function waitForPqs(
       )
         throw error;
     }
-    await Bun.sleep(pollIntervalMs);
+    await sleep(pollIntervalMs);
   }
   throw new Error(`PQS did not index ${description} within ${timeoutMs} ms`);
 }

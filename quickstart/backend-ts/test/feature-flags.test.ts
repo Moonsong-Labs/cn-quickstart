@@ -1,7 +1,7 @@
-import { expect, test } from 'bun:test';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { appDependencies } from './fixtures/dependencies';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 test.each(['oauth2', 'shared-secret'])(
   'Public feature flags expose only the %s mode',

@@ -1,17 +1,18 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { LedgerClient } from '@canton-network/core-ledger-client';
-import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger';
-import { AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { LedgerApiError } from '../src/integrations/ledger/error';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { afterEach, expect, test, vi } from 'vitest';
+import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { LedgerApiError } from '../src/integrations/ledger/error.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 // The SDK client and generated bindings are real; the participant HTTP responses are simulated.
 /** Servers created by setup, stopped after each test. */
-const servers: ReturnType<typeof Bun.serve>[] = [];
+const servers: TestServer[] = [];
 /** Confirmation returned by the simulated submit-and-wait endpoint. */
 const confirmation = { updateId: 'installation-update', completionOffset: 42 };
 /** Valid request used to check command encoding and submitting-party behavior. */
@@ -22,7 +23,7 @@ const payload = {
 } satisfies AppInstallRequest;
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
 /**
@@ -41,9 +42,7 @@ async function setup(
       body: unknown;
     }[],
   };
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (request.method === 'GET' && path === '/v2/version') {
@@ -175,7 +174,7 @@ test('Preserves token acquisition failure without sending a command', async () =
 
 test('Rejects when the participant becomes unreachable after initialization', async () => {
   const { connection, state, server } = await setup();
-  await server.stop(true);
+  await server.stop();
 
   await expect(
     createAppInstallRequest(connection, payload, 'connection-failure-command'),
@@ -235,7 +234,7 @@ test('Rejects blank identifiers and malformed payloads before invoking the SDK',
       getAuthContext: async () => ({ userId: 'app-user-backend', accessToken: 'unused-token' }),
     },
   });
-  const post = spyOn(client, 'post').mockImplementation(() => {
+  const post = vi.spyOn(client, 'post').mockImplementation(() => {
     throw new Error('Unexpected ledger submission');
   });
   const connection = { client, ledgerUserId: 'app-user-backend' };
@@ -287,9 +286,9 @@ test('Cancels an installation request on HTTP timeout without resubmitting', asy
   /** Preserves native cancellation while shortening only the timeout created by the command. */
   const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
   /** Checks the production deadline while substituting a short native timeout for this test. */
-  const timeout = spyOn(AbortSignal, 'timeout').mockImplementation(() =>
-    nativeTimeout(testTimeoutMs),
-  );
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation(() => nativeTimeout(testTimeoutMs));
 
   try {
     await expect(

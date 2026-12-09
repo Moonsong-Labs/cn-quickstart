@@ -1,21 +1,21 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
 import { Pool } from 'pg';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   AllocationRequest,
   AllocationRequestView,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
+} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../src/daml/licensing';
+} from '../src/daml/licensing.ts';
 import {
   type Contract,
   findActiveById,
   listActive,
   listActiveByKey,
-} from '../src/integrations/pqs/contracts';
+} from '../src/integrations/pqs/contracts.ts';
 
 const pools: Pool[] = [];
 
@@ -27,7 +27,7 @@ function poolWithRows(rows: object[] = []) {
     password: 'test',
   });
   pools.push(pool);
-  const query = spyOn(pool, 'query').mockResolvedValue({ rows } as never);
+  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
   return { pool, query };
 }
 

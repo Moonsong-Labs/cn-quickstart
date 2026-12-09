@@ -20,8 +20,7 @@ export type Config = {
  * `PORT` defaults to 8081 when unset. An empty string, a non-integer, or a value
  * outside 1 to 65535 throws. Docs are on unless `NODE_ENV` is `production`.
  * `API_DOCS_ENABLED=true` forces them on, and any other set value forces them off.
- * `env` defaults to `process.env`. The parameter keeps the read off
- * `process.env.NODE_ENV`, which `bun build` replaces at build time.
+ * `env` defaults to `process.env`.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.PORT ?? DEFAULT_PORT);

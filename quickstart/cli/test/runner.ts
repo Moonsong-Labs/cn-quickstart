@@ -5,7 +5,7 @@ import type { Runner } from '../src/lib/exec.ts';
 
 /** A background child that has already finished. `stop` does nothing. */
 function finishedChild(): ReturnType<Runner['background']> {
-  return { stop() {}, exited: Promise.resolve(0) };
+  return Promise.resolve({ stop() {} });
 }
 
 /** One recorded spawn, in the order the command issued it. */

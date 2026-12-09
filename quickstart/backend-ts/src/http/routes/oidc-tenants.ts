@@ -1,13 +1,13 @@
 import { Elysia, t } from 'elysia';
 import type { Configuration } from 'openid-client';
-import type { ApplicationConfig } from '../../config/application';
+import type { ApplicationConfig } from '../../config/application.ts';
 import {
   assertOidcTenantAvailable,
   externalTenantFields,
   type OidcTenant,
   validateOidcTenant,
-} from '../../modules/tenants';
-import { problem, tenantRegistrationProblem } from '../plugins/errors';
+} from '../../modules/tenants/index.ts';
+import { problem, tenantRegistrationProblem } from '../plugins/errors.ts';
 
 /** Associates the tenant details returned by the admin API with its browser login client. */
 export type OidcRegistration = {

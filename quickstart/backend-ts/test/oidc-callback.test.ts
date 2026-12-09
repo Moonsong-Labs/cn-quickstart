@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { Pool } from 'pg';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { appDependencies } from './fixtures/dependencies';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 describe('OIDC callbacks and tenant permissions', () => {
   const trusted = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -29,76 +30,77 @@ describe('OIDC callbacks and tenant permissions', () => {
   let advertiseLogout = false;
   let issuedIdToken = '';
   let pauseExchange: (() => Promise<void>) | undefined;
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    /** Serves discovery, signing keys, and the token exchange for the test provider. */
-    async fetch(request) {
-      const { origin, pathname } = new URL(request.url);
-      const external = pathname.startsWith('/customer/');
-      const issuer = external ? `${origin}/customer` : origin;
-      if (pathname === new URL(`${issuer}/.well-known/openid-configuration`).pathname)
+  let server: TestServer;
+  beforeAll(async () => {
+    server = await startServer({
+      /** Serves discovery, signing keys, and the token exchange for the test provider. */
+      async fetch(request) {
+        const { origin, pathname } = new URL(request.url);
+        const external = pathname.startsWith('/customer/');
+        const issuer = external ? `${origin}/customer` : origin;
+        if (pathname === new URL(`${issuer}/.well-known/openid-configuration`).pathname)
+          return Response.json({
+            issuer,
+            authorization_endpoint: `${issuer}/authorize`,
+            token_endpoint: `${issuer}/token`,
+            ...(advertiseLogout ? { end_session_endpoint: `${issuer}/end-session` } : {}),
+            jwks_uri: `${origin}/keys`,
+          });
+        if (pathname === '/keys') return Response.json({ keys: [publicKey] });
+        if (pathname !== (external ? '/customer/token' : '/token'))
+          return new Response(null, { status: 404 });
+        if (!external) exchanges++;
+        if (tokenEndpointUnavailable) return new Response('provider diagnostics', { status: 503 });
+        if (external && pauseExchange) await pauseExchange();
+        const form = new URLSearchParams(await request.text());
+        const code = form.get('code') ?? '';
+        const grant = codes.get(code);
+        codes.delete(code);
+        // A second browser client may use the same issuer and token endpoint as AppProvider.
+        const customerClient = external || grant?.sharedIssuerClient;
+        const clientId = customerClient ? 'another-client' : 'browser';
+        /** Checks the exact callback for the registration that requested the grant. */
+        const registrationId = customerClient ? `${grant?.tenantId}-another-client` : 'AppProvider';
+        if (
+          !grant ||
+          form.get('client_id') !== clientId ||
+          form.get('redirect_uri') !== `https://app.example/login/oauth2/code/${registrationId}` ||
+          createHash('sha256')
+            .update(form.get('code_verifier') ?? '')
+            .digest('base64url') !== grant.challenge
+        )
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        const now = Math.floor(Date.now() / 1000);
+        const payload = [
+          { alg: 'RS256', kid: 'provider' },
+          {
+            iss: issuer,
+            aud: clientId,
+            sub: 'alice',
+            name: 'Alice',
+            iat: now,
+            exp: now + 60,
+            nonce: grant.nonce,
+            party_id: 'test-party',
+          },
+        ]
+          .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
+          .join('.');
+        const signature = sign(
+          'RSA-SHA256',
+          Buffer.from(payload),
+          grant.wrongKey ? other.privateKey : trusted.privateKey,
+        );
+        issuedIdToken = `${payload}.${signature.toString('base64url')}`;
         return Response.json({
-          issuer,
-          authorization_endpoint: `${issuer}/authorize`,
-          token_endpoint: `${issuer}/token`,
-          ...(advertiseLogout ? { end_session_endpoint: `${issuer}/end-session` } : {}),
-          jwks_uri: `${origin}/keys`,
+          token_type: 'Bearer',
+          access_token: 'test-access',
+          id_token: issuedIdToken,
         });
-      if (pathname === '/keys') return Response.json({ keys: [publicKey] });
-      if (pathname !== (external ? '/customer/token' : '/token'))
-        return new Response(null, { status: 404 });
-      if (!external) exchanges++;
-      if (tokenEndpointUnavailable) return new Response('provider diagnostics', { status: 503 });
-      if (external && pauseExchange) await pauseExchange();
-      const form = new URLSearchParams(await request.text());
-      const code = form.get('code') ?? '';
-      const grant = codes.get(code);
-      codes.delete(code);
-      // A second browser client may use the same issuer and token endpoint as AppProvider.
-      const customerClient = external || grant?.sharedIssuerClient;
-      const clientId = customerClient ? 'another-client' : 'browser';
-      /** Checks the exact callback for the registration that requested the grant. */
-      const registrationId = customerClient ? `${grant?.tenantId}-another-client` : 'AppProvider';
-      if (
-        !grant ||
-        form.get('client_id') !== clientId ||
-        form.get('redirect_uri') !== `https://app.example/login/oauth2/code/${registrationId}` ||
-        createHash('sha256')
-          .update(form.get('code_verifier') ?? '')
-          .digest('base64url') !== grant.challenge
-      )
-        return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      const now = Math.floor(Date.now() / 1000);
-      const payload = [
-        { alg: 'RS256', kid: 'provider' },
-        {
-          iss: issuer,
-          aud: clientId,
-          sub: 'alice',
-          name: 'Alice',
-          iat: now,
-          exp: now + 60,
-          nonce: grant.nonce,
-          party_id: 'test-party',
-        },
-      ]
-        .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
-        .join('.');
-      const signature = sign(
-        'RSA-SHA256',
-        Buffer.from(payload),
-        grant.wrongKey ? other.privateKey : trusted.privateKey,
-      );
-      issuedIdToken = `${payload}.${signature.toString('base64url')}`;
-      return Response.json({
-        token_type: 'Bearer',
-        access_token: 'test-access',
-        id_token: issuedIdToken,
-      });
-    },
+      },
+    });
   });
-  afterAll(() => server.stop(true));
+  afterAll(() => server.stop());
   /** Builds the app with the AppProvider registration on the test provider. */
   const createOidcApp = (testMode = 'off', pqs = appDependencies.pqs) =>
     createApp({
@@ -132,7 +134,7 @@ describe('OIDC callbacks and tenant permissions', () => {
       /** Supplies one active request per effective party without a database connection. */
       const pqs = new Pool();
       /** Tracks whether a request reaches the database boundary. */
-      const query = spyOn(pqs, 'query').mockResolvedValue({
+      const query = vi.spyOn(pqs, 'query').mockResolvedValue({
         rows: ['configured-party', 'test-party', 'customer'].map((party) => ({
           contract_id: party,
           payload: { provider: 'other-provider', user: party, meta: { values: {} } },

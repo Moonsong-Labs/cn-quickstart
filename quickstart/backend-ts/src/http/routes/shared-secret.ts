@@ -1,13 +1,13 @@
 import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
-import { Sessions } from '../../auth/sessions';
-import { resolveSharedSecretUser } from '../../auth/shared-secret-user';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import type { SharedSecretTenant } from '../../modules/tenants';
-
-import { appInstallationRoutes } from './app-installations';
-import { licenseRoutes } from './licenses';
-import { tenantRegistrationRoutes } from './tenant-registration';
+import { Sessions } from '../../auth/sessions.ts';
+import { resolveSharedSecretUser } from '../../auth/shared-secret-user.ts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import type { SharedSecretTenant } from '../../modules/tenants/index.ts';
+import { redirectTo } from '../redirect.ts';
+import { appInstallationRoutes } from './app-installations.ts';
+import { licenseRoutes } from './licenses.ts';
+import { tenantRegistrationRoutes } from './tenant-registration.ts';
 
 /** Registers shared-secret login, session, and tenant administration endpoints. */
 export function sharedSecretRoutes(
@@ -49,12 +49,12 @@ export function sharedSecretRoutes(
     })
     .post(
       '/login',
-      ({ body, cookie: { JSESSIONID }, redirect, request }) => {
+      ({ body, cookie: { JSESSIONID }, request }) => {
         const form = body as Record<string, unknown> | undefined;
         const username =
           typeof form?.username === 'string' ? registeredUsername(form.username) : undefined;
         if (form?.password || !username) {
-          return redirect('/login?error', 302);
+          return redirectTo('/login?error');
         }
         const id = sessions.open(username, JSESSIONID.value);
         JSESSIONID.set({
@@ -64,7 +64,7 @@ export function sharedSecretRoutes(
           sameSite: 'lax',
           secure: new URL(request.url).protocol === 'https:',
         });
-        return redirect('/', 302);
+        return redirectTo('/');
       },
       { parse: 'urlencoded' },
     )
@@ -99,9 +99,9 @@ export function sharedSecretRoutes(
     )
     .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
-    .post('/logout', ({ cookie: { JSESSIONID }, redirect }) => {
+    .post('/logout', ({ cookie: { JSESSIONID } }) => {
       sessions.invalidate(JSESSIONID.value);
       JSESSIONID.set({ value: '', path: '/', httpOnly: true, maxAge: 0 });
-      return redirect('/', 302);
+      return redirectTo('/');
     });
 }

@@ -1,8 +1,8 @@
-import { expect, test } from 'bun:test';
 import SwaggerParser from '@apidevtools/swagger-parser';
 import type { OpenAPIV3_1 } from 'openapi-types';
-import { createApp } from '../src/app';
-import { appDependencies } from './fixtures/dependencies';
+import { expect, test } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 // Keep documentation assertions independent of NODE_ENV.
 const docsConfig = { port: 8081, apiDocsEnabled: true };

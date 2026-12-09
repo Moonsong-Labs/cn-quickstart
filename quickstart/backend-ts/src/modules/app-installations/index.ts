@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger';
+import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger.ts';
 import {
   AppInstall,
   type AppInstall_Cancel,
@@ -8,11 +8,11 @@ import {
   AppInstallRequest,
   type AppInstallRequest_Accept,
   type AppInstallRequest_Reject,
-} from '../../daml/licensing';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import { LedgerApiError } from '../../integrations/ledger/error';
-import { exerciseChoice } from '../../integrations/ledger/exercise';
-import { findActiveById, listActive } from '../../integrations/pqs/contracts';
+} from '../../daml/licensing.ts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { LedgerApiError } from '../../integrations/ledger/error.ts';
+import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
+import { findActiveById, listActive } from '../../integrations/pqs/contracts.ts';
 
 /** Returns active installation requests visible to the authenticated party in API format. */
 export async function listAppInstallRequests(pqs: Pool, party: string) {

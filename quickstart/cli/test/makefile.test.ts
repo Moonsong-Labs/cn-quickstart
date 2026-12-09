@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { runCli } from '../src/main.ts';
+import { afterEach, describe, expect, test } from 'vitest';
+import { runCli } from '../src/cli.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
@@ -60,7 +60,7 @@ function targetRecipe(makefile: string, target: string): string[] {
 }
 
 describe('Makefile workspace install', () => {
-  test('setup and build install the root workspace before qs', () => {
+  test('targets that can run first on a fresh clone install the root workspace before qs', () => {
     /** Makefile next to this package. The install is a Make recipe, not a qs command. */
     const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
     /** Assignment of the workspace root. It is derived from this Makefile, not from the shell cwd. */
@@ -68,9 +68,9 @@ describe('Makefile workspace install', () => {
     expect(root).toBe('$(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST))))/..)');
     /** Assignment of the install command. It uses the frozen lockfile at that root. */
     const install = /^INSTALL_WORKSPACE := (.+)$/m.exec(makefile)?.[1];
-    expect(install).toBe('cd "$(REPO_ROOT)" && bun install --frozen-lockfile');
-    /** Targets that start qs, and therefore need the packages on disk first. */
-    for (const target of ['setup', 'build'] as const) {
+    expect(install).toBe('cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile');
+    /** Targets that can run first on a fresh clone. qs cannot start before the install. */
+    for (const target of ['setup', 'build', 'check-docker', 'docker-available'] as const) {
       /** Recipe for this target. The install is the first line, and qs follows it. */
       const recipe = targetRecipe(makefile, target);
       expect(recipe[0], target).toBe('$(INSTALL_WORKSPACE)');
@@ -81,39 +81,21 @@ describe('Makefile workspace install', () => {
     }
     /** Setup command source. The install stays in the Makefile, so qs setup only writes .env.local. */
     const setupSource = readFileSync(new URL('../src/commands/setup.ts', import.meta.url), 'utf8');
-    expect(setupSource.includes('bun install')).toBe(false);
+    expect(setupSource.includes('pnpm install')).toBe(false);
   });
 });
 
 describe('Makefile localnet targets', () => {
-  test('localnet targets call docker compose and not qs', () => {
-    /** Makefile next to this package. LocalNet-only targets must run without Bun. */
+  test('each LocalNet target is one qs localnet call, and start-localnet installs the workspace first', () => {
+    /** Makefile next to this package. qs owns the settings, the fetch and the Compose files. */
     const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
-    /** Assignment of the LocalNet directory. Compose files are resolved from it. */
-    const localnet = /^LOCALNET_DIR := (.+)$/m.exec(makefile)?.[1];
-    expect(localnet).toBe(
-      '$(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST))))/docker/modules/localnet)',
-    );
-    /** Image tag. It comes from the committed Splice pin, not from `make setup`. */
-    expect(makefile).toContain("SPLICE_VERSION := $(shell sed -n 's/^SPLICE_VERSION=//p' .env)");
-    expect(makefile).toContain('IMAGE_TAG ?= $(SPLICE_VERSION)');
-    for (const target of [
-      'start-localnet',
-      'stop-localnet',
-      'clean-localnet',
-      'status-localnet',
-    ] as const) {
-      /** Recipe for this target. It checks Docker, then runs Compose. */
-      const recipe = targetRecipe(makefile, target);
-      expect(recipe[0], target).toBe('@docker info >/dev/null');
-      expect(
-        recipe.some((line) => line.includes('$(QS)') || line.includes('$(SETUP_COMMAND)')),
-        target,
-      ).toBe(false);
-      expect(
-        recipe.some((line) => line.includes('$(LOCALNET_ONLY_COMPOSE)')),
-        target,
-      ).toBe(true);
+    for (const action of ['start', 'stop', 'clean', 'status'] as const) {
+      /** Whole recipe. Anything beyond the qs call would duplicate qs behaviour in Make. */
+      const recipe = targetRecipe(makefile, `${action}-localnet`);
+      /** `start-localnet` is the first command on a fresh clone, so it installs what qs imports. */
+      const expected = [`$(QS) localnet ${action}`];
+      if (action === 'start') expected.unshift('$(INSTALL_WORKSPACE)');
+      expect(recipe, action).toEqual(expected);
     }
   });
 });

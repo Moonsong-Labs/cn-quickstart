@@ -1,4 +1,4 @@
-import { AuthMode, readAuthMode, readProviderIssuer } from './auth-mode';
+import { AuthMode, readAuthMode, readProviderIssuer } from './auth-mode.ts';
 
 /** Bounds each Ledger HTTP request; canceling the request does not roll back a submitted command. */
 export const LEDGER_REQUEST_TIMEOUT_MS = 10_000;

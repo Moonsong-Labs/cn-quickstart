@@ -1,18 +1,14 @@
 import { Elysia, t } from 'elysia';
 import * as oidc from 'openid-client';
 import type { Pool } from 'pg';
-import { createAdminBearerVerifier } from '../../auth/admin-bearer';
-import { Sessions } from '../../auth/sessions';
-import type { ApplicationConfig } from '../../config/application';
-import type { LedgerConnection } from '../../integrations/ledger/connect';
-import {
-  fetchLocalhostAlias,
-  isLocalhostSubdomain,
-} from '../../integrations/oauth/localhost-fetch';
-
-import { appInstallationRoutes } from './app-installations';
-import { licenseRoutes } from './licenses';
-import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants';
+import { createAdminBearerVerifier } from '../../auth/admin-bearer.ts';
+import { Sessions } from '../../auth/sessions.ts';
+import type { ApplicationConfig } from '../../config/application.ts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { redirectTo } from '../redirect.ts';
+import { appInstallationRoutes } from './app-installations.ts';
+import { licenseRoutes } from './licenses.ts';
+import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants.ts';
 
 const loginLifetimeSeconds = 300;
 
@@ -84,7 +80,7 @@ export function oidcRoutes(
 
   let verifyBearer: ReturnType<typeof createAdminBearerVerifier> | undefined;
 
-  /** Loads public-client metadata, with Docker alias resolution for LocalNet HTTP issuers. */
+  /** Loads public-client metadata. */
   function discoverClient(issuer: URL, clientId: string) {
     const allowHttp = issuer.protocol === 'http:' && options.allowHttp;
     return oidc.discovery(issuer, clientId, { token_endpoint_auth_method: 'none' }, oidc.None(), {
@@ -93,9 +89,6 @@ export function oidcRoutes(
         oidc.enableNonRepudiationChecks,
         ...(allowHttp ? [oidc.allowInsecureRequests] : []),
       ],
-      ...(allowHttp && isLocalhostSubdomain(issuer.hostname)
-        ? { [oidc.customFetch]: fetchLocalhostAlias }
-        : {}),
     });
   }
 
@@ -150,7 +143,7 @@ export function oidcRoutes(
     return 200;
   }
 
-  /** Explicit bearer credentials take precedence over a browser session. */
+  /** Resolves a trusted bearer or an OIDC browser session, checking CSRF on mutations. */
   async function authenticatedParty(request: Request, sessionId: unknown, csrfCookie?: unknown) {
     const authorization = request.headers.get('authorization');
     if (authorization !== null) return (await authenticateBearer(authorization))?.partyId ?? null;
@@ -168,7 +161,16 @@ export function oidcRoutes(
         pqs,
         ledger,
         provider.partyId,
-        authenticatedParty,
+        async (request, sessionId, csrfCookie) => {
+          /** Explicit bearer credentials take precedence over a browser session. */
+          const authorization = request.headers.get('authorization');
+          if (authorization !== null)
+            return (await authenticateBearer(authorization))?.partyId ?? null;
+          /** Browser sessions require CSRF for writes, including customer cancellations. */
+          const session = sessions.read(sessionId);
+          if (!session) return null;
+          return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
+        },
         authorizeAppProvider,
       ),
     )
@@ -202,7 +204,7 @@ export function oidcRoutes(
     )
     .get(
       '/oauth2/authorization/:registrationId',
-      async ({ params: { registrationId }, cookie: { OIDC_LOGIN }, redirect, status }) => {
+      async ({ params: { registrationId }, cookie: { OIDC_LOGIN }, status }) => {
         try {
           const registration = registrations.get(registrationId);
           if (!registration) return status(404, null);
@@ -244,7 +246,7 @@ export function oidcRoutes(
             path: '/login/oauth2/code',
             maxAge: loginLifetimeSeconds,
           });
-          return redirect(url.href, 302);
+          return redirectTo(url.href);
         } catch (error) {
           console.error(
             'OIDC authorization could not start',
@@ -260,7 +262,6 @@ export function oidcRoutes(
         params: { registrationId },
         request,
         cookie: { OIDC_LOGIN, JSESSIONID, 'XSRF-TOKEN': xsrf },
-        redirect,
         status,
       }) => {
         const id = OIDC_LOGIN.value;
@@ -279,7 +280,7 @@ export function oidcRoutes(
           attempt.expires <= Date.now() ||
           registrations.get(registrationId) !== attempt.registration
         )
-          return redirect('/login?error', 302);
+          return redirectTo('/login?error');
 
         // Consume the attempt before the exchange so concurrent callbacks cannot reuse it.
         const url = new URL(attempt.redirectUri);
@@ -293,9 +294,9 @@ export function oidcRoutes(
           });
           // Deletion can complete while the provider is exchanging the code or verifying its signature.
           if (registrations.get(registrationId) !== attempt.registration)
-            return redirect('/login?error', 302);
+            return redirectTo('/login?error');
           const claims = tokens.claims();
-          if (!claims || !tokens.id_token) return redirect('/login?error', 302);
+          if (!claims || !tokens.id_token) return redirectTo('/login?error');
           const party =
             options.testProfile && typeof claims.party_id === 'string'
               ? claims.party_id
@@ -315,9 +316,9 @@ export function oidcRoutes(
           );
           JSESSIONID.set({ ...cookieOptions, value: session, httpOnly: true });
           xsrf.set({ ...cookieOptions, value: csrf, httpOnly: false });
-          return redirect('/', 302);
+          return redirectTo('/');
         } catch (error) {
-          if (isLoginRejection(error)) return redirect('/login?error', 302);
+          if (isLoginRejection(error)) return redirectTo('/login?error');
           // Record only the library code and upstream status; error bodies may contain credentials.
           const upstream =
             error instanceof oidc.ResponseBodyError
@@ -360,7 +361,7 @@ export function oidcRoutes(
     )
     .post(
       '/logout',
-      async ({ cookie: { JSESSIONID, 'XSRF-TOKEN': xsrf }, headers, redirect, status }) => {
+      async ({ cookie: { JSESSIONID, 'XSRF-TOKEN': xsrf }, headers, status }) => {
         const session = sessions.read(JSESSIONID.value);
         const csrf = headers['x-xsrf-token'];
         // Check the header against the cookie also without a session: a cross-site form POST
@@ -372,10 +373,9 @@ export function oidcRoutes(
         sessions.invalidate(JSESSIONID.value);
         JSESSIONID.set({ ...cookieOptions, value: '', httpOnly: true, maxAge: 0 });
         xsrf.set({ ...cookieOptions, value: '', httpOnly: false, maxAge: 0 });
-        if (!session?.config.serverMetadata().end_session_endpoint) return redirect('/', 302);
-        return redirect(
+        if (!session?.config.serverMetadata().end_session_endpoint) return redirectTo('/');
+        return redirectTo(
           oidc.buildEndSessionUrl(session.config, { id_token_hint: session.idToken }).href,
-          302,
         );
       },
       { parse: 'none' },

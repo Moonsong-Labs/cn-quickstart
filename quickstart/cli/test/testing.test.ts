@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'vitest';
 import { runDevFrontend } from '../src/commands/dev.ts';
 import { runBrowsers, runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
 import type { CommandContext } from '../src/lib/context.ts';
@@ -61,8 +61,8 @@ describe('runIntegration', () => {
   test('an unset test mode still runs the suite', async () => {
     const { context, dir, calls } = await ctx('AUTH_MODE=oauth2\n');
     expect(await runIntegration(context, ['--grep', 'wallet'], false)).toBe(0);
-    expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'bun', 'bunx']);
-    expect(calls.at(-1)?.cmd).toEqual(['bunx', 'playwright', 'test', '--grep', 'wallet']);
+    expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'pnpm', 'pnpm']);
+    expect(calls.at(-1)?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'test', '--grep', 'wallet']);
     expect(calls.at(-1)?.cwd).toBe(`${dir}/integration-test`);
     expect(calls[1]?.cmd).toEqual(['docker', 'rm', '-f', 'environment-init']);
   });
@@ -74,9 +74,9 @@ describe('runIntegration', () => {
     const commands = calls.slice(1).map((call) => call.cmd);
     expect(commands).toEqual([
       ['docker', 'rm', '-f', 'environment-init'],
-      ['bun', 'install', '--frozen-lockfile'],
-      ['bunx', 'playwright', 'install', 'chromium'],
-      ['bunx', 'playwright', 'test'],
+      ['pnpm', 'install', '--frozen-lockfile'],
+      ['pnpm', 'exec', 'playwright', 'install', 'chromium'],
+      ['pnpm', 'exec', 'playwright', 'test'],
     ]);
     expect(calls[3]?.cwd).toBe(`${dir}/integration-test`);
     expect(calls[4]?.cwd).toBe(`${dir}/integration-test`);
@@ -87,7 +87,7 @@ describe('runBrowsers', () => {
   test('installs chromium from integration-test', async () => {
     const { context, dir, calls } = await ctx();
     expect(await runBrowsers(context, false)).toBe(0);
-    expect(calls[0]?.cmd).toEqual(['bunx', 'playwright', 'install', 'chromium']);
+    expect(calls[0]?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'install', 'chromium']);
     expect(calls[0]?.cwd).toBe(`${dir}/integration-test`);
   });
 });
@@ -97,7 +97,8 @@ describe('runReport', () => {
     const { context, dir, calls } = await ctx();
     expect(await runReport(context)).toBe(0);
     expect(calls[0]?.cmd).toEqual([
-      'bunx',
+      'pnpm',
+      'exec',
       'playwright',
       'show-report',
       '--port=9323',
@@ -111,7 +112,7 @@ describe('runDevFrontend', () => {
   test('starts the stack first when asked', async () => {
     const { context, calls } = await ctx('AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
     expect(await runDevFrontend(context, true)).toBe(0);
-    expect(calls.at(-1)?.cmd).toEqual(['bun', 'run', '--filter', 'frontend', 'dev']);
+    expect(calls.at(-1)?.cmd).toEqual(['pnpm', '--filter', 'frontend', 'run', 'dev']);
     expect(calls.some((call) => call.cmd.includes('up'))).toBe(true);
   });
 });

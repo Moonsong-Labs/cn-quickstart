@@ -12,13 +12,13 @@ import {
   listAppInstallsOperation,
   rejectAppInstallRequestOperation,
   rejectAppInstallRequestPath,
-} from '../routes/app-installations';
+} from '../routes/app-installations.ts';
 import {
   expireLicenseOperation,
   expireLicensePath,
   licensesPath,
   listLicensesOperation,
-} from '../routes/licenses';
+} from '../routes/licenses.ts';
 
 export function createApiDocumentation() {
   return openapi({

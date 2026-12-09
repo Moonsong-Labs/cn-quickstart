@@ -62,8 +62,7 @@ test('creates, lists and archives a license through the TypeScript backend', asy
       [
         'exec',
         fixture.container,
-        'bun',
-        '--no-env-file',
+        'node',
         '/workspace/quickstart/backend-ts/integration/frontend-fixtures.ts',
         'renewal',
         licenseId,

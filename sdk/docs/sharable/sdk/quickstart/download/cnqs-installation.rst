@@ -145,7 +145,7 @@ Leave the party hint blank to use the default and disable ``TEST MODE``.
 
   | % make setup
   |  Starting local environment setup tool...
-  |  bun --no-env-file cli/src/main.ts setup
+  |  node cli/src/main.ts setup
   | ? Enable OAuth2 (Y/n) y
   |   AUTH_MODE   oauth2
 

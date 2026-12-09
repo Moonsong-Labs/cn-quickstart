@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from 'bun:test';
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
-import { createApplication } from '../src/bootstrap';
-import { readPostgresConfig } from '../src/config/postgres';
-import { SqlState } from '../src/integrations/postgres/sqlstate';
+import { afterAll, expect, test } from 'vitest';
+import { createApplication } from '../src/bootstrap.ts';
+import { readPostgresConfig } from '../src/config/postgres.ts';
+import { startServer } from '../test/fixtures/server.ts';
 
 const TIMEOUT_MS = 10_000;
 const execute = promisify(execFile);
-const ledger = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
+const ledger = await startServer({
   fetch(request) {
     return new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
@@ -31,7 +29,7 @@ const observer = new Pool(readPostgresConfig(env));
 
 afterAll(async () => {
   await observer.end();
-  await ledger.stop(true);
+  await ledger.stop();
 });
 
 test('Connects to the configured database, queries through the shared pool, and closes it', async () => {
@@ -55,9 +53,7 @@ test('PostgreSQL cancels a slow statement and the pool serves the next query', a
     readPostgresConfig({ ...env, POSTGRES_POOL_MAX: '1', POSTGRES_STATEMENT_TIMEOUT_MS: '1000' }),
   );
   try {
-    await expect(pool.query('SELECT pg_sleep(5)')).rejects.toMatchObject({
-      code: SqlState.QUERY_CANCELED,
-    });
+    await expect(pool.query('SELECT pg_sleep(5)')).rejects.toMatchObject({ code: '57014' });
     expect((await pool.query('SELECT 1 AS value')).rows).toEqual([{ value: 1 }]);
   } finally {
     await pool.end();
@@ -67,14 +63,14 @@ test('PostgreSQL cancels a slow statement and the pool serves the next query', a
 test('Rejects a reachable PostgreSQL database without the PQS schema', async () => {
   await expect(createApplication({ ...env, POSTGRES_DATABASE: 'postgres' })).rejects.toMatchObject({
     message: 'Failed to verify PQS database',
-    cause: { code: SqlState.UNDEFINED_FUNCTION },
+    cause: { code: '42883' },
   });
 });
 
 test('Exits on database authentication failure without exposing the password', async () => {
   const password = 'invalid-integration-password';
   try {
-    await execute(process.execPath, ['--no-env-file', 'src/server.ts'], {
+    await execute(process.execPath, ['src/server.ts'], {
       env: { ...env, POSTGRES_PASSWORD: password },
       timeout: TIMEOUT_MS,
     });
@@ -99,7 +95,7 @@ test(
     if (!address || typeof address === 'string') throw new Error('Missing test server port');
     try {
       await expect(
-        execute(process.execPath, ['--no-env-file', 'src/server.ts'], {
+        execute(process.execPath, ['src/server.ts'], {
           env: { ...env, PORT: String(address.port) },
           timeout: TIMEOUT_MS,
         }),
@@ -112,11 +108,11 @@ test(
 );
 
 test.each(['SIGTERM', 'SIGINT'] as const)(
-  'Drains the pool and exits cleanly on %s',
+  'Exits with code 0 on %s sent right after the readiness message',
   async (signal) => {
-    const reservation = Bun.serve({ hostname: '0.0.0.0', port: 0, fetch: () => new Response() });
+    const reservation = await startServer({ hostname: '0.0.0.0', fetch: () => new Response() });
     const port = reservation.port;
-    await reservation.stop(true);
+    await reservation.stop();
     // Pause at the readiness message to expose signals sent before handlers are registered.
     const script = `const info = console.info.bind(console);
       console.info = (...args) => {
@@ -125,7 +121,7 @@ test.each(['SIGTERM', 'SIGINT'] as const)(
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       };
       await import('./src/server.ts');`;
-    const child = spawn(process.execPath, ['--no-env-file', '-e', script], {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
       env: { ...env, PORT: String(port) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

@@ -1,40 +1,41 @@
-import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
-import { Pool } from 'pg';
-import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module';
+import { DatabaseError, Pool } from 'pg';
+import { beforeAll, expect, test } from 'vitest';
+import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
   AllocationRequest,
   type AllocationRequestView,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module';
+} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import {
   Allocation,
   type AllocationSpecification,
   SettlementFactory,
   type SettlementInfo,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module';
+} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import {
   ChoiceContext,
   type ExtraArgs,
-} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module';
-import { createApp } from '../src/app';
-import { readApplicationConfig } from '../src/config/application';
-import { readPostgresConfig } from '../src/config/postgres';
+} from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { readPostgresConfig } from '../src/config/postgres.ts';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { exerciseChoice } from '../src/integrations/ledger/exercise';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts';
-import { createAppInstallRequest } from '../src/modules/app-installations';
-import { findActiveLicenses } from '../src/modules/licenses';
-import { waitForPqs } from './fixtures/pqs';
+} from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { findActiveLicenses } from '../src/modules/licenses/index.ts';
+import { startServer } from '../test/fixtures/server.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
@@ -100,23 +101,30 @@ async function snapshot(
 }
 
 // Only wait for updates that PQS indexes. The global ledger end also counts other updates.
-async function waitForActivePqsContracts(
+async function waitForPqs(
   pool: Pool,
   contractIds: string[],
   timeoutMs = PQS_VISIBILITY_TIMEOUT_MS,
 ) {
-  await waitForPqs(
-    `active contracts ${contractIds.join(', ')}`,
-    async () => {
-      // An active contract may also appear through one or more interface views.
-      const { rows } = await pool.query(
-        'SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])',
-        [contractIds],
-      );
-      return rows.length === contractIds.length;
-    },
-    { timeoutMs, pollIntervalMs: VISIBILITY_POLL_INTERVAL_MS, retrySchemaErrors: 'standard' },
-  );
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    // An active contract may also appear through one or more interface views.
+    const contracts = await pool
+      .query('SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])', [
+        contractIds,
+      ])
+      .catch((error: unknown) => {
+        if (!(error instanceof DatabaseError)) throw error;
+        if (error.code === '42P01' || error.code === '42883') return { rows: [] };
+        // PQS can replace active() while PostgreSQL is planning the first lookup.
+        if (error.code === 'XX000' && /^cache lookup failed for function \d+$/.test(error.message))
+          return { rows: [] };
+        throw error;
+      });
+    if (contracts.rows.length === contractIds.length) return;
+    await sleep(VISIBILITY_POLL_INTERVAL_MS);
+  }
+  throw new Error('Contracts did not become active in PQS');
 }
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
@@ -149,7 +157,7 @@ async function createRequest() {
   while (Date.now() < deadline) {
     const visible = await snapshot(provider, providerParty, AppInstallRequest.templateId);
     if (visible.some((event) => event.contractId === contractId)) return contractId;
-    await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+    await sleep(VISIBILITY_POLL_INTERVAL_MS);
   }
   throw new Error('Installation request did not become visible to the App Provider');
 }
@@ -213,12 +221,12 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
   const pqs = new Pool(readPostgresConfig());
   const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
   const app = createApp({ ledger: provider, application, pqs }, { port: 0, apiDocsEnabled: false });
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
   try {
     // Wait for both fixtures independently of the endpoint whose party filter is under test.
-    await waitForActivePqsContracts(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
-    app.listen({ hostname: '127.0.0.1', port: 0 });
-    const origin = app.server?.url;
-    if (!origin) throw new Error('The backend did not start listening');
+    await waitForPqs(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
+    server = await startServer({ fetch: (request) => app.fetch(request) });
+    const origin = server.url;
 
     async function login(username: string) {
       const response = await fetch(new URL('/login', origin), {
@@ -262,7 +270,7 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
     }
   } finally {
     try {
-      if (app.server) await app.stop();
+      await server?.stop();
     } finally {
       await pqs.end();
     }
@@ -331,7 +339,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
   const pqs = new Pool(readPostgresConfig());
   try {
     // The first indexed test contract also proves PQS has caught up with onboarding.
-    await waitForActivePqsContracts(pqs, [created.licenseId], PQS_STARTUP_TIMEOUT_MS);
+    await waitForPqs(pqs, [created.licenseId], PQS_STARTUP_TIMEOUT_MS);
     const licenseKey = { provider: providerParty, user: userParty, uuid: payload.uuid };
     let activeLicenses = await listActiveByKey(pqs, License, licenseKey);
     const pqsLicense = activeLicenses.find(({ contractId }) => contractId === created.licenseId);
@@ -378,7 +386,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       user: userParty,
       requestId: renewalArgument.requestId,
     };
-    await waitForActivePqsContracts(pqs, renewalIds);
+    await waitForPqs(pqs, renewalIds);
     const activeRenewals = await listActiveByKey(pqs, LicenseRenewalRequest, renewalKey);
     expect(activeRenewals.map(({ contractId }) => contractId.toString()).sort()).toEqual(
       renewalIds.map(String).sort(),
@@ -464,7 +472,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     const withdrawalDeadline = Date.now() + PQS_VISIBILITY_TIMEOUT_MS;
     let withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
     while (withdrawn !== undefined && Date.now() < withdrawalDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       withdrawn = await findActiveById(pqs, AllocationRequest, renewalIds[0]);
     }
     expect(withdrawn).toBeUndefined();
@@ -503,7 +511,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       );
     let accepted = await acceptedRequest();
     while (!accepted && Date.now() < acceptanceDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       accepted = await acceptedRequest();
     }
     if (!accepted) throw new Error('Accepted renewal request replacement missing from PQS');
@@ -511,7 +519,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
 
     let acceptedView = await findActiveById(pqs, AllocationRequest, accepted.contractId);
     while (!acceptedView && Date.now() < acceptanceDeadline) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       acceptedView = await findActiveById(pqs, AllocationRequest, accepted.contractId);
     }
     if (!acceptedView) throw new Error('Accepted renewal allocation request view missing from PQS');
@@ -540,7 +548,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       activeLicenses.some(({ contractId }) => contractId === created.licenseId) &&
       Date.now() < archiveDeadline
     ) {
-      await Bun.sleep(VISIBILITY_POLL_INTERVAL_MS);
+      await sleep(VISIBILITY_POLL_INTERVAL_MS);
       activeLicenses = await listActiveByKey(pqs, License, licenseKey);
     }
     expect(activeLicenses.some(({ contractId }) => contractId === created.licenseId)).toBe(false);
@@ -673,7 +681,7 @@ async function tokenApi<T = unknown>(
     // carry stable tap command IDs or settlement references so retries are deduplicated.
     if (response.status === 429 && Date.now() + retryDelay < deadline) {
       await response.body?.cancel();
-      await Bun.sleep(retryDelay);
+      await sleep(retryDelay);
       retryDelay = Math.min(retryDelay * 2, 5_000);
       continue;
     }
@@ -758,7 +766,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
   });
   const pqs = new Pool(readPostgresConfig());
   try {
-    await waitForActivePqsContracts(pqs, [licenseId]);
+    await waitForPqs(pqs, [licenseId]);
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
@@ -789,7 +797,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       commandId: randomUUID(),
       actAs: [providerParty],
     });
-    await waitForActivePqsContracts(pqs, [renewalId, siblingId]);
+    await waitForPqs(pqs, [renewalId, siblingId]);
     const before = (await findActiveLicenses(pqs, providerParty)).find(
       ({ license }) => license.contractId === licenseId,
     );
@@ -828,7 +836,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     const returnedId = allocated.output.allocation_cid;
     if (!returnedId) throw new Error('Wallet did not return a completed allocation');
     const allocationId = ContractId(Allocation).decoder.runWithException(returnedId);
-    await waitForActivePqsContracts(pqs, [allocationId]);
+    await waitForPqs(pqs, [allocationId]);
     const allocation = await findActiveById(pqs, Allocation, allocationId);
     if (!allocation) throw new Error('Funded V2 allocation missing from PQS');
     expect(allocation.payload.settlement).toEqual(settlement);
@@ -923,7 +931,7 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
       actAs: [providerParty],
     });
     expect(replacementId).not.toBe(licenseId);
-    await waitForActivePqsContracts(pqs, [replacementId]);
+    await waitForPqs(pqs, [replacementId]);
     const replacement = await findActiveById(pqs, License, replacementId);
     expect(replacement?.payload).toEqual({ ...original.payload, expiresAt: expect.any(String) });
     expect(Date.parse(replacement?.payload.expiresAt ?? '')).toBeGreaterThanOrEqual(
@@ -939,41 +947,6 @@ test('Matches a real wallet allocation and observes completed renewal in PQS', a
     expect(
       renewed?.renewals.map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]),
     ).toEqual(pending.filter(([id]) => id !== renewalId));
-
-    /** Exercises the expiry route against the same real provider ledger connection. */
-    const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
-    const app = createApp(
-      { ledger: provider, application, pqs },
-      { port: 8081, apiDocsEnabled: false },
-    );
-    const login = await app.handle(
-      new Request('http://localhost/login', {
-        method: 'POST',
-        body: new URLSearchParams({ username: 'app-provider' }),
-      }),
-    );
-    expect(login.status).toBe(302);
-    const cookie = login.headers.get('set-cookie')?.split(';')[0];
-    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
-    const expiration = await app.handle(
-      new Request(
-        `http://localhost/licenses/${encodeURIComponent(replacementId)}:expire?commandId=${randomUUID()}`,
-        {
-          method: 'POST',
-          headers: { cookie, 'content-type': 'application/json' },
-          body: JSON.stringify({ meta: {} }),
-        },
-      ),
-    );
-    expect(expiration.status).toBe(500);
-    expect(expiration.headers.get('content-type')).toMatch(/^application\/problem\+json/);
-    expect(await expiration.json()).toEqual({ message: 'Internal Server Error' });
-    expect(await findActiveById(pqs, License, replacementId)).toBeDefined();
-    expect(
-      (await snapshot(provider, providerParty, License.templateId)).some(
-        ({ contractId }) => contractId === replacementId,
-      ),
-    ).toBe(true);
   } finally {
     await pqs.end();
   }

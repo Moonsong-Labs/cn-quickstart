@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { readPostgresConfig } from '../src/config/postgres';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { readPostgresConfig } from '../src/config/postgres.ts';
 
-import { License, LicenseRenewalRequest } from '../src/daml/licensing';
-import { findActiveLicenses } from '../src/modules/licenses';
+import { License, LicenseRenewalRequest } from '../src/daml/licensing.ts';
+import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 
 const schema = `pqs_licenses_${randomUUID().replaceAll('-', '')}`;
 const config = readPostgresConfig();
