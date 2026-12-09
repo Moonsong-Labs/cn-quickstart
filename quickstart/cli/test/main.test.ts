@@ -101,6 +101,8 @@ describe('runCli', () => {
         env: { ...process.env, USER: '', USERNAME: '' },
         input: 'n\nApp-User-1\nn\n',
         encoding: 'utf8',
+        // spawnSync blocks the worker, so Vitest's own test timeout cannot stop a hung qs.
+        timeout: 5_000,
       },
     );
     expect(stderr).toBe('');
