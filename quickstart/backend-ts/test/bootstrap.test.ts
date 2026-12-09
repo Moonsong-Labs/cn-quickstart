@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApplication } from '../src/bootstrap.ts';
@@ -256,3 +256,42 @@ test(
   },
   WATCHDOG_TEST_TIMEOUT_MS,
 );
+
+test('The server rejects a request body above its limit', async () => {
+  const server = await serve((request) =>
+    new URL(request.url).pathname === '/v2/version'
+      ? Response.json({ version: '3.5.2' })
+      : Response.json({ user: { id: 'backend-service', isDeactivated: false } }),
+  );
+  const reservation = await startServer({ fetch: () => new Response() });
+  const port = reservation.port;
+  await reservation.stop();
+  const script = `import { Pool } from 'pg';
+    Pool.prototype.query = async () => ({ rows: [] });
+    Pool.prototype.end = async () => {};
+    await import(${JSON.stringify(new URL('../src/server.ts', import.meta.url).href)});`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    env: { ...process.env, ...environment(server), PORT: String(port) },
+  });
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  try {
+    let stdout = '';
+    await new Promise<void>((resolve, reject) => {
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+        if (stdout.includes('Backend listening')) resolve();
+      });
+      child.once('exit', () => reject(new Error('Backend exited before listening')));
+    });
+    const response = await fetch(`http://127.0.0.1:${port}/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `username=${'a'.repeat(2 * 1024 * 1024)}`,
+      redirect: 'manual',
+    });
+    expect(response.status).toBe(400);
+  } finally {
+    child.kill('SIGTERM');
+    await exited;
+  }
+});

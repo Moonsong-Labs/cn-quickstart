@@ -16,6 +16,8 @@ async function main() {
     fetch: (request) => app.fetch(request),
     hostname: '0.0.0.0',
     port: config.port,
+    // Without a limit, Node reads a body of any size into memory, before the auth hooks run.
+    maxRequestBodySize: 1024 * 1024,
     silent: true,
     gracefulShutdown: false,
   });
