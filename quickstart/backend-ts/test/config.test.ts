@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { loadConfig } from '../src/config/env.ts';
 
-test('PORT defaults to 8081 and rejects anything but a port number', () => {
+test('PORT defaults to 8081 and accepts only an integer from 1 to 65535', () => {
   expect(loadConfig({}).port).toBe(8081);
   expect(loadConfig({ PORT: '8082' }).port).toBe(8082);
 

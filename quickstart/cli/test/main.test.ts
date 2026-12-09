@@ -17,15 +17,6 @@ const cleaner = projectCleaner();
 /** Delete every temp checkout from this file, including ones a failed test left behind. */
 afterEach(() => cleaner.cleanup());
 
-/**
- * Node.js arguments that run `main.ts`. Node.js 24.0 writes an ExperimentalWarning for type
- * stripping to stderr, and the tests compare stderr.
- */
-const mainArgs = [
-  '--disable-warning=ExperimentalWarning',
-  fileURLToPath(new URL('../src/main.ts', import.meta.url)),
-];
-
 describe('runCli', () => {
   test('no command prints help and exits 0', async () => {
     const io = scriptedIo([]);
@@ -96,7 +87,7 @@ describe('runCli', () => {
     const dir = await tempProject(cleaner.dirs);
     const { stdout, stderr, status } = spawnSync(
       process.execPath,
-      [...mainArgs, 'setup', '--project', dir],
+      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
       {
         env: { ...process.env, USER: '', USERNAME: '' },
         input: 'n\nApp-User-1\nn\n',

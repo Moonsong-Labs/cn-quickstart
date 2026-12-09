@@ -63,14 +63,15 @@ describe('realRunner run', () => {
 });
 
 describe('realRunner background', () => {
-  test('appends the child output to the file', async () => {
+  test('appends the child output after the text already in the file', async () => {
     const dir = await tempDir();
     const output = join(dir, 'out.log');
+    await writeFile(output, 'earlier\n');
     const child = await realRunner().background(['sh', '-c', 'echo started'], {
       cwd: dir,
       output,
     });
-    await vi.waitFor(async () => expect(await readFile(output, 'utf8')).toBe('started\n'));
+    await vi.waitFor(async () => expect(await readFile(output, 'utf8')).toBe('earlier\nstarted\n'));
     child.stop();
   });
 

@@ -108,7 +108,7 @@ test(
 );
 
 test.each(['SIGTERM', 'SIGINT'] as const)(
-  'Drains the pool and exits cleanly on %s',
+  'Exits with code 0 on %s sent right after the readiness message',
   async (signal) => {
     const reservation = await startServer({ hostname: '0.0.0.0', fetch: () => new Response() });
     const port = reservation.port;

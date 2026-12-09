@@ -161,8 +161,9 @@ describe('runDoctor', () => {
     expect(io.noted()).toContain('3.7.1');
   });
 
-  test('fails when the Docker CLI is missing', async () => {
+  test('fails when the Docker CLI is missing, and reports pnpm as not on PATH', async () => {
     const { context, noted } = await ctx([
+      { code: 127 },
       { code: 127 },
       { code: 127 },
       { code: 127 },
@@ -428,7 +429,7 @@ describe('runDoctor', () => {
   test('warns when DPM_PATH is not executable and still prints the other checks', async () => {
     const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
     await writePins(dir);
-    /** File `DPM_PATH` names. Mode 644 makes posix_spawn throw EACCES. */
+    /** File `DPM_PATH` names. Mode 644 makes the spawn fail with EACCES. */
     const dpmPath = join(dir, 'dpm');
     await writeFile(dpmPath, '');
     await chmod(dpmPath, 0o644);
