@@ -34,6 +34,7 @@ build-daml: ## Build the Daml model
 
 .PHONY: docker-available
 docker-available: ## Check if Docker CLI exists and is running
+	$(INSTALL_WORKSPACE)
 	$(QS) doctor
 
 .PHONY: check-docker

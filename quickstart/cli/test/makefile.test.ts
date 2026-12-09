@@ -70,7 +70,7 @@ describe('Makefile workspace install', () => {
     const install = /^INSTALL_WORKSPACE := (.+)$/m.exec(makefile)?.[1];
     expect(install).toBe('cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile');
     /** Targets that start qs, and therefore need the packages on disk first. */
-    for (const target of ['setup', 'build', 'check-docker'] as const) {
+    for (const target of ['setup', 'build', 'check-docker', 'docker-available'] as const) {
       /** Recipe for this target. The install is the first line, and qs follows it. */
       const recipe = targetRecipe(makefile, target);
       expect(recipe[0], target).toBe('$(INSTALL_WORKSPACE)');
