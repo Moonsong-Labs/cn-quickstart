@@ -28,8 +28,9 @@ runs:
         await runIntegration(async (project, credentialsFile) => {
           const container = `${project}-backend`;
           try {
-            await docker('run', '-d', '--name', container, '--network', `${project}-default`,
-              '--env-file', credentialsFile, '-p', '127.0.0.1::8081', 'cn-quickstart-backend:ci');
+            // Not through docker(): it drops stderr, and Docker's error message is the diagnosis.
+            await run(['docker', 'run', '-d', '--name', container, '--network', `${project}-default`,
+              '--env-file', credentialsFile, '-p', '127.0.0.1::8081', 'cn-quickstart-backend:ci']);
             const address = (await docker('port', container, '8081/tcp')).trim();
             const response = await run(['curl', '--fail', '--silent', '--show-error',
               '--retry', '15', '--retry-all-errors', '--retry-delay', '1', '--retry-max-time', '30',
@@ -41,7 +42,7 @@ runs:
               '--max-time', '5', `http://${address}/openapi`], { capture: true });
             assert.equal(docs, '404');
             assert.notEqual((await docker('exec', container, 'id', '-u')).trim(), '0');
-            await docker('stop', '--timeout', '10', container);
+            await run(['docker', 'stop', '--timeout', '10', container]);
             assert.equal((await docker('inspect', '-f', '{{.State.ExitCode}}', container)).trim(), '0');
           } finally {
             // Not through run(): it starts nothing after SIGINT, and the container must still go.
