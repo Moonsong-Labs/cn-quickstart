@@ -194,9 +194,16 @@ describe('runCli', () => {
       { cwd: dir, runner: fake.runner },
     );
     expect(code).toBe(0);
-    /** Playwright invocation. Earlier calls are the Docker probe, rm, and bun install. */
+    /** Playwright invocation. Earlier calls are the Docker probe, rm, and pnpm install. */
     const playwright = fake.calls.at(-1);
-    expect(playwright?.cmd).toEqual(['bunx', 'playwright', 'test', '--project', 'chromium']);
+    expect(playwright?.cmd).toEqual([
+      'pnpm',
+      'exec',
+      'playwright',
+      'test',
+      '--project',
+      'chromium',
+    ]);
     expect(playwright?.cwd).toBe(join(dir, 'integration-test'));
   });
 

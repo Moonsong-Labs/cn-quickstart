@@ -35,7 +35,7 @@ export async function runDamlTest(ctx: CommandContext): Promise<number> {
  * Run the Playwright suite in `integration-test/`.
  * Refuses `TEST_MODE=off` and `AUTH_MODE=shared-secret` with the Makefile's messages.
  * `args` are passed to `playwright test`. `install` downloads Chromium after the frozen
- * workspace install, without system libraries, so `bunx` uses the locked Playwright.
+ * workspace install, without system libraries, so it matches the locked Playwright.
  */
 export async function runIntegration(
   ctx: CommandContext,
@@ -54,17 +54,17 @@ export async function runIntegration(
     env: definedEnv(ctx.env),
   });
   /** Workspace install. Playwright is a dependency of `integration-test`. */
-  const installed = await loggedRun(ctx.io, ctx.runner, ['bun', 'install', '--frozen-lockfile'], {
+  const installed = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: project.dir,
     env: definedEnv(ctx.env),
   });
   if (installed !== 0) return installed;
   if (install) {
-    /** Browser install. After the lockfile install, so `bunx` does not fetch another Playwright. */
+    /** Browser install. After the lockfile install, which provides the locked Playwright. */
     const browsers = await runBrowsers(ctx, false);
     if (browsers !== 0) return browsers;
   }
-  return loggedRun(ctx.io, ctx.runner, ['bunx', 'playwright', 'test', ...args], {
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'test', ...args], {
     cwd: join(project.dir, 'integration-test'),
     env: definedEnv(ctx.env),
   });
@@ -79,7 +79,14 @@ export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promi
   /** Checkout that contains `integration-test/`. */
   const project = projectFromContext(ctx);
   /** Install arguments. Chromium only; the suite does not launch the other browsers. */
-  const args = ['bunx', 'playwright', 'install', 'chromium', ...(withDeps ? ['--with-deps'] : [])];
+  const args = [
+    'pnpm',
+    'exec',
+    'playwright',
+    'install',
+    'chromium',
+    ...(withDeps ? ['--with-deps'] : []),
+  ];
   return loggedRun(ctx.io, ctx.runner, args, {
     cwd: join(project.dir, 'integration-test'),
     env: definedEnv(ctx.env),
@@ -96,7 +103,7 @@ export async function runReport(ctx: CommandContext): Promise<number> {
   return loggedRun(
     ctx.io,
     ctx.runner,
-    ['bunx', 'playwright', 'show-report', '--port=9323', '--host=0.0.0.0'],
+    ['pnpm', 'exec', 'playwright', 'show-report', '--port=9323', '--host=0.0.0.0'],
     { cwd: join(project.dir, 'integration-test'), env: definedEnv(ctx.env) },
   );
 }

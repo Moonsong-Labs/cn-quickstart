@@ -105,9 +105,11 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
 /**
  * Stop the stack, including the resource-constraint files.
  * Never fetches LocalNet; without the LocalNet files it stops the containers by project name.
+ * `--remove-orphans` also stops the services that the current files leave out, such as Keycloak
+ * after `AUTH_MODE` changes from `oauth2`. Plain `down` leaves those containers running.
  */
 export async function runStop(ctx: CommandContext): Promise<number> {
-  return composeReadyExisting(ctx, composeProject(ctx), ['down']);
+  return composeReadyExisting(ctx, composeProject(ctx), ['down', '--remove-orphans']);
 }
 
 /** Show `docker compose ps`. Never fetches LocalNet. */
@@ -377,8 +379,11 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: definedEnv(ctx.env),
         },
       );
-      /** App stack. A failure leaves the install-request volume in place. Never fetches LocalNet. */
-      const app = await composeReadyExisting(ctx, project, ['down', '-v']);
+      /**
+       * App stack, with the orphan removal of `runStop`. A failure leaves the install-request
+       * volume in place. Never fetches LocalNet.
+       */
+      const app = await composeReadyExisting(ctx, project, ['down', '-v', '--remove-orphans']);
       if (app !== 0) return app;
       /** Install-request stack. Constraint files belong to the app stack only. */
       return composeReadyExisting(ctx, project, ['down', '-v'], {

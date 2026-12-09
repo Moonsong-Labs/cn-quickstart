@@ -9,10 +9,10 @@ SHELL := /usr/bin/env bash
 
 QS := bun --no-env-file cli/src/main.ts
 SETUP_COMMAND := $(QS) setup
-# Parent of this Makefile. package.json and bun.lock live here, and qs imports those packages.
+# Parent of this Makefile. package.json and pnpm-lock.yaml live here, and qs imports those packages.
 REPO_ROOT := $(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST))))/..)
 # Frozen install of that lockfile. setup and build run it before qs, which cannot start without the packages.
-INSTALL_WORKSPACE := cd "$(REPO_ROOT)" && bun install --frozen-lockfile
+INSTALL_WORKSPACE := cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile
 
 # Build targets
 .PHONY: build

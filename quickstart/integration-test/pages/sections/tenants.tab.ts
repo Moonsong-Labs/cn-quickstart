@@ -35,7 +35,6 @@ export default class Tenants extends RowOps {
 
   async stubConfirmAlwaysTrue(): Promise<void> {
     await this.page.addInitScript(() => {
-      // @ts-expect-error
       window.confirm = () => true;
     });
   }

@@ -12,11 +12,10 @@ the frontend during the port from Java.
 
 ## Local development
 
-Use Bun 1.4.4, as pinned by the repository. Install dependencies from the repository
-root:
+Use the Node.js, pnpm, and Bun versions that the repository pins, as the [setup guide](../../README.md#nodejs-and-pnpm) describes. Install dependencies from the repository root:
 
 ```bash
-bun install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 With the Ledger running, create the backend configuration on first setup:

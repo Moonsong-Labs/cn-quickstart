@@ -13,8 +13,7 @@
       "!!**/dist",
       "!!**/build",
       "!!**/.daml",
-      "!!**/openapi.d.ts",
-      "!!**/bun.lock"
+      "!!**/openapi.d.ts"
     ]
   },
   "assist": {
