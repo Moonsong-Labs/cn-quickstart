@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 // Runs `qs` on the process terminal. Importers use `cli.ts`, so this file needs no
-// `import.meta.main` check, which Node.js before 24.2 lacks.
+// `import.meta.main` check, which is never true for a `.ts` entry before Node.js 24.3.
 import { runCli } from './cli.ts';
 import { createStdioPrompt } from './lib/prompts.ts';
 
