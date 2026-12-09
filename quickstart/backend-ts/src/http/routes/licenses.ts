@@ -1,15 +1,9 @@
-import { Elysia, status, t } from 'elysia';
+import { Elysia, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { expireLicense, listLicenses } from '../../modules/licenses/index.ts';
-import {
-  actionError,
-  actionProblem,
-  errorResponse,
-  problemMediaType,
-  problemResponse,
-} from '../plugins/errors.ts';
+import { actionError, actionProblem, errorResponse, problemResponse } from '../plugins/errors.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape } from '../schemas.ts';
 
 export const licensesPath = '/licenses';
@@ -101,18 +95,14 @@ export function licenseRoutes(
         set.headers['cache-control'] = 'no-store';
         try {
           const party = await authenticatedParty(request, JSESSIONID.value);
-          if (typeof party !== 'string') {
-            set.headers['content-type'] = problemMediaType;
-            return status(401, { message: 'Unauthorized' });
-          }
-          return await listLicenses(pqs, party);
+          if (typeof party !== 'string') return actionProblem(401, 'Unauthorized');
+          return Response.json(await listLicenses(pqs, party));
         } catch (error) {
           console.error(
             'Listing licenses failed',
             error instanceof Error ? error.name : 'unknown error',
           );
-          set.headers['content-type'] = problemMediaType;
-          return status(500, { message: 'Internal Server Error' });
+          return actionProblem(500, 'Internal Server Error');
         }
       },
       {

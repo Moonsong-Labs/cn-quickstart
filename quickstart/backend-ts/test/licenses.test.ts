@@ -11,7 +11,7 @@ import {
   LicenseRenewalRequest,
   RenewalSettlementReference,
 } from '../src/daml/licensing.ts';
-import { findActiveLicenses, type listLicenses } from '../src/modules/licenses/index.ts';
+import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
 
 const pools: Pool[] = [];
@@ -159,7 +159,11 @@ test('Lists party-visible licenses and renewals with the API fields, ordering an
     const response = await request('/licenses', { headers: { cookie: admin } });
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    const licenses = (await response.json()) as Awaited<ReturnType<typeof listLicenses>>;
+    const licenses = (await response.json()) as {
+      contractId: string;
+      isExpired: boolean;
+      renewalRequests: unknown[];
+    }[];
     expect(
       licenses.map(({ contractId, isExpired }: { contractId: string; isExpired: boolean }) => [
         contractId,
@@ -214,6 +218,25 @@ test('Lists party-visible licenses and renewals with the API fields, ordering an
     clock.mockRestore();
   }
 });
+
+test.each(['9007199254740993', '12345678.1234567890'])(
+  'Preserves the renewal fee %s as a JSON number on the wire',
+  async (licenseFeeAmount) => {
+    const provider = 'provider::test';
+    const user = 'user::test';
+    const license = licensePayload(provider, user, '1');
+    const renewal = { ...renewalPayload('request', provider, user, '1'), licenseFeeAmount };
+    const { request, login } = licenseApp([row('license', license, 'renewal', renewal)]);
+
+    const response = await request('/licenses', {
+      headers: { cookie: await login('app-provider') },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.text()).toContain(`"licenseFeeAmount":${licenseFeeAmount},`);
+  },
+);
 
 test('Protects the license query and sanitizes PQS failures', async () => {
   const { request, login, query } = licenseApp();
