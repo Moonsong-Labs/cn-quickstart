@@ -82,9 +82,18 @@ test('Validates and normalizes the registry endpoint without losing its path pre
   expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL: ' https://example.test/scan/// ' }).href).toBe(
     'https://example.test/scan/',
   );
-  expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL: 'http://splice:5012' }).href).toBe(
+  const TOKEN_REGISTRY_URL = 'http://splice:5012';
+  expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'true' }).href).toBe(
     'http://splice:5012/',
   );
+  for (const TOKEN_REGISTRY_ALLOW_HTTP of [undefined, 'false']) {
+    expect(() => readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP })).toThrow(
+      'TOKEN_REGISTRY_URL must use HTTPS, or HTTP with TOKEN_REGISTRY_ALLOW_HTTP=true',
+    );
+  }
+  expect(() =>
+    readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'yes' }),
+  ).toThrow('TOKEN_REGISTRY_ALLOW_HTTP must be true or false');
   expect(() => readTokenRegistryUrl({})).toThrow('TOKEN_REGISTRY_URL is required');
   for (const endpoint of [
     '/scan',
