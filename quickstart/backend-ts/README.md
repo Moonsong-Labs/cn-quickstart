@@ -100,4 +100,6 @@ The image runs the backend source with Node.js as an unprivileged user. Override
 
 ## Integration tests
 
-With Docker running, execute `pnpm run test:integration` from `quickstart/backend-ts`. It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests in a Node.js container, and cleans up afterward. Existing development volumes are preserved.
+With Docker running, execute `pnpm run test:integration` from `quickstart/backend-ts`.
+It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests
+in a Node.js container, and cleans up afterward. Existing development volumes are preserved.

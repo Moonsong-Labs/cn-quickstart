@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
-import { DatabaseError, Pool } from 'pg';
+import { Pool } from 'pg';
 import { beforeAll, expect, test } from 'vitest';
 import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
@@ -19,6 +19,7 @@ import {
   ChoiceContext,
   type ExtraArgs,
 } from '../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
+import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
 import { readPostgresConfig } from '../src/config/postgres.ts';
 import {
@@ -34,6 +35,8 @@ import { createStaticTokenProvider } from '../src/integrations/ledger/token-prov
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
 import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { findActiveLicenses } from '../src/modules/licenses/index.ts';
+import { startServer } from '../test/fixtures/server.ts';
+import { waitForPqs as waitForIndexed } from './fixtures/pqs.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
@@ -104,25 +107,18 @@ async function waitForPqs(
   contractIds: string[],
   timeoutMs = PQS_VISIBILITY_TIMEOUT_MS,
 ) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    // An active contract may also appear through one or more interface views.
-    const contracts = await pool
-      .query('SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])', [
-        contractIds,
-      ])
-      .catch((error: unknown) => {
-        if (!(error instanceof DatabaseError)) throw error;
-        if (error.code === '42P01' || error.code === '42883') return { rows: [] };
-        // PQS can replace active() while PostgreSQL is planning the first lookup.
-        if (error.code === 'XX000' && /^cache lookup failed for function \d+$/.test(error.message))
-          return { rows: [] };
-        throw error;
-      });
-    if (contracts.rows.length === contractIds.length) return;
-    await sleep(VISIBILITY_POLL_INTERVAL_MS);
-  }
-  throw new Error('Contracts did not become active in PQS');
+  await waitForIndexed(
+    `active contracts ${contractIds.join(', ')}`,
+    async () => {
+      // An active contract may also appear through one or more interface views.
+      const { rows } = await pool.query(
+        'SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])',
+        [contractIds],
+      );
+      return rows.length === contractIds.length;
+    },
+    { timeoutMs, pollIntervalMs: VISIBILITY_POLL_INTERVAL_MS, retrySchemaErrors: 'standard' },
+  );
 }
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
@@ -159,6 +155,121 @@ async function createRequest() {
   }
   throw new Error('Installation request did not become visible to the App Provider');
 }
+
+test('Lists only the licenses visible to each tenant over HTTP against LocalNet PQS', async () => {
+  const { LEDGER_API_URL: ledgerUrl, APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN: token } = process.env;
+  if (!ledgerUrl || !token) throw new Error('Missing integration App Provider administrator');
+  const adminClient = await createLedgerClient({
+    baseUrl: new URL(ledgerUrl),
+    accessTokenProvider: createStaticTokenProvider({ token, ledgerUserId: '' }),
+  });
+  const { user: adminUser } = await adminClient.get('/v2/authenticated-user');
+  if (!adminUser?.id) throw new Error('Ledger API did not identify the fixture administrator');
+  const admin = { client: adminClient, ledgerUserId: adminUser.id };
+  const tag = randomUUID();
+
+  async function allocateParty(name: string, userId?: string) {
+    const { partyDetails } = await admin.client.post('/v2/parties', {
+      partyIdHint: `license-visibility-${name}-${tag}`,
+      userId,
+    });
+    return partyDetails.party;
+  }
+
+  async function issueLicense(customer: string) {
+    const { completionOffset } = await createAppInstallRequest(
+      admin,
+      { provider: providerParty, user: customer, meta: { values: {} } },
+      randomUUID(),
+    );
+    const [request] = await snapshot(
+      admin,
+      customer,
+      AppInstallRequest.templateId,
+      completionOffset,
+    );
+    if (!request) throw new Error('The fixture installation request is missing');
+    const installId = await exerciseChoice(provider, {
+      contractId: ContractId(AppInstallRequest).decoder.runWithException(request.contractId),
+      choice: AppInstallRequest.AppInstallRequest_Accept,
+      argument: { installMeta: { values: {} }, meta: { values: {} } },
+      commandId: randomUUID(),
+      actAs: [providerParty],
+    });
+    const { licenseId } = await exerciseChoice(provider, {
+      contractId: installId,
+      choice: AppInstall.AppInstall_CreateLicense,
+      argument: { uuid: randomUUID(), params: { meta: { values: {} } } },
+      commandId: randomUUID(),
+      actAs: [providerParty],
+    });
+    return licenseId.toString();
+  }
+
+  const customerA = await allocateParty('customer-a', admin.ledgerUserId);
+  const customerB = await allocateParty('customer-b', admin.ledgerUserId);
+  const outsider = await allocateParty('outsider');
+  const licenseA = await issueLicense(customerA);
+  const licenseB = await issueLicense(customerB);
+
+  const pqs = new Pool(readPostgresConfig());
+  const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
+  const app = createApp({ ledger: provider, application, pqs }, { port: 0, apiDocsEnabled: false });
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  try {
+    // Wait for both fixtures independently of the endpoint whose party filter is under test.
+    await waitForPqs(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
+    server = await startServer({ fetch: (request) => app.fetch(request) });
+    const origin = server.url;
+
+    async function login(username: string) {
+      const response = await fetch(new URL('/login', origin), {
+        method: 'POST',
+        body: new URLSearchParams({ username }),
+        redirect: 'manual',
+      });
+      expect(response.status).toBe(302);
+      const cookie = response.headers.get('set-cookie')?.split(';')[0];
+      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+      return cookie;
+    }
+
+    async function listLicenseIds(cookie: string) {
+      const response = await fetch(new URL('/licenses', origin), { headers: { cookie } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toMatch(/^application\/json\b/);
+      return ((await response.json()) as { contractId: string }[]).map(
+        ({ contractId }) => contractId,
+      );
+    }
+
+    const providerCookie = await login('app-provider');
+    expect(await listLicenseIds(providerCookie)).toEqual(
+      expect.arrayContaining([licenseA, licenseB]),
+    );
+
+    const cases = [
+      { username: 'customer-a', partyId: customerA, expected: [licenseA] },
+      { username: 'customer-b', partyId: customerB, expected: [licenseB] },
+      { username: 'outsider', partyId: outsider, expected: [] },
+    ];
+    for (const { username, partyId, expected } of cases) {
+      const registration = await fetch(new URL('/admin/tenant-registrations', origin), {
+        method: 'POST',
+        headers: { cookie: providerCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
+      });
+      expect(registration.status).toBe(201);
+      expect(await listLicenseIds(await login(username))).toEqual(expected);
+    }
+  } finally {
+    try {
+      await server?.stop();
+    } finally {
+      await pqs.end();
+    }
+  }
+}, 180_000);
 
 test('Creates a keyed license and permits renewal requests sharing the same key', async () => {
   const requestId = await createRequest();

@@ -7,6 +7,7 @@ import type { ApplicationConfig } from '../../config/application.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { redirectTo } from '../redirect.ts';
 import { appInstallationRoutes } from './app-installations.ts';
+import { licenseRoutes } from './licenses.ts';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants.ts';
 
 const loginLifetimeSeconds = 300;
@@ -142,6 +143,15 @@ export function oidcRoutes(
     return 200;
   }
 
+  /** Resolves a trusted bearer or an OIDC browser session, checking CSRF on mutations. */
+  async function authenticatedParty(request: Request, sessionId: unknown, csrfCookie?: unknown) {
+    const authorization = request.headers.get('authorization');
+    if (authorization !== null) return (await authenticateBearer(authorization))?.partyId ?? null;
+    const session = sessions.read(sessionId);
+    if (!session) return null;
+    return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
+  }
+
   return new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
@@ -164,6 +174,7 @@ export function oidcRoutes(
         authorizeAppProvider,
       ),
     )
+    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
     .use(
       oidcTenantRoutes(
         registrations,

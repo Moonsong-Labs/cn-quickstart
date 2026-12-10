@@ -264,6 +264,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AppInstallCreateLicenseResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -408,8 +410,12 @@ paths:
               schema:
                 type: string
                 nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -668,6 +674,7 @@ components:
       properties:
         installId:
           type: string
+          description: Contract ID of the installation supplied in the request.
         licenseId:
           type: string
 

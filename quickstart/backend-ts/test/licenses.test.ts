@@ -1,18 +1,22 @@
+import type { JsCantonError } from '@canton-network/core-ledger-client';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import { Allocation } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
+import { createApp } from '../src/app.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
 import {
   License,
   LicenseRenewalRequest,
   RenewalSettlementReference,
 } from '../src/daml/licensing.ts';
 import { findActiveLicenses } from '../src/modules/licenses/index.ts';
+import { appDependencies } from './fixtures/dependencies.ts';
 
 const pools: Pool[] = [];
 
-function poolWithRows(rows: object[] = []) {
+function poolWithRows(rows: readonly object[] = []) {
   const pool = new Pool({
     host: '127.0.0.1',
     database: 'pqs-test',
@@ -70,6 +74,357 @@ function row(
     allocation_contract_id: allocationId,
   };
 }
+
+function licenseApp(rows: ReturnType<typeof row>[] = [], ledger = appDependencies.ledger) {
+  const { pool, query } = poolWithRows();
+  query.mockImplementation((_sql: unknown, values?: unknown) => {
+    const party = Array.isArray(values) ? values[4] : undefined;
+    return Promise.resolve({
+      rows: rows.filter(
+        ({ license_payload: { provider, user } }) => party === provider || party === user,
+      ),
+    }) as never;
+  });
+  const application = readApplicationConfig({
+    AUTH_MODE: 'shared-secret',
+    APP_PROVIDER_PARTY: 'provider::test',
+  });
+  const app = createApp({ ...appDependencies, application, ledger, pqs: pool });
+  const request = (path: string, options?: RequestInit) =>
+    app.handle(new Request(`http://localhost${path}`, options));
+  async function login(username: string) {
+    const response = await request('/login', {
+      method: 'POST',
+      body: new URLSearchParams({ username }),
+    });
+    expect(response.status).toBe(302);
+    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
+    expect(cookie).toMatch(/^JSESSIONID=/);
+    return cookie;
+  }
+  const register = (cookie: string, username: string, partyId: string) =>
+    request('/admin/tenant-registrations', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
+    });
+  return { request, login, register, query };
+}
+
+test('Lists party-visible licenses and renewals with the API fields, ordering and deadline boundaries', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-30T00:00:00Z'));
+  try {
+    const provider = 'provider::test';
+    const user = 'user::test';
+    const boundary = '2026-10-30T00:00:00Z';
+    const before = '2026-10-29T23:59:59.999999Z';
+    const after = '2026-10-30T00:00:00.000001Z';
+    const mainLicense = {
+      ...licensePayload(provider, user, '2'),
+      params: { meta: { values: { plan: 'standard' } } },
+    };
+    const { request, login, register } = licenseApp([
+      row('ten', { ...licensePayload(provider, user, '10'), expiresAt: after }),
+      row('main', mainLicense, 'future-renewal', {
+        ...renewalPayload('future', provider, user, '2'),
+        requestedAt: after,
+        settleBefore: after,
+      }),
+      row(
+        'main',
+        mainLicense,
+        'exact-renewal',
+        {
+          ...renewalPayload('exact', provider, user, '2'),
+          requestedAt: boundary,
+          settleBefore: boundary,
+        },
+        'allocation-cid',
+      ),
+      row('main', mainLicense, 'past-renewal', {
+        ...renewalPayload('past', provider, user, '2'),
+        requestedAt: before,
+        settleBefore: before,
+      }),
+      row('other-customer', {
+        ...licensePayload(provider, 'another::test', '1'),
+        expiresAt: before,
+      }),
+      row('other-provider', licensePayload('another-provider::test', 'another::test', '1')),
+    ]);
+    const admin = await login('app-provider');
+    expect((await register(admin, 'customer', user)).status).toBe(201);
+    expect((await register(admin, 'outsider', 'outsider::test')).status).toBe(201);
+
+    const response = await request('/licenses', { headers: { cookie: admin } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const licenses = (await response.json()) as {
+      contractId: string;
+      isExpired: boolean;
+      renewalRequests: unknown[];
+    }[];
+    expect(
+      licenses.map(({ contractId, isExpired }: { contractId: string; isExpired: boolean }) => [
+        contractId,
+        isExpired,
+      ]),
+    ).toEqual([
+      ['other-customer', true],
+      ['main', true],
+      ['ten', false],
+    ]);
+    const main = licenses[1];
+    expect(main).toMatchObject({
+      contractId: 'main',
+      provider,
+      user,
+      uuid: mainLicense.uuid,
+      licenseNum: 2,
+      expiresAt: boundary,
+      params: { meta: { data: { plan: 'standard' } } },
+      renewalRequests: [
+        { contractId: 'past-renewal', settleDeadlinePassed: true },
+        { contractId: 'exact-renewal', settleDeadlinePassed: true },
+        { contractId: 'future-renewal', settleDeadlinePassed: false },
+      ],
+    });
+    expect(main.renewalRequests[0]).not.toHaveProperty('allocationCid');
+    expect(main.renewalRequests[1] as unknown).toEqual({
+      contractId: 'exact-renewal',
+      provider,
+      user,
+      uuid: mainLicense.uuid,
+      licenseNum: 2,
+      licenseFeeAmount: 12.34,
+      licenseFeeInstrument: 'test-token',
+      licenseExtensionDuration: '1 days',
+      requestedAt: boundary,
+      settleBefore: boundary,
+      description: 'Renewal test',
+      requestId: 'exact',
+      settleDeadlinePassed: true,
+      allocationCid: 'allocation-cid',
+    });
+    expect(licenses[2].renewalRequests).toEqual([]);
+
+    const customer = await request('/licenses', { headers: { cookie: await login('customer') } });
+    expect(customer.status).toBe(200);
+    expect(await customer.json()).toEqual(licenses.slice(1));
+    const outsider = await request('/licenses', { headers: { cookie: await login('outsider') } });
+    expect(outsider.status).toBe(200);
+    expect(await outsider.json()).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test.each(['9007199254740993', '12345678.1234567890'])(
+  'Preserves the renewal fee %s as a JSON number on the wire',
+  async (licenseFeeAmount) => {
+    const provider = 'provider::test';
+    const user = 'user::test';
+    const license = licensePayload(provider, user, '1');
+    const renewal = { ...renewalPayload('request', provider, user, '1'), licenseFeeAmount };
+    const { request, login } = licenseApp([row('license', license, 'renewal', renewal)]);
+
+    const response = await request('/licenses', {
+      headers: { cookie: await login('app-provider') },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.text()).toContain(`"licenseFeeAmount":${licenseFeeAmount},`);
+  },
+);
+
+test('Protects the license query and sanitizes PQS failures', async () => {
+  const { request, login, query } = licenseApp();
+  const anonymous = await request('/licenses');
+  expect(anonymous.status).toBe(401);
+  expect(anonymous.headers.get('content-type')).toBe('application/problem+json');
+  expect(query).not.toHaveBeenCalled();
+
+  query.mockRejectedValueOnce(new Error('Private database diagnostic') as never);
+  const failure = await request('/licenses', { headers: { cookie: await login('app-provider') } });
+  expect(failure.status).toBe(500);
+  expect(failure.headers.get('content-type')).toBe('application/problem+json');
+  expect(await failure.json()).toEqual({ message: 'Internal Server Error' });
+});
+
+test.each([
+  { field: 'invalid renewal date', override: { requestedAt: 'not-a-timestamp' } },
+  { field: 'unreadable renewal fee', override: { licenseFeeAmount: 'not-a-decimal' } },
+  { field: 'empty renewal fee', override: { licenseFeeAmount: '' } },
+])('Returns a generic server error for a PQS row with an $field', async ({ override }) => {
+  const provider = 'provider::test';
+  const user = 'user::test';
+  const license = licensePayload(provider, user, '1');
+  const renewal = { ...renewalPayload('request', provider, user, '1'), ...override };
+  const { request, login } = licenseApp([row('license', license, 'renewal', renewal)]);
+
+  const response = await request('/licenses', { headers: { cookie: await login('app-provider') } });
+
+  expect(response.status).toBe(500);
+  expect(response.headers.get('content-type')).toBe('application/problem+json');
+  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+});
+
+const expireContractId = 'license-to-expire';
+const expireCommandId = 'expire+command';
+const expireMetadata = { reason: 'Customer offboarded', Note: 'Submitted note' };
+
+function expirationApp() {
+  const post = vi.fn(async (_path: string, _body: unknown) => ({
+    transaction: {
+      updateId: 'expiration-update',
+      events: [
+        {
+          ExercisedEvent: {
+            contractId: expireContractId,
+            choice: License.License_Expire.choiceName,
+            nodeId: 0,
+            exerciseResult: {},
+          },
+        },
+      ],
+    },
+  }));
+  const { request, login, register, query } = licenseApp([], {
+    ...appDependencies.ledger,
+    client: { post } as unknown as typeof appDependencies.ledger.client,
+  });
+
+  function seedLicense(payload = licensePayload('provider::test', 'user::test', '1')) {
+    query.mockResolvedValueOnce({ rows: [{ contract_id: expireContractId, payload }] } as never);
+  }
+
+  function expire(
+    cookie: string,
+    body: unknown = { meta: { data: expireMetadata } },
+    commandId: string | null = expireCommandId,
+  ) {
+    const search = commandId === null ? '' : `?commandId=${encodeURIComponent(commandId)}`;
+    return request(`/licenses/${expireContractId}:expire${search}`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  return { login, register, query, post, seedLicense, expire };
+}
+
+test.each([
+  { username: 'app-provider', note: expireMetadata.Note },
+  { username: 'customer', note: 'Triggered by user request' },
+])(
+  'Archives as AppProvider for $username and preserves the API contract',
+  async ({ username, note }) => {
+    const { login, register, query, post, seedLicense, expire } = expirationApp();
+    const admin = await login('app-provider');
+    expect((await register(admin, 'customer', 'user::test')).status).toBe(201);
+    const cookie = username === 'app-provider' ? admin : await login(username);
+    seedLicense();
+
+    const response = await expire(cookie);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.text()).toBe('License expired successfully');
+    expect(query).toHaveBeenCalledWith(
+      'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
+      [License.templateId.slice(1), expireContractId],
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(
+      '/v2/commands/submit-and-wait-for-transaction',
+      expect.objectContaining({
+        commands: {
+          userId: appDependencies.ledger.ledgerUserId,
+          commandId: expireCommandId,
+          actAs: ['provider::test'],
+          readAs: ['provider::test'],
+          commands: [
+            {
+              ExerciseCommand: {
+                contractId: expireContractId,
+                templateId: License.templateId,
+                choice: License.License_Expire.choiceName,
+                choiceArgument: {
+                  actor: 'provider::test',
+                  meta: { values: { ...expireMetadata, Note: note } },
+                },
+              },
+            },
+          ],
+        },
+      }),
+      undefined,
+      expect.any(Object),
+    );
+  },
+);
+
+test('Rejects anonymous expiration before querying PQS', async () => {
+  const { query, post, expire } = expirationApp();
+  expect((await expire('')).status).toBe(401);
+  expect(query).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+test.each([
+  { name: 'an unrelated caller', requester: 'outsider::test', provider: 'provider::test' },
+  { name: 'an AppProvider outside the license', requester: 'user::test', provider: 'other::test' },
+])('Forbids expiration by $name without submitting a command', async ({ requester, provider }) => {
+  const { login, register, post, seedLicense, expire } = expirationApp();
+  const admin = await login('app-provider');
+  expect((await register(admin, 'requester', requester)).status).toBe(201);
+  seedLicense(licensePayload(provider, 'user::test', '1'));
+
+  expect((await expire(await login('requester'))).status).toBe(403);
+  expect(post).not.toHaveBeenCalled();
+});
+
+test.each([
+  { field: 'missing command ID', commandId: null, body: { meta: {} } },
+  { field: 'missing metadata', commandId: expireCommandId, body: {} },
+  { field: 'metadata with an array', commandId: expireCommandId, body: { meta: { data: [] } } },
+  {
+    field: 'metadata with a non-string value',
+    commandId: expireCommandId,
+    body: { meta: { data: { reason: 5 } } },
+  },
+])('Rejects expiration with $field before reading PQS', async ({ commandId, body }) => {
+  const { login, query, post, expire } = expirationApp();
+  const response = await expire(await login('app-provider'), body, commandId);
+  expect(response.status).toBe(400);
+  expect(response.headers.get('content-type')).toBe('application/problem+json');
+  expect(query).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('Returns 404 if the license is absent or was already archived on the ledger', async () => {
+  const { login, post, seedLicense, expire } = expirationApp();
+  const cookie = await login('app-provider');
+  const missing = await expire(cookie);
+  expect(missing.status).toBe(404);
+  expect(await missing.json()).toEqual({ message: 'License not found' });
+  expect(post).not.toHaveBeenCalled();
+
+  seedLicense();
+  post.mockRejectedValueOnce({
+    code: 'CONTRACT_NOT_FOUND',
+    cause: 'The license has already been archived',
+    context: {},
+    errorCategory: 11,
+    grpcCodeValue: 5,
+  } satisfies JsCantonError);
+  const archived = await expire(cookie);
+  expect(archived.status).toBe(404);
+  expect(await archived.json()).toEqual({ message: 'License not found' });
+  expect(post).toHaveBeenCalledTimes(1);
+});
 
 test('groups joined rows by license while retaining absent renewals and every allocation match', async () => {
   const licenseA = licensePayload('provider::test', 'user::test', '1');

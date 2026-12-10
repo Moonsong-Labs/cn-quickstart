@@ -1,3 +1,4 @@
+import type { JsCantonError } from '@canton-network/core-ledger-client';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
@@ -25,28 +26,31 @@ function installRow(id: string, provider: string, user: string) {
   return { contract_id: id, payload };
 }
 
-/** Confirms a consuming cancellation choice with Daml Unit as its result. */
-function cancelResponse(id = contractId) {
+function exerciseResponse(
+  choice: string,
+  choiceArgument: LedgerCommonSchemas['ExercisedEvent']['choiceArgument'],
+  exerciseResult: LedgerCommonSchemas['ExercisedEvent']['exerciseResult'],
+) {
   const event: LedgerCommonSchemas['Event'] = {
     ExercisedEvent: {
       offset: 42,
       nodeId: 0,
-      contractId: ContractId(AppInstall).decoder.runWithException(id),
+      contractId: ContractId(AppInstall).decoder.runWithException(contractId),
       templateId: AppInstall.templateId,
-      choice: AppInstall.AppInstall_Cancel.choiceName,
-      choiceArgument: { actor: providerParty, meta: { values: operationMeta.data } },
+      choice,
+      choiceArgument,
       actingParties: [providerParty],
       consuming: true,
       witnessParties: [providerParty],
       lastDescendantNodeId: 0,
-      exerciseResult: {},
+      exerciseResult,
       packageName: 'quickstart-licensing',
       acsDelta: true,
     },
   };
   return {
     transaction: {
-      updateId: 'installation-cancel-update',
+      updateId: 'installation-action-update',
       offset: 42,
       events: [event],
       effectiveAt: '2026-11-24T12:00:00Z',
@@ -56,17 +60,28 @@ function cancelResponse(id = contractId) {
   };
 }
 
+function cancelResponse() {
+  return exerciseResponse(
+    AppInstall.AppInstall_Cancel.choiceName,
+    { actor: providerParty, meta: { values: operationMeta.data } },
+    {},
+  );
+}
+
 /** Creates the app with shared-secret sessions and observable PQS and ledger boundaries. */
-function setup(rows: object[], ledgerResponse: unknown = cancelResponse()) {
+function setup(rows: readonly object[], ledgerResponse: unknown = cancelResponse()) {
   const pqs = new Pool();
   pools.push(pqs);
   const query = vi.spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
   const submissions: { path: string; body: unknown }[] = [];
+  const ledgerResult = vi.fn(async () => {
+    if (ledgerResponse instanceof Error) throw ledgerResponse;
+    return ledgerResponse;
+  });
   const client = {
     async post(path: string, body: unknown) {
       submissions.push({ path, body });
-      if (ledgerResponse instanceof Error) throw ledgerResponse;
-      return ledgerResponse;
+      return ledgerResult();
     },
   };
   const application = readApplicationConfig({
@@ -105,7 +120,7 @@ function setup(rows: object[], ledgerResponse: unknown = cancelResponse()) {
     expect(response.status).toBe(201);
   }
 
-  return { app, login, registerUser, query, submissions };
+  return { app, login, registerUser, query, submissions, ledgerResult };
 }
 
 /** Sends a cancellation request using the public command ID and metadata shape. */
@@ -252,4 +267,133 @@ test('Forbids cancellation if the configured provider is not a signatory', async
   expect(response.status).toBe(403);
   expect(query).toHaveBeenCalledTimes(1);
   expect(submissions).toEqual([]);
+});
+
+const createCommandId = 'create-license+command';
+const licenseMeta = { data: { plan: 'standard' } };
+const createBody = { params: { meta: licenseMeta } };
+
+function issueLicense(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  body: unknown = createBody,
+  queryCommandId: string | null = createCommandId,
+) {
+  const search = queryCommandId === null ? '' : `?commandId=${encodeURIComponent(queryCommandId)}`;
+  return app.handle(
+    new Request(`http://localhost/app-installs/${contractId}:create-license${search}`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+test.each([
+  { body: createBody, values: licenseMeta.data, name: 'supplied' },
+  { body: { params: {} }, values: {}, name: 'omitted' },
+])(
+  'Creates a license with $name metadata and returns the original installation ID',
+  async ({ body, values }) => {
+    const licenseId = 'new-license';
+    const result = { installId: 'successor-installation', licenseId };
+    const choice = AppInstall.AppInstall_CreateLicense.choiceName;
+    const { app, login, query, submissions } = setup(
+      [installRow(contractId, providerParty, customerParty)],
+      exerciseResponse(choice, {}, result),
+    );
+
+    const response = await issueLicense(app, await login('app-provider'), body);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ installId: contractId, licenseId });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(submissions).toEqual([
+      {
+        path: '/v2/commands/submit-and-wait-for-transaction',
+        body: expect.objectContaining({
+          commands: {
+            userId: 'backend-service',
+            commandId: createCommandId,
+            actAs: [providerParty],
+            readAs: [providerParty],
+            commands: [
+              {
+                ExerciseCommand: {
+                  templateId: AppInstall.templateId,
+                  contractId,
+                  choice,
+                  choiceArgument: {
+                    uuid: expect.stringMatching(
+                      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+                    ),
+                    params: { meta: { values } },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      },
+    ]);
+  },
+);
+
+test('Requires an administrator session before looking up the installation to issue a license', async () => {
+  const { app, login, registerUser, query, submissions } = setup([
+    installRow(contractId, providerParty, customerParty),
+  ]);
+  const provider = await login('app-provider');
+  await registerUser(provider, 'customer', customerParty);
+
+  expect((await issueLicense(app, '')).status).toBe(401);
+  expect((await issueLicense(app, await login('customer'))).status).toBe(403);
+  expect(query).not.toHaveBeenCalled();
+  expect(submissions).toHaveLength(0);
+});
+
+test.each([
+  { rows: [], expected: 404, name: 'a missing installation' },
+  {
+    rows: [installRow(contractId, 'other-provider', providerParty)],
+    expected: 403,
+    name: 'an installation where AppProvider is the user',
+  },
+])('Refuses to issue a license for $name', async ({ rows, expected }) => {
+  const { app, login, submissions } = setup(rows);
+  expect((await issueLicense(app, await login('app-provider'))).status).toBe(expected);
+  expect(submissions).toHaveLength(0);
+});
+
+test.each([
+  ['missing command ID', null, createBody],
+  ['missing params', createCommandId, { meta: licenseMeta }],
+  ['non-object params', createCommandId, { params: [] }],
+  ['non-object metadata', createCommandId, { params: { meta: null } }],
+  ['non-object metadata data', createCommandId, { params: { meta: { data: [] } } }],
+  ['non-string metadata value', createCommandId, { params: { meta: { data: { plan: 7 } } } }],
+] as const)('Rejects license creation with %s before reading PQS', async (_label, id, body) => {
+  const { app, login, query, submissions } = setup([]);
+  const response = await issueLicense(app, await login('app-provider'), body, id);
+  expect(response.status).toBe(400);
+  expect(response.headers.get('content-type')).toBe('application/problem+json');
+  expect(query).not.toHaveBeenCalled();
+  expect(submissions).toHaveLength(0);
+});
+
+test('Returns 404 when PQS still lists the installation but the ledger has archived it', async () => {
+  const { app, login, ledgerResult, submissions } = setup([
+    installRow(contractId, providerParty, customerParty),
+  ]);
+  ledgerResult.mockRejectedValueOnce({
+    code: 'CONTRACT_NOT_FOUND',
+    cause: 'The installation has already been consumed',
+    context: {},
+    errorCategory: 11,
+    grpcCodeValue: 5,
+  } satisfies JsCantonError);
+
+  const response = await issueLicense(app, await login('app-provider'));
+  expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({ message: 'Installation not found' });
+  expect(submissions).toHaveLength(1);
 });

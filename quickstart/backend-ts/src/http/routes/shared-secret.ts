@@ -6,6 +6,7 @@ import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import type { SharedSecretTenant } from '../../modules/tenants/index.ts';
 import { redirectTo } from '../redirect.ts';
 import { appInstallationRoutes } from './app-installations.ts';
+import { licenseRoutes } from './licenses.ts';
 import { tenantRegistrationRoutes } from './tenant-registration.ts';
 
 /** Registers shared-secret login, session, and tenant administration endpoints. */
@@ -36,6 +37,10 @@ export function sharedSecretRoutes(
   function sessionUser(id: unknown) {
     const username = sessions.read(id);
     return username === null ? null : resolveSharedSecretUser(username, tenants);
+  }
+
+  function authenticatedParty(_request: Request, sessionId: unknown) {
+    return sessionUser(sessionId)?.partyId ?? null;
   }
 
   return new Elysia({ name: 'shared-secret' })
@@ -83,7 +88,7 @@ export function sharedSecretRoutes(
         pqs,
         ledger,
         provider.partyId,
-        (_request, sessionId) => sessionUser(sessionId)?.partyId ?? null,
+        authenticatedParty,
         (_request, sessionId) => {
           /** Only the internal provider's current session can mutate installation requests. */
           const user = sessionUser(sessionId);
@@ -92,6 +97,7 @@ export function sharedSecretRoutes(
         },
       ),
     )
+    .use(licenseRoutes(pqs, ledger, provider.partyId, authenticatedParty))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID } }) => {
       sessions.invalidate(JSESSIONID.value);

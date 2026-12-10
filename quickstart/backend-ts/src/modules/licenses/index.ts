@@ -2,8 +2,10 @@ import { ContractId } from '@daml/types';
 import type { Pool } from 'pg';
 import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import { Allocation } from '../../../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
-import { License, LicenseRenewalRequest } from '../../daml/licensing.ts';
-import { type Contract, decodeContract } from '../../integrations/pqs/contracts.ts';
+import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/licensing.ts';
+import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
+import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
 
 export interface LicenseRenewalRequestWithAllocationCid {
   renewal: Contract<LicenseRenewalRequest>;
@@ -96,4 +98,119 @@ export async function findActiveLicenses(
     }
   }
   return [...licenses.values()];
+}
+
+function licenseNumber(value: string) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number))
+    throw new Error('License number exceeds the safe integer range');
+  return number;
+}
+
+function renewalFeeAmount(value: string) {
+  if (
+    !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) ||
+    !Number.isFinite(Number(value))
+  ) {
+    throw new Error('Invalid renewal fee amount');
+  }
+  // Node 24 supports raw JSON numbers, but the ES2024 typings do not expose rawJSON.
+  return (JSON as JSON & { rawJSON(value: string): object }).rawJSON(value);
+}
+
+function timestampMicros(value: string) {
+  const timestamp =
+    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
+      value,
+    );
+  const milliseconds = Date.parse(value);
+  if (!timestamp || !Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
+  const [, date, fraction = ''] = timestamp;
+  // Date.parse normalizes dates such as February 30, so check the original calendar date.
+  if (new Date(date).toISOString().slice(0, 10) !== date)
+    throw new Error('Invalid license timestamp');
+  // Date.parse truncates milliseconds. Preserve the rest of the Daml timestamp for comparisons.
+  return BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3));
+}
+
+export async function listLicenses(pool: Pool, party: string) {
+  const contracts = await findActiveLicenses(pool, party);
+  const now = BigInt(Date.now()) * 1000n;
+
+  return contracts
+    .map(({ license: { contractId, payload }, renewals }) => ({
+      contractId,
+      provider: payload.provider,
+      user: payload.user,
+      uuid: payload.uuid,
+      licenseNum: licenseNumber(payload.licenseNum),
+      params: { meta: { data: payload.params.meta.values } },
+      expiresAt: payload.expiresAt,
+      isExpired: timestampMicros(payload.expiresAt) <= now,
+      renewalRequests: renewals
+        .map((entry) => ({
+          ...entry,
+          requestedAtMicros: timestampMicros(entry.renewal.payload.requestedAt),
+        }))
+        .sort((a, b) => Number(a.requestedAtMicros - b.requestedAtMicros))
+        .map(({ renewal: { contractId, payload }, allocationCid }) => ({
+          contractId,
+          provider: payload.provider,
+          user: payload.user,
+          uuid: payload.uuid,
+          licenseNum: licenseNumber(payload.licenseNum),
+          licenseFeeAmount: renewalFeeAmount(payload.licenseFeeAmount),
+          licenseFeeInstrument: payload.licenseFeeInstrumentId.id,
+          licenseExtensionDuration: `${BigInt(payload.licenseExtensionDuration.microseconds) / 86_400_000_000n} days`,
+          requestedAt: payload.requestedAt,
+          settleBefore: payload.settleBefore,
+          description: payload.description,
+          requestId: payload.requestId,
+          settleDeadlinePassed: timestampMicros(payload.settleBefore) <= now,
+          allocationCid,
+        })),
+    }))
+    .sort((a, b) => {
+      if (a.user === b.user) return a.licenseNum - b.licenseNum;
+      return a.user < b.user ? -1 : 1;
+    });
+}
+
+export async function expireLicense(
+  pool: Pool,
+  ledger: LedgerConnection,
+  providerParty: string,
+  {
+    contractId,
+    commandId,
+    party,
+    meta,
+  }: {
+    contractId: string;
+    commandId: string;
+    party: string;
+    meta: License_Expire['meta'];
+  },
+) {
+  const license = await findActiveById(pool, License, contractId);
+  if (!license) return 'missing';
+
+  const { user, provider } = license.payload;
+  if (
+    (party !== user && party !== provider) ||
+    (providerParty !== user && providerParty !== provider)
+  )
+    return 'forbidden';
+
+  const values =
+    party === providerParty ? meta.values : { ...meta.values, Note: 'Triggered by user request' };
+  await exerciseChoice(ledger, {
+    contractId: license.contractId,
+    choice: License.License_Expire,
+    argument: { actor: providerParty, meta: { values } },
+    commandId,
+    actAs: [providerParty],
+    readAs: [providerParty],
+  });
+  return 'expired';
 }
