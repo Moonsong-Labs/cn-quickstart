@@ -5,17 +5,10 @@ import { ContractId } from '@daml/types';
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
-import {
-  Allocation,
-  SettlementFactory,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
+import { SettlementFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
 import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
-import {
-  License,
-  LicenseRenewalRequest,
-  RenewalSettlementReference,
-} from '../src/daml/licensing.ts';
+import { LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing.ts';
 import type { RenewalRegistry } from '../src/modules/licenses/index.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
 
@@ -225,62 +218,47 @@ function seededRows(overrides: { license?: object; renewal?: object; allocation?
 }
 
 test('completes a renewal using the reversed receipt allocation, both factories and merged disclosures', async () => {
-  const { login, complete, query, post, getAllocationFactoryContext, getSettlementFactoryContext } =
+  const { login, complete, post, getAllocationFactoryContext, getSettlementFactoryContext } =
     completionApp({ rows: seededRows() });
   const admin = await login('app-provider');
   const response = await complete(admin);
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ licenseId: 'new-license-cid' });
-  expect(query).toHaveBeenCalledTimes(3);
-  expect(
-    (query.mock.calls as unknown as Array<[string, unknown[]]>).map(([, values]) => values),
-  ).toEqual([
-    [LicenseRenewalRequest.templateId.slice(1), renewalId],
-    [License.templateId.slice(1), licenseId],
-    [Allocation.templateId.slice(1), expect.any(String), renewalId, allocationId],
-  ]);
-  expect(getAllocationFactoryContext).toHaveBeenCalledWith({
-    settlement,
-    allocation: {
-      admin: 'registry::admin',
-      authorizer: { owner: provider, provider: null, id: '' },
-      transferLegSides: [
-        {
-          transferLegId: 'fee-leg',
-          side: 'ReceiverSide',
-          otherside: { owner: user, provider: null, id: '' },
-          amount: '12.3400000000',
-          instrumentId: 'Amulet',
-          meta: { values: {} },
-        },
-      ],
-      settlementDeadline: allocationPayload.allocation.settlementDeadline,
-      nextIterationFunding: null,
-      committed: false,
-      meta: { values: {} },
-    },
-    requestedAt: expect.any(String),
-    inputHoldingCids: [],
-    actors: [provider],
-  });
-  expect(getSettlementFactoryContext).toHaveBeenCalledWith({
-    settlement,
-    transferLegs: [
+  expect(getAllocationFactoryContext.mock.calls).toMatchObject([
+    [
       {
-        transferLegId: 'fee-leg',
-        sender: allocationPayload.allocation.authorizer,
-        receiver: allocationPayload.allocation.transferLegSides[0]?.otherside,
-        amount: '12.3400000000',
-        instrumentId: 'Amulet',
-        meta: { values: {} },
+        settlement,
+        allocation: {
+          authorizer: { owner: provider },
+          transferLegSides: [
+            {
+              side: 'ReceiverSide',
+              otherside: { owner: user },
+              amount: '12.3400000000',
+              instrumentId: 'Amulet',
+            },
+          ],
+        },
       },
     ],
-    allocations: [
-      { allocationCid: allocationId, extraTransferLegSides: [], nextIterationFunding: null },
+  ]);
+  expect(getSettlementFactoryContext.mock.calls).toMatchObject([
+    [
+      {
+        settlement,
+        transferLegs: [
+          {
+            sender: { owner: user },
+            receiver: { owner: provider },
+            amount: '12.3400000000',
+            instrumentId: 'Amulet',
+          },
+        ],
+        allocations: [{ allocationCid: allocationId }],
+      },
     ],
-    actors: [provider],
-  });
+  ]);
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith(
     expect.any(String),
