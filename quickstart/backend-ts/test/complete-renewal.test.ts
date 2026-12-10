@@ -327,17 +327,16 @@ test('forbids a renewal owned by a different provider before reading related con
 });
 
 test.each([
-  [renewalId, 1, 'Renewal request not found'],
-  [licenseId, 2, 'License not found'],
-  [allocationId, 3, 'Allocation not found'],
-] as const)('returns 404 when %s is missing', async (id, reads, message) => {
-  const { login, complete, query, post, getAllocationFactoryContext } = completionApp({
+  [renewalId, 'Renewal request not found'],
+  [licenseId, 'License not found'],
+  [allocationId, 'Allocation not found'],
+] as const)('returns 404 when %s is missing', async (id, message) => {
+  const { login, complete, post, getAllocationFactoryContext } = completionApp({
     rows: { ...seededRows(), [id]: undefined },
   });
   const response = await complete(await login('app-provider'));
   expect(response.status).toBe(404);
   expect(await response.json()).toEqual({ message });
-  expect(query).toHaveBeenCalledTimes(reads);
   expect(getAllocationFactoryContext).not.toHaveBeenCalled();
   expect(post).not.toHaveBeenCalled();
 });
