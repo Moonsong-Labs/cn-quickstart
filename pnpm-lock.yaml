@@ -144,6 +144,9 @@ importers:
       '@types/node':
         specifier: ^22.19.17
         version: 22.20.4
+      frontend:
+        specifier: workspace:*
+        version: link:../frontend
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

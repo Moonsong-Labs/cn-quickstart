@@ -5,7 +5,7 @@
   "packageManager": "pnpm@12.25.1",
   "scripts": {
     "qs": "node quickstart/cli/src/main.ts",
-    "typecheck": "pnpm --filter frontend run typecheck && pnpm --filter '!frontend' --recursive --no-bail run typecheck",
+    "typecheck": "pnpm --recursive --no-bail run typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."
   },
