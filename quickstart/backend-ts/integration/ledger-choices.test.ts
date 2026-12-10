@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import { ContractId } from '@daml/types';
-import { DatabaseError, Pool } from 'pg';
+import { Pool } from 'pg';
 import { beforeAll, expect, test } from 'vitest';
 import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import {
@@ -36,6 +36,7 @@ import { findActiveById, listActive, listActiveByKey } from '../src/integrations
 import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 import { startServer } from '../test/fixtures/server.ts';
+import { waitForPqs as waitForIndexed } from './fixtures/pqs.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
@@ -106,25 +107,18 @@ async function waitForPqs(
   contractIds: string[],
   timeoutMs = PQS_VISIBILITY_TIMEOUT_MS,
 ) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    // An active contract may also appear through one or more interface views.
-    const contracts = await pool
-      .query('SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])', [
-        contractIds,
-      ])
-      .catch((error: unknown) => {
-        if (!(error instanceof DatabaseError)) throw error;
-        if (error.code === '42P01' || error.code === '42883') return { rows: [] };
-        // PQS can replace active() while PostgreSQL is planning the first lookup.
-        if (error.code === 'XX000' && /^cache lookup failed for function \d+$/.test(error.message))
-          return { rows: [] };
-        throw error;
-      });
-    if (contracts.rows.length === contractIds.length) return;
-    await sleep(VISIBILITY_POLL_INTERVAL_MS);
-  }
-  throw new Error('Contracts did not become active in PQS');
+  await waitForIndexed(
+    `active contracts ${contractIds.join(', ')}`,
+    async () => {
+      // An active contract may also appear through one or more interface views.
+      const { rows } = await pool.query(
+        'SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])',
+        [contractIds],
+      );
+      return rows.length === contractIds.length;
+    },
+    { timeoutMs, pollIntervalMs: VISIBILITY_POLL_INTERVAL_MS, retrySchemaErrors: 'standard' },
+  );
 }
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
