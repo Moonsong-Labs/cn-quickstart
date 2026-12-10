@@ -62,6 +62,7 @@ export function licenseRenewalRequestRoutes(
         query.commandId,
       );
       if (result === 'missing') throw actionProblem(404, notFound);
+      if (result === 'forbidden') throw actionProblem(403, 'Forbidden');
       return new Response(null, { status: 204 });
     },
     {

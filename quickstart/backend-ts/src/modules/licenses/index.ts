@@ -244,7 +244,7 @@ export async function expireLicense(
   return 'expired';
 }
 
-/** Withdraws an active allocation request using the provider's ledger authority. */
+/** Withdraws an active allocation request that the provider executes, using its ledger authority. */
 export async function withdrawLicenseRenewalRequest(
   pool: Pool,
   ledger: LedgerConnection,
@@ -254,6 +254,7 @@ export async function withdrawLicenseRenewalRequest(
 ) {
   const request = await findActiveById(pool, AllocationRequest, contractId);
   if (!request) return 'missing';
+  if (!request.payload.settlement.executors.includes(provider)) return 'forbidden';
 
   await exerciseChoice(ledger, {
     contractId: request.contractId,

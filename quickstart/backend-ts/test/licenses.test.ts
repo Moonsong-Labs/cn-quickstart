@@ -661,8 +661,8 @@ function withdrawalApp() {
     ...appDependencies.ledger,
     client: { post } as unknown as typeof appDependencies.ledger.client,
   });
-  /** Makes the next PQS query return the allocation request. */
-  function seedRequest() {
+  /** Makes the next PQS query return an allocation request that this party executes. */
+  function seedRequest(executor = 'provider::test') {
     query.mockResolvedValueOnce({
       rows: [
         {
@@ -672,7 +672,7 @@ function withdrawalApp() {
             settlement: {
               id: 'withdrawal-test',
               cid: null,
-              executors: ['provider::test'],
+              executors: [executor],
               meta: { values: {} },
             },
             allocations: [],
@@ -753,6 +753,13 @@ test('Authorizes withdrawal before any query and rejects blank IDs and unknown a
     404,
   );
   expect(query).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('Forbids withdrawing an allocation request executed by another party', async () => {
+  const { login, withdraw, seedRequest, post } = withdrawalApp();
+  seedRequest('other-provider::test');
+  expect((await withdraw(await login('app-provider'))).status).toBe(403);
   expect(post).not.toHaveBeenCalled();
 });
 
