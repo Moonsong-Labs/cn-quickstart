@@ -527,7 +527,7 @@ test('Requests a renewal as AppProvider with the exact fee, deadlines and comman
               templateId: License.templateId,
               choice: License.License_Renew.choiceName,
               choiceArgument: {
-                requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+                requestId: renewalCommandId,
                 licenseFeeInstrumentId: { admin: 'registry::test', id: 'Amulet' },
                 licenseFeeAmount: '987654321012345678.1234567890',
                 licenseExtensionDuration: { microseconds: '86400000002' },
@@ -578,6 +578,32 @@ test('Stops a renewal when the license is missing, owned by another provider or 
   const archived = await renew(admin);
   expect(archived.status).toBe(404);
   expect(await archived.json()).toEqual({ message: 'License not found' });
+});
+
+/** Builds the error Canton returns with this code and category. */
+const cantonError = (code: string, errorCategory: number) =>
+  ({ code, cause: 'diagnostic', context: {}, errorCategory }) satisfies Partial<JsCantonError>;
+
+test.each([
+  ['accepted duplicate', cantonError('DUPLICATE_COMMAND', 10), 409, null],
+  ['duplicate in progress', cantonError('SUBMISSION_ALREADY_IN_FLIGHT', 2), 409, '5'],
+  ['ledger timeout', cantonError('REQUEST_TIME_OUT', 3), 504, null],
+  ['HTTP timeout', new DOMException('Timed out', 'TimeoutError'), 504, null],
+  ['dropped connection', new TypeError('fetch failed'), 504, null],
+  ['definite rejection', cantonError('DAML_FAILURE', 9), 500, null],
+] as const)('Reports the outcome of a %s', async (_label, failure, status, retryAfter) => {
+  const renewal = renewalApp();
+  renewal.seedLicense();
+  renewal.post.mockRejectedValueOnce(failure);
+  const renewed = await renewal.renew(await renewal.login('app-provider'));
+  expect(renewed.status).toBe(status);
+  expect(renewed.headers.get('retry-after')).toBe(retryAfter);
+
+  const withdrawal = withdrawalApp();
+  withdrawal.seedRequest();
+  withdrawal.post.mockRejectedValueOnce(failure);
+  const withdrawn = await withdrawal.withdraw(await withdrawal.login('app-provider'));
+  expect(withdrawn.status).toBe(status);
 });
 
 test('Reports an unavailable Registry without submitting a renewal', async () => {

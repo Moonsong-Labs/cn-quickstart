@@ -5,7 +5,12 @@ import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { withdrawLicenseRenewalRequest } from '../../modules/licenses/index.ts';
-import { actionError, actionProblem, problemResponse } from '../plugins/errors.ts';
+import {
+  actionError,
+  actionProblem,
+  commandOutcomeProblem,
+  problemResponse,
+} from '../plugins/errors.ts';
 import { commandIdQuery } from '../schemas.ts';
 
 const renewalRequestsPath = '/license-renewal-requests';
@@ -26,7 +31,9 @@ export const withdrawRenewalOperation = {
     401: problemResponse('Not authenticated'),
     403: problemResponse('Forbidden'),
     404: problemResponse('Allocation request not found'),
+    409: problemResponse('Command already submitted'),
     500: problemResponse('An internal server error occurred'),
+    504: problemResponse('Command outcome unknown'),
   },
 };
 
@@ -73,6 +80,7 @@ export function licenseRenewalRequestRoutes(
           throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
       },
       error: (context) =>
+        commandOutcomeProblem(context.error) ??
         actionError(context, notFound, 'Withdrawing license renewal request failed'),
     },
   );

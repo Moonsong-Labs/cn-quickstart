@@ -36,7 +36,12 @@ export async function completeLicenseRenewal(
   input: CompletionInput,
 ): Promise<CompletionResult> {
   const renewal = await findActiveById(pool, LicenseRenewalRequest, input.renewalRequestContractId);
-  if (!renewal) return { kind: 'missing', message: 'Renewal request not found' };
+  if (!renewal)
+    return {
+      kind: 'missing',
+      message:
+        'Renewal request not found. It may already have been completed or withdrawn; refresh to check.',
+    };
 
   const terms = renewal.payload;
   if (terms.provider !== provider)

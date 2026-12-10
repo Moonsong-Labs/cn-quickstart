@@ -333,7 +333,10 @@ test('forbids a renewal owned by a different provider before reading related con
 });
 
 test.each([
-  [renewalId, 'Renewal request not found'],
+  [
+    renewalId,
+    'Renewal request not found. It may already have been completed or withdrawn; refresh to check.',
+  ],
   [licenseId, 'License not found'],
   [allocationId, 'Allocation not found'],
 ] as const)('returns 404 when %s is missing', async (id, message) => {
@@ -375,6 +378,16 @@ test('returns 409 when Canton reaches the deadline after the HTTP preflight', as
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ message: 'Renewal settlement deadline has passed' });
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+test('returns 504 when the ledger does not answer a completion in time', async () => {
+  const { login, complete, post } = completionApp({ rows: seededRows() });
+  post.mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'));
+  const response = await complete(await login('app-provider'));
+  expect(response.status).toBe(504);
+  expect(await response.json()).toEqual({
+    message: 'The action may still complete. Refresh before retrying.',
+  });
 });
 
 test.each([

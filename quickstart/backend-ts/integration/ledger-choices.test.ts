@@ -944,7 +944,10 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(await findActiveById(pqs, Allocation, allocationId)).toBeUndefined();
     const repeatedCompletion = await completeRenewal(renewalId, randomUUID());
     expect(repeatedCompletion.status).toBe(404);
-    expect(await repeatedCompletion.json()).toEqual({ message: 'Renewal request not found' });
+    expect(await repeatedCompletion.json()).toEqual({
+      message:
+        'Renewal request not found. It may already have been completed or withdrawn; refresh to check.',
+    });
     const after = await findActiveLicenses(pqs, providerParty);
     expect(after.some(({ license }) => license.contractId === licenseId)).toBe(false);
     const renewed = after.find(({ license }) => license.contractId === replacementId);

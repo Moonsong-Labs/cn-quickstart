@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { ContractId } from '@daml/types';
 import type { Pool } from 'pg';
 import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
@@ -293,7 +292,8 @@ export async function requestLicenseRenewal(
     contractId: license.contractId,
     choice: License.License_Renew,
     argument: {
-      requestId: randomUUID(),
+      // Makes repeated submissions of one command recognizable on the ledger.
+      requestId: commandId,
       licenseFeeInstrumentId: { admin, id: 'Amulet' },
       licenseFeeAmount: input.feeAmount,
       licenseExtensionDuration: { microseconds: input.extensionMicros },

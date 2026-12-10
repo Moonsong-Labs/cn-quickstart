@@ -10,7 +10,13 @@ import {
   requestLicenseRenewal,
 } from '../../modules/licenses/index.ts';
 import { parseRenewalRequest } from '../../modules/licenses/renewal-input.ts';
-import { actionError, actionProblem, errorResponse, problemResponse } from '../plugins/errors.ts';
+import {
+  actionError,
+  actionProblem,
+  commandOutcomeProblem,
+  errorResponse,
+  problemResponse,
+} from '../plugins/errors.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
 
@@ -128,6 +134,8 @@ export const renewLicenseOperation = {
   responses: {
     201: { description: 'Renewal offer/payment request created' },
     ...licenseActionErrors,
+    409: problemResponse('Command already submitted'),
+    504: problemResponse('Command outcome unknown'),
   },
 };
 
@@ -147,7 +155,8 @@ export const completeRenewalOperation = {
     },
     ...licenseActionErrors,
     404: problemResponse('License, renewal request or allocation not found'),
-    409: problemResponse('Renewal settlement deadline has passed'),
+    409: problemResponse('Renewal settlement deadline has passed, or command already submitted'),
+    504: problemResponse('Command outcome unknown'),
   },
 };
 
@@ -293,6 +302,9 @@ export function licenseRoutes(
           if (!hasMetadataShape(body?.meta)) throw actionProblem(400, 'Invalid metadata');
         },
         error: (context) =>
+          (isRenewalAction(context.params.contractAction)
+            ? commandOutcomeProblem(context.error)
+            : undefined) ??
           actionError(
             context,
             context.params.contractAction.endsWith(completeRenewalSuffix)
