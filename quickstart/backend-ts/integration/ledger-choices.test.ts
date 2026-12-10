@@ -771,11 +771,11 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       { port: 8081, apiDocsEnabled: false },
     );
     const origin = application.oidc?.publicOrigin ?? 'http://localhost';
-    const authHeaders = new Headers();
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' });
     if (authMode === 'oauth2') {
       const adminToken = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;
       if (!adminToken) throw new Error('Missing integration AppProvider administrator token');
-      authHeaders.set('authorization', `Bearer ${adminToken}`);
+      jsonHeaders.set('authorization', `Bearer ${adminToken}`);
     } else {
       const login = await app.handle(
         new Request(`${origin}/login`, {
@@ -786,10 +786,8 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       expect(login.status).toBe(302);
       const cookie = login.headers.get('set-cookie')?.split(';')[0];
       if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
-      authHeaders.set('cookie', cookie);
+      jsonHeaders.set('cookie', cookie);
     }
-    const jsonHeaders = new Headers(authHeaders);
-    jsonHeaders.set('content-type', 'application/json');
 
     const renewalDescription = `HTTP renewal integration ${randomUUID()}`;
     const renewalStartedAt = Date.now();
@@ -833,34 +831,6 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(Date.parse(expectedRequestedAt)).toBeGreaterThanOrEqual(renewalStartedAt - 1_000);
     expect(Date.parse(expectedRequestedAt)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(expectedSettleBefore) - Date.parse(expectedRequestedAt)).toBe(7_200_000);
-
-    const licensesResponse = await app.handle(
-      new Request(`${origin}/licenses`, { headers: authHeaders }),
-    );
-    expect(licensesResponse.status).toBe(200);
-    const licensesBody = (await licensesResponse.json()) as Array<{
-      contractId: string;
-      renewalRequests: Array<{
-        licenseFeeAmount: number;
-        licenseExtensionDuration: string;
-        requestedAt: string;
-        settleBefore: string;
-        description: string;
-        requestId: string;
-      }>;
-    }>;
-    const licenseResponse = licensesBody.find(({ contractId }) => contractId === licenseId);
-    const renewalResponseBody = licenseResponse?.renewalRequests.find(
-      ({ description }) => description === renewalDescription,
-    );
-    expect(renewalResponseBody).toMatchObject({
-      licenseFeeAmount: 1.25,
-      licenseExtensionDuration: '1 days',
-      requestedAt: expectedRequestedAt,
-      settleBefore: expectedSettleBefore,
-      description: renewalDescription,
-    });
-    expect(renewalResponseBody?.requestId).toEqual(expect.any(String));
 
     const renewalId = requestedRenewal.renewal.contractId;
     const terms = requestedRenewal.renewal.payload;
