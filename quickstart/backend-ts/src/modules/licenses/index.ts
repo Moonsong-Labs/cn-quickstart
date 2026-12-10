@@ -31,8 +31,11 @@ interface LicenseRow {
   allocation_contract_id: string | null;
 }
 
-// Match the V2 interface views as the settlement choice does. Normalize decimal
-// amounts and deadlines because equivalent values can have different JSON encodings.
+/**
+ * SQL condition matching an allocation to a renewal request through their V2 interface views, as the
+ * settlement choice does. Normalizes decimal amounts and deadlines because equivalent values can have
+ * different JSON encodings.
+ */
 const renewalAllocationMatch = `
       allocation.payload->'settlement' = request_view.payload->'settlement'
       AND (request_view.payload->'allocations'->0->>'admin') = ANY(allocation.signatories)
@@ -43,6 +46,10 @@ const renewalAllocationMatch = `
       AND (allocation.payload->'allocation'->>'settlementDeadline')::timestamptz
         = (request_view.payload->'allocations'->0->>'settlementDeadline')::timestamptz`;
 
+/**
+ * Returns the licenses where the party is user or provider, each with its renewal requests. A request
+ * appears once per matching allocation, or once with no allocation when none is funded.
+ */
 export async function findActiveLicenses(
   pool: Pool,
   party: string,

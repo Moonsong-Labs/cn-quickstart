@@ -95,7 +95,10 @@ async function snapshot(
   );
 }
 
-// Only wait for updates that PQS indexes. The global ledger end also counts other updates.
+/**
+ * Waits until PQS lists every contract as active, and throws on timeout. Polls by contract because the
+ * global ledger end also counts updates that PQS does not index.
+ */
 async function waitForPqs(
   pool: Pool,
   contractIds: string[],
@@ -462,6 +465,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     const cookie = login.headers.get('set-cookie')?.split(';')[0];
     if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
 
+    /** Posts a withdrawal as the App Provider with a new command ID, without waiting for PQS. */
     const withdraw = (contractId: string) =>
       app.handle(
         new Request(
@@ -735,6 +739,10 @@ function toWalletAllocationV2Request(
   };
 }
 
+/**
+ * Renews a license over HTTP, funds it through the App User's wallet, and checks the result in PQS.
+ * Authenticates with a login session in shared-secret mode, or an admin bearer token in oauth2 mode.
+ */
 async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
   const walletUrl = process.env.APP_USER_WALLET_API_URL;
   const registry = createTokenRegistry();
@@ -902,6 +910,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       ).toEqual(pending.map(([id, cid]) => [id, id === renewalId ? allocationId : cid]));
     }
 
+    /** Posts a completion using the funded allocation, without waiting for PQS. */
     const completeRenewal = async (requestContractId: string, commandId: string) =>
       app.handle(
         new Request(

@@ -75,6 +75,7 @@ function row(
   };
 }
 
+/** Builds an app in shared-secret mode whose PQS returns the rows visible to the queried party. */
 function licenseApp(
   rows: ReturnType<typeof row>[] = [],
   ledger = appDependencies.ledger,
@@ -439,6 +440,7 @@ const renewalBody = `{
   "description": "Extend the license"
 }`;
 
+/** Builds an app whose renewals succeed once `seedLicense` runs. Until then the license is missing. */
 function renewalApp() {
   const getRegistryAdminId = vi.fn(async () => 'registry::test');
   const post = vi.fn(async (_path: string, _body: unknown) => ({
@@ -469,6 +471,7 @@ function renewalApp() {
     },
   );
 
+  /** Makes the next PQS query return the license, owned by the given provider. */
   function seedLicense(provider = 'provider::test') {
     query.mockResolvedValueOnce({
       rows: [
@@ -477,6 +480,7 @@ function renewalApp() {
     } as never);
   }
 
+  /** Posts a renewal with a raw body. A null command ID omits it. */
   function renew(cookie: string, body = renewalBody, commandId: string | null = renewalCommandId) {
     const search = commandId === null ? '' : `?commandId=${encodeURIComponent(commandId)}`;
     return request(`/licenses/${renewalContractId}:renew${search}`, {
@@ -589,6 +593,7 @@ test('Reports an unavailable Registry without submitting a renewal', async () =>
 const withdrawContractId = 'allocation-request-to-withdraw';
 const withdrawCommandId = 'withdraw+command';
 
+/** Builds an app whose withdrawals succeed once `seedRequest` runs. Until then the request is missing. */
 function withdrawalApp() {
   const post = vi.fn(async (_path: string, _body: unknown) => ({
     transaction: {
@@ -609,6 +614,7 @@ function withdrawalApp() {
     ...appDependencies.ledger,
     client: { post } as unknown as typeof appDependencies.ledger.client,
   });
+  /** Makes the next PQS query return the allocation request. */
   function seedRequest() {
     query.mockResolvedValueOnce({
       rows: [
@@ -632,6 +638,7 @@ function withdrawalApp() {
       ],
     } as never);
   }
+  /** Posts a withdrawal. A null command ID omits it, and `action` replaces the ID and suffix in the path. */
   function withdraw(
     cookie: string,
     commandId: string | null = withdrawCommandId,

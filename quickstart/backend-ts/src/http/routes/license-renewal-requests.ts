@@ -12,6 +12,7 @@ const renewalRequestsPath = '/license-renewal-requests';
 const withdrawSuffix = ':withdraw';
 export const withdrawRenewalPath = `${renewalRequestsPath}/{contractId}${withdrawSuffix}`;
 
+/** OpenAPI entry for withdrawal. The route is hidden because its path parameter includes the action. */
 export const withdrawRenewalOperation = {
   operationId: 'withdrawLicenseRenewalRequest',
   tags: ['Licenses'],

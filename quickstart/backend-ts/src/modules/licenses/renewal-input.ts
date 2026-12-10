@@ -9,25 +9,34 @@ export interface RenewalInput {
   description: string;
 }
 
+/** A request that passed every check. */
 type RenewalInputResult = { ok: true } & RenewalInput;
+/** A rejected request. The message is safe to return to the client. */
 type RenewalInputError = { ok: false; message: string };
 
+/** The reviver context for a primitive. `source` holds the JSON token exactly as it was sent. */
 interface JsonNumberSource {
   source?: string;
 }
 
+/** `JSON.parse` with the source-text reviver argument, which the ES2024 typings omit. */
 type ParseWithNumberSource = (
   text: string,
   reviver: (this: unknown, key: string, value: unknown, context?: JsonNumberSource) => unknown,
 ) => unknown;
 
+/** Matches the durations Java's `Duration.parse` accepts: days through seconds, each with its own sign. */
 const durationPattern =
   /^([+-])?P(?:([+-]?\d+)D)?(?:T(?=[+-]?\d)(?:([+-]?\d+)H)?(?:([+-]?\d+)M)?(?:([+-]?\d+)(?:[.,](\d{0,9}))?S)?)?$/i;
+/** The largest signed 64-bit integer, the most seconds a Java `Duration` can hold. */
 const maximumInt64 = 9_223_372_036_854_775_807n;
+/** The smallest signed 64-bit integer, the fewest seconds a Java `Duration` can hold. */
 const minimumInt64 = -maximumInt64 - 1n;
 const nanosecondsPerSecond = 1_000_000_000n;
 const nanosecondsPerMicrosecond = 1_000n;
+/** Epoch milliseconds at the start of year 1, the earliest supported timestamp. */
 const millisecondsPerYearOne = -62_135_596_800_000;
+/** Epoch milliseconds at the start of year 10000, the first unsupported timestamp. */
 const millisecondsPerYearTenThousand = 253_402_300_800_000;
 
 /** Converts a JSON numeric token to its exact Daml Decimal 10 representation. */
@@ -67,6 +76,7 @@ function parseFeeAmount(source: string): string | undefined {
   return `${paddedDigits.slice(0, -scale)}.${paddedDigits.slice(-scale)}`;
 }
 
+/** True when the value fits in a signed 64-bit integer, both limits included. */
 function fitsInt64(value: bigint) {
   return value >= minimumInt64 && value <= maximumInt64;
 }
@@ -105,6 +115,7 @@ function parseDurationNanoseconds(value: string): bigint | undefined {
     : undefined;
 }
 
+/** Returns whole microseconds as a string, dropping any remainder. Undefined below one microsecond. */
 function formatDurationNanoseconds(nanoseconds: bigint): string | undefined {
   const micros = nanoseconds / nanosecondsPerMicrosecond;
   if (micros <= 0n) return undefined;
@@ -182,11 +193,16 @@ export function parseRenewalRequest(text: string): RenewalInputResult | RenewalI
   };
 }
 
+/**
+ * Divides rounding towards negative infinity, where bigint division rounds towards zero. Expects a
+ * positive divisor.
+ */
 function floorDiv(value: bigint, divisor: bigint) {
   const quotient = value / divisor;
   return value % divisor < 0n ? quotient - 1n : quotient;
 }
 
+/** True for epoch milliseconds in years 1 through 9999. */
 function timestampInSupportedRange(milliseconds: bigint) {
   return (
     milliseconds >= BigInt(millisecondsPerYearOne) &&
@@ -194,6 +210,10 @@ function timestampInSupportedRange(milliseconds: bigint) {
   );
 }
 
+/**
+ * Formats epoch microseconds as UTC ISO-8601 with six fractional digits. Undefined outside years 1
+ * through 9999.
+ */
 function formatTimestamp(microseconds: bigint) {
   const milliseconds = floorDiv(microseconds, 1_000n);
   if (!timestampInSupportedRange(milliseconds)) return undefined;

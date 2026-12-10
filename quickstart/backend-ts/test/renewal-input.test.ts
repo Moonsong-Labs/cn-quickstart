@@ -4,6 +4,7 @@
 import { expect, test } from 'vitest';
 import { parseRenewalRequest, renewalTimestamps } from '../src/modules/licenses/renewal-input.ts';
 
+/** Builds a renewal body. The fee is inserted as a raw JSON token, and the other fields are escaped. */
 function request(
   licenseFeeCc: string,
   licenseExtensionDuration = 'P30D',

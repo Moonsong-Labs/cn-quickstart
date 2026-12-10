@@ -20,6 +20,7 @@ interface CompletionInput {
   commandId: string;
 }
 
+/** The replacement license ID, or why the renewal was refused. Every refusal leaves the ledger unchanged. */
 type CompletionResult =
   | { kind: 'completed'; licenseId: string }
   | { kind: 'invalid' | 'forbidden' | 'missing' | 'expired'; message: string };
@@ -41,6 +42,7 @@ export async function completeLicenseRenewal(
   if (terms.provider !== provider)
     return { kind: 'forbidden', message: 'Only the provider can complete renewal' };
   const deadline = timestampMicros(terms.settleBefore);
+  /** True from the settlement deadline onwards. Reads the clock on each call, because lookups take time. */
   const isExpired = () => deadline <= BigInt(Date.now()) * 1_000n;
   const expired = { kind: 'expired', message: 'Renewal settlement deadline has passed' } as const;
   if (isExpired()) return expired;

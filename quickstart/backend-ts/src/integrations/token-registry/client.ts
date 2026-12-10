@@ -34,7 +34,9 @@ type Disclosure = Required<
   >
 >;
 
+/** Accepts strings with at least one non-whitespace character, without trimming them. */
 const nonblank = string().where((value) => value.trim().length > 0, 'Expected a nonblank string');
+/** Decodes a disclosed contract. Rejects malformed template IDs and event blobs that are not Base64. */
 const disclosure = object({
   templateId: nonblank.where(
     (value) => /^[^\s:]+:[^\s:]+:[^\s:]+$/.test(value),
@@ -48,6 +50,7 @@ const disclosure = object({
   synchronizerId: nonblank,
 });
 
+/** Decodes a factory response. An empty `{}` choice context counts as one with no values. */
 const factoryContext = object({
   factoryId: nonblank,
   choiceContext: object({
@@ -95,7 +98,7 @@ export function createTokenRegistry(
   fetchRequest: (url: URL, init: RequestInit) => Promise<Response> = fetch,
 ) {
   const baseUrl = readTokenRegistryUrl(env);
-  // The factory lookup takes empty ExtraArgs. Its response supplies the context for exercise.
+  /** Sent on factory lookups. The response supplies the real context for the exercise. */
   const emptyExtraArgs: ExtraArgs = { context: { values: {} }, meta: { values: {} } };
 
   /** Sends one registry request and decodes the successful JSON response. */

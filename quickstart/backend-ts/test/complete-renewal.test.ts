@@ -93,6 +93,10 @@ const disclosure = (cid: string) => ({
 const receiptArgs = { context: { values: {} }, meta: { values: { factory: 'receipt' } } };
 const batchArgs = { context: { values: {} }, meta: { values: { factory: 'batch' } } };
 
+/**
+ * Builds an app whose PQS returns `rows` by contract ID, and whose registry and ledger calls succeed.
+ * `failQuery` makes every lookup throw. `matchesRenewal` sets whether the allocation fits the request.
+ */
 function completionApp(
   options: { rows?: Record<string, unknown>; failQuery?: boolean; matchesRenewal?: boolean } = {},
 ) {
@@ -186,6 +190,7 @@ function completionApp(
       body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
     });
   }
+  /** Posts a completion. String bodies are sent as is, and a null ID omits the command ID. */
   function complete(
     cookie: string,
     body: unknown = { renewalRequestContractId: renewalId, allocationContractId: allocationId },
@@ -209,6 +214,7 @@ function completionApp(
   };
 }
 
+/** Returns a license, renewal request, and allocation that match, unless overridden. */
 function seededRows(overrides: { license?: object; renewal?: object; allocation?: object } = {}) {
   return {
     [licenseId]: overrides.license ?? licensePayload,

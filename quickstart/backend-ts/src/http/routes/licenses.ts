@@ -58,6 +58,7 @@ const licenseListResponse = t.Array(
 );
 const expireBody = t.Object({ meta: choiceMetadata });
 const expireResponse = t.String();
+/** Documents the renewal body. `parseRenewalRequest` validates it, to keep the fee's exact digits. */
 const renewBody = t.Object({
   licenseFeeCc: t.Number({ exclusiveMinimum: 0 }),
   licenseExtensionDuration: t.String({
@@ -68,10 +69,12 @@ const renewBody = t.Object({
   }),
   description: t.String(),
 });
+/** Documents the completion body. The handler checks it, because these actions skip body parsing. */
 const completeRenewalBody = t.Object({
   renewalRequestContractId: t.String({ pattern: '\\S' }),
   allocationContractId: t.String({ pattern: '\\S' }),
 });
+/** Maps each refused completion to its HTTP status. */
 const completeRenewalStatus = { invalid: 400, forbidden: 403, missing: 404, expired: 409 } as const;
 const licenseActionErrors = {
   400: problemResponse('Invalid request'),
@@ -113,6 +116,7 @@ export const expireLicenseOperation = {
   },
 };
 
+/** OpenAPI entry for requesting a renewal. A 201 has no body and leaves the license active. */
 export const renewLicenseOperation = {
   operationId: 'renewLicense',
   tags: ['Licenses'],
@@ -127,6 +131,7 @@ export const renewLicenseOperation = {
   },
 };
 
+/** OpenAPI entry for completing a renewal. A 200 returns the replacement license ID. */
 export const completeRenewalOperation = {
   operationId: 'completeLicenseRenewal',
   tags: ['Licenses'],
@@ -146,6 +151,11 @@ export const completeRenewalOperation = {
   },
 };
 
+/**
+ * Mounts the license endpoints and renewal withdrawal. Parties list and expire their own licenses, while
+ * renewal actions require the App Provider admin. Without a registry, requesting or completing a
+ * renewal fails with a 500.
+ */
 export function licenseRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
