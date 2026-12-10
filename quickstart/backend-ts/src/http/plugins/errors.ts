@@ -1,6 +1,7 @@
 import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { t, ValidationError } from 'elysia';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { TenantRegistrationError } from '../../modules/tenants/index.ts';
 
 export const problemMediaType = 'application/problem+json';
@@ -16,7 +17,10 @@ export function actionProblem(status: number, message: string) {
   return response;
 }
 
-/** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */
+/**
+ * Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics.
+ * Logs messages only for Token Registry errors, which are free of upstream details.
+ */
 export function actionError(
   { error, code }: { error: unknown; code: unknown },
   notFoundMessage: string,
@@ -33,6 +37,7 @@ export function actionError(
     return actionProblem(404, notFoundMessage);
   console.error(failureMessage, {
     errorName: error instanceof Error ? error.name : 'unknown error',
+    ...(error instanceof TokenRegistryError && { message: error.message }),
     ...(error instanceof LedgerApiError && {
       commandId: error.commandId,
       updateId: error.updateId,

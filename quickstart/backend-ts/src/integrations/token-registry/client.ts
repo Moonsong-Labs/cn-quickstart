@@ -25,6 +25,7 @@ import {
   type ExtraArgs,
 } from '../../../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
 import { readTokenRegistryUrl } from '../../config/token-registry.ts';
+import { TokenRegistryError } from './error.ts';
 
 /** The Registry supplies these identifiers even though the Ledger API makes them optional. */
 type Disclosure = Required<
@@ -85,7 +86,9 @@ export function mergeDisclosedContracts(...groups: ReadonlyArray<Disclosure>[]):
             Buffer.from(contract.createdEventBlob, 'base64'),
           ))
       ) {
-        throw new Error('Token Registry returned conflicting disclosures for the same contract');
+        throw new TokenRegistryError(
+          'Token Registry returned conflicting disclosures for the same contract',
+        );
       }
     }
   }
@@ -116,18 +119,18 @@ export function createTokenRegistry(
       redirect: 'manual',
       signal: AbortSignal.timeout(30_000),
     }).catch((cause: unknown) => {
-      throw new Error(`Token Registry ${path} request failed`, { cause });
+      throw new TokenRegistryError(`Token Registry ${path} request failed`, { cause });
     });
 
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
-      throw new Error(`Token Registry ${path} returned HTTP ${response.status}`);
+      throw new TokenRegistryError(`Token Registry ${path} returned HTTP ${response.status}`);
     }
 
     try {
       return decoder.runWithException(await response.json());
     } catch (cause) {
-      throw new Error(`Invalid Token Registry response from ${path}`, { cause });
+      throw new TokenRegistryError(`Invalid Token Registry response from ${path}`, { cause });
     }
   }
 

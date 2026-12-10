@@ -9,6 +9,7 @@ import { LedgerApiError } from '../../integrations/ledger/error.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { findActiveById } from '../../integrations/pqs/contracts.ts';
 import { mergeDisclosedContracts } from '../../integrations/token-registry/client.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { findActiveRenewalAllocation, type RenewalRegistry } from './index.ts';
 import { timestampMicros } from './renewal-input.ts';
 
@@ -89,7 +90,7 @@ export async function completeLicenseRenewal(
   )
     return invalidAllocation;
   if (isExpired()) return expired;
-  if (!registry) throw new Error('Token Registry is not configured');
+  if (!registry) throw new TokenRegistryError('Token Registry is not configured');
 
   const sender = senderSpec.authorizer;
   const receiver = side.otherside;

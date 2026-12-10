@@ -7,6 +7,7 @@ import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
 import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { type RenewalInput, renewalTimestamps, timestampMicros } from './renewal-input.ts';
 
 /** Provides the registry data needed to request and settle a renewal. */
@@ -282,7 +283,7 @@ export async function requestLicenseRenewal(
   const license = await findActiveById(pool, License, contractId);
   if (!license) return 'missing';
   if (license.payload.provider !== providerParty) return 'forbidden';
-  if (!registry) throw new Error('Token Registry is not configured');
+  if (!registry) throw new TokenRegistryError('Token Registry is not configured');
 
   const admin = await registry.getRegistryAdminId();
   // Start the settlement window after retrieving the contracts and registry metadata.

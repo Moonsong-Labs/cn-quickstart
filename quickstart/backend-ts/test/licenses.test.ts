@@ -11,6 +11,7 @@ import {
   LicenseRenewalRequest,
   RenewalSettlementReference,
 } from '../src/daml/licensing.ts';
+import { TokenRegistryError } from '../src/integrations/token-registry/error.ts';
 import { findActiveLicenses, type RenewalRegistry } from '../src/modules/licenses/index.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
 
@@ -614,6 +615,26 @@ test('Reports an unavailable Registry without submitting a renewal', async () =>
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ message: 'Internal Server Error' });
   expect(post).not.toHaveBeenCalled();
+});
+
+test('Logs why the Registry failed without publishing it or its cause', async () => {
+  const { login, renew, seedLicense, getRegistryAdminId } = renewalApp();
+  seedLicense();
+  const message = 'Token Registry registry/metadata/v1/info returned HTTP 503';
+  getRegistryAdminId.mockRejectedValueOnce(
+    new TokenRegistryError(message, { cause: new Error('Sensitive registry details') }),
+  );
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const response = await renew(await login('app-provider'));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+    expect(log.mock.calls).toEqual([
+      ['Processing license renewal failed', { errorName: 'TokenRegistryError', message }],
+    ]);
+  } finally {
+    log.mockRestore();
+  }
 });
 
 const withdrawContractId = 'allocation-request-to-withdraw';
