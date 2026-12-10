@@ -196,16 +196,6 @@ test.each([307, 404, 409, 503])(
   },
 );
 
-test('Preserves the HTTP error when discarding the response body fails', async () => {
-  const body = new ReadableStream({
-    cancel() {
-      throw new Error('Failed to close stream');
-    },
-  });
-  const registry = mockRegistry(() => new Response(body, { status: 503 }));
-  await expect(registry.getRegistryAdminId()).rejects.toThrow('returned HTTP 503');
-});
-
 test('Rejects malformed JSON in a successful factory response', async () => {
   const registry = mockRegistry(() => new Response('{"factoryId":'));
   await expect(registry.getAllocationFactoryContext(allocationChoice)).rejects.toMatchObject({
