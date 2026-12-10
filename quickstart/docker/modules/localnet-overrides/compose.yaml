@@ -3,4 +3,15 @@
 #
 # QuickStart overrides layered on top of the fetched Splice LocalNet compose.yaml.
 # Add extra environment variables, mounts, or ports for LocalNet services here.
-services: {}
+services:
+  splice:
+    environment:
+      # How long a mining round lasts before the next one opens. Splice's default is 10m.
+      SPLICE_APP_SV_INITIAL_TICK_DURATION: ${SPLICE_APP_SV_INITIAL_TICK_DURATION:-1m}
+      # Pay app rewards by traffic (CIP-0104). Splice's default only simulates them, as a dry run.
+      # Splice reads this and the tick only when it creates the network, so a change needs a clean one.
+      ADDITIONAL_CONFIG_APP_REWARDS: |
+        canton.sv-apps.sv.onboarding.initial-reward-config {
+          minting-version = "RewardVersion_TrafficBasedAppRewards"
+          dry-run-version = null
+        }

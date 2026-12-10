@@ -194,6 +194,24 @@ get_dso_party_id() {
   curl_check "http://$validator/api/validator/v0/scan-proxy/dso-party-id" "$token" "application/json" | jq -r .dso_party_id
 }
 
+# Make the token's wallet user a featured app, as DevNet and LocalNet allow without approval.
+# Does nothing when it already is one, because every grant creates another contract.
+grant_featured_app_right() {
+  local token=$1
+  local validator=$2
+  echo "grant_featured_app_right $validator" >&2
+
+  local status
+  status=$(curl_check "http://$validator/api/validator/v0/wallet/user-status" "$token" "application/json")
+  if [ "$(echo "$status" | jq -r .has_featured_app_right)" == "true" ]; then
+    echo "already a featured app" >&2
+    return
+  fi
+
+  curl_check "http://$validator/api/validator/v0/wallet/self-grant-feature-app-right" "$token" "application/json" \
+    --data-raw '{"app_kind": "basic"}'
+}
+
 curl_check() {
   local url=$1
   local token=$2

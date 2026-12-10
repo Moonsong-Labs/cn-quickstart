@@ -46,6 +46,8 @@ export type SetupOptions = {
   partyHint?: string;
   /** `on` or `off`. When set, the test-mode question is skipped. */
   testMode?: string;
+  /** `on` or `off`. Never asked for: when omitted, `APP_REWARDS` in `.env.local` is left as it is. */
+  appRewards?: string;
   /** Accept the default for every prompt that has no flag. Does not override a flag. */
   yes: boolean;
 };
@@ -92,6 +94,15 @@ function requireTestMode(value: string): 'on' | 'off' {
 }
 
 /**
+ * Return `value` when it is `on` or `off`.
+ * Any other string throws before a prompt is shown.
+ */
+function requireAppRewards(value: string): 'on' | 'off' {
+  if (value === 'on' || value === 'off') return value;
+  throw new Error('--app-rewards must be on or off.');
+}
+
+/**
  * Heading and one line of context.
  * The interactive line mentions enter-to-accept. The other line is for flags and `--yes`, which ask nothing.
  */
@@ -118,7 +129,7 @@ function paintValue(value: string): string {
  * The name is padded so the values share a column. No trailing blank line; the caller adds a gap.
  */
 function confirm(io: PromptIo, name: string, value: string) {
-  io.write(`  ${paint('dim', name.padEnd(11))}${paintValue(value)}\n`);
+  io.write(`  ${paint('dim', name.padEnd(12))}${paintValue(value)}\n`);
 }
 
 /**
@@ -152,6 +163,7 @@ async function readExisting(path: string): Promise<string> {
  * Flags are validated before any question, so a bad flag prints nothing and writes nothing.
  * A flag skips its question. `--yes` fills the remaining questions with defaults: oauth2, the
  * derived party hint, and test mode off. `--yes` throws when there is no party-hint default.
+ * `appRewards` is written only when its flag is passed, and it is never asked for.
  * Each accepted value is printed in a column. Test mode `on` then prints `testModeCaution`.
  * `--dry-run` prints a notice and the new file, and leaves the disk untouched.
  * A real run writes the file with no trailing newline and then prints the success line.
@@ -161,6 +173,9 @@ export async function runSetup(options: SetupOptions): Promise<void> {
   const { io } = options;
   if (options.authMode !== undefined) requireAuthMode(options.authMode);
   if (options.testMode !== undefined) requireTestMode(options.testMode);
+  /** Value for `APP_REWARDS`. Undefined leaves the file's current setting, if any. */
+  const appRewards =
+    options.appRewards === undefined ? undefined : requireAppRewards(options.appRewards);
   if (options.partyHint !== undefined) {
     /** Pattern failure for a flag. Thrown as the process error instead of being printed and re-asked. */
     const error = partyHintError(options.partyHint);
@@ -225,6 +240,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
     testMode = (await askYesNo(io, 'Enable test mode', false)) ? 'on' : 'off';
   }
   confirm(io, 'TEST_MODE', testMode);
+  if (appRewards !== undefined) confirm(io, 'APP_REWARDS', appRewards);
   io.write('\n');
   if (testMode === 'on') io.write(`${testModeCaution()}\n\n`);
 
@@ -235,6 +251,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
     ['AUTH_MODE', authMode],
     ['PARTY_HINT', partyHint],
     ['TEST_MODE', testMode],
+    ...(appRewards === undefined ? [] : [['APP_REWARDS', appRewards] as [string, string]]),
   ]);
   if (options.dryRun) {
     io.write(`${warn('Dry run. .env.local was not written.')}\n\n${next}\n`);
@@ -256,7 +273,10 @@ export function registerSetup(program: Command, deps: CommandDeps): void {
       [
         '',
         aside('Writes AUTH_MODE, PARTY_HINT and TEST_MODE to .env.local.'),
-        aside('Prompts for any value you do not pass as a flag.'),
+        aside('Prompts for any of them you do not pass as a flag.'),
+        aside(
+          '--app-rewards also writes APP_REWARDS. Without it, rewards stay as they are (on by default).',
+        ),
       ].join('\n'),
     )
     .addOption(
@@ -267,6 +287,12 @@ export function registerSetup(program: Command, deps: CommandDeps): void {
     )
     .option('--party-hint <hint>', 'organisation-function-number')
     .addOption(new Option('--test-mode <mode>', 'on, or off').choices(['on', 'off']))
+    .addOption(
+      new Option(
+        '--app-rewards <mode>',
+        'on, or off: make the App Provider a featured app',
+      ).choices(['on', 'off']),
+    )
     .option('--yes', 'Accept the default for every prompt you omit')
     .action(async (_local: unknown, command: Command) => {
       await deps.executeSetup(command);

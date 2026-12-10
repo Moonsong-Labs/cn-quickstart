@@ -32,6 +32,7 @@ AI coding agents: see [AGENTS.md](AGENTS.md), or start from [llms.txt](https://d
 ### Technical documentation
 
 - [Topology](sdk/docs/user/002-topology.md)
+- [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md)
 
 This project is rapidly enhanced, so please check back often for updates.
 
@@ -129,6 +130,12 @@ $ make shell
 An assistant helps set up deployment when running `make start` for the first time. 
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `make setup`.
+
+## Featured App Rewards
+
+The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start to leave it out.
+
+[Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
 ## LocalNet only
 
@@ -236,7 +243,7 @@ After starting the application with `make start` you can access the following UI
   - **URL**: [http://scan.localhost:4000](http://scan.localhost:4000)
   - **Description**: Interface to monitor transactions.
 
-  > **Note**: `LocalNet` rounds may take up to 6 rounds (equivalent to one hour) to display in the scan UI.
+  > **Note**: `LocalNet` rounds may take up to 6 rounds (about 10 minutes) to display in the scan UI.
 
 The `*.localhost` domains will resolve to your local host IP `127.0.0.1`.
 
