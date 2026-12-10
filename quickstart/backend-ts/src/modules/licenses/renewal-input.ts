@@ -51,10 +51,13 @@ function parseFeeAmount(source: string): string | undefined {
   }
 
   if (scale > 10) {
-    const trailingZeros = digits.match(/0+$/)?.[0].length ?? 0;
-    const excessZeros = Math.min(trailingZeros, scale - 10);
-    digits = digits.slice(0, digits.length - excessZeros);
-    scale -= excessZeros;
+    // Scan backwards: an unanchored /0+$/ takes quadratic time on a long run of inner zeros.
+    let end = digits.length;
+    while (scale > 10 && digits[end - 1] === '0') {
+      end -= 1;
+      scale -= 1;
+    }
+    digits = digits.slice(0, end);
   }
   // Decimal 10 has room for at most 28 integer and 10 fractional digits.
   if (scale > 10 || digits.length - scale > 28) return undefined;
