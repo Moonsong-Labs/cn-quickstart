@@ -133,7 +133,7 @@ You may change this later by running `make setup`.
 
 ## Featured App Rewards
 
-The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start to leave it out.
+The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
 
 [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
