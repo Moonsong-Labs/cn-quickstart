@@ -49,6 +49,7 @@ jobs:
       frontend: ${{ steps.resolve.outputs.frontend }}
       typecheck: ${{ steps.resolve.outputs.typecheck }}
       nix-pnpm: ${{ steps.resolve.outputs.nix-pnpm }}
+      windows: ${{ steps.resolve.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -57,7 +58,7 @@ jobs:
         with:
           token: ${{ github.token }}
           filters: |
-            daml:
+            daml: &daml
               - 'quickstart/daml/**'
               - 'quickstart/Makefile'
               - 'quickstart/build.gradle.kts'
@@ -94,6 +95,13 @@ jobs:
               - 'nix/pnpm.nix'
               - '.github/actions/nix/check-pnpm/**'
               - '.github/workflows/ci.yml'
+            windows:
+              - *daml
+              - *frontend
+              - 'quickstart/integration-test/**'
+              - 'quickstart/backend/**'
+              - '.gitattributes'
+              - '.github/actions/windows/**'
       - id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -102,6 +110,7 @@ jobs:
           FRONTEND: ${{ steps.filter.outputs.frontend }}
           TYPECHECK: ${{ steps.filter.outputs.typecheck }}
           NIX_PNPM: ${{ steps.filter.outputs.nix-pnpm }}
+          WINDOWS: ${{ steps.filter.outputs.windows }}
         run: |
           if [ "${EVENT_NAME}" != "pull_request" ]; then
             {
@@ -110,6 +119,7 @@ jobs:
               echo "frontend=true"
               echo "typecheck=true"
               echo "nix-pnpm=true"
+              echo "windows=true"
             } >> "${GITHUB_OUTPUT}"
           else
             {
@@ -118,6 +128,7 @@ jobs:
               echo "frontend=${FRONTEND}"
               echo "typecheck=${TYPECHECK}"
               echo "nix-pnpm=${NIX_PNPM}"
+              echo "windows=${WINDOWS}"
             } >> "${GITHUB_OUTPUT}"
           fi
 
@@ -171,6 +182,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix/check-pnpm
 
+  windows:
+    name: Windows build and tests
+    needs: [changes]
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows/test
+
   integration-test:
     name: Integration tests
     runs-on: ubuntu-latest
@@ -192,7 +213,7 @@ jobs:
 
   ci-ok:
     name: All checks
-    needs: [changes, daml, docs, frontend-build, typecheck, nix-pnpm, integration-test]
+    needs: [changes, daml, docs, frontend-build, typecheck, nix-pnpm, windows, integration-test]
     if: always()
     runs-on: ubuntu-latest
     steps:

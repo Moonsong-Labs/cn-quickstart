@@ -3,7 +3,7 @@
 
 name: Install dpm
 description: >-
-  Installs dpm with the standard installer, checks the SDK tarball
+  Installs dpm on a Linux or Windows runner, checks the SDK archive
   checksum, and exports DPM_HOME, DPM_SDK_VERSION, and PATH.
   The install is removed when the job ends.
 

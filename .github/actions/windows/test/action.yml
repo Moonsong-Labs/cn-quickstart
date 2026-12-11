@@ -1,0 +1,32 @@
+# Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+# SPDX-License-Identifier: 0BSD
+
+name: Windows build and test
+description: >-
+  On a Windows runner, type-checks the pnpm workspace and builds the
+  frontend, then builds the Daml model and the backend and runs the Daml
+  tests through Gradle. LocalNet is not covered: the Docker engine on
+  Windows runners runs only Windows containers.
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup/pnpm
+    - shell: bash
+      run: pnpm run typecheck
+    - shell: bash
+      run: pnpm --filter frontend run build
+    - uses: ./.github/actions/setup/install-dpm
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+        cache: gradle
+        cache-dependency-path: |
+          quickstart/**/*.gradle*
+          quickstart/**/*.gradle.kts
+          quickstart/**/gradle-wrapper.properties
+    # The Gradle tasks of `make test-daml` and `make build-backend`. Git Bash has no make.
+    - shell: bash
+      working-directory: quickstart
+      run: ./gradlew :daml:build distTar :daml:testDaml :backend:build
