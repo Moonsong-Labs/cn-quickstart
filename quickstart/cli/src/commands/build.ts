@@ -1,13 +1,12 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { join } from 'node:path';
 import type { Command } from 'commander';
 import { Argument } from 'commander';
 import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
-import { damlSdkVersion, dpmBuild } from '../lib/dpm.ts';
+import { dpmBuild } from '../lib/dpm.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { type Project, projectFromContext, requireEnvLocal } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
@@ -68,35 +67,29 @@ async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> 
 }
 
 /**
- * Build the selected backend, reusing the DARs when the full build already compiled them.
+ * Build the selected backend.
+ * Java runs Gradle; `skipDamlCompile` stops Gradle compiling Daml again after a full build.
+ * TypeScript builds the `backend-service` image, which compiles Daml and generates the bindings
+ * itself, so restarting the backend runs the new code. That needs `.env.local` (not for
+ * `--dry-run`) and Docker, and ignores `skipDamlCompile`.
  */
 async function buildBackend(
   ctx: CommandContext,
   project: Project,
   skipDamlCompile: boolean,
 ): Promise<number> {
-  /** Use the checkout and backend selected for this invocation. */
-  const { dir, settings } = project;
-  /** Pass defined environment overrides to the backend build process. */
-  const env = definedEnv(ctx.env);
-  if (settings.backend === 'ts') {
-    /** The full build already produced DARs; a standalone backend build must compile them. */
-    const buildScript = skipDamlCompile ? 'build:from-dars' : 'build';
-    return loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['pnpm', '--dir', join(dir, 'backend-ts'), 'run', buildScript],
-      {
-        cwd: dir,
-        env: { ...env, DPM_SDK_VERSION: damlSdkVersion(dir) },
-      },
-    );
+  if (project.settings.backend === 'ts') {
+    if (!ctx.dryRun) requireEnvLocal(project);
+    /** Docker preflight. Skipped for `--dry-run`. */
+    const docker = await ensureDocker(ctx);
+    if (docker !== 0) return docker;
+    return composeFetched(ctx, project, ['build', 'backend-service']);
   }
 
   /** Gradle command. The exclusion is only used after `dpmBuild` has already produced the DARs. */
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: dir, env });
+  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
 }
 
 /**
