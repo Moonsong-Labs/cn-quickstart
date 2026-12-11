@@ -68,7 +68,6 @@ install_windows() {
   home="$(cygpath -w "${dest}")"
   bin_dir="$(cygpath -w "${dest}/bin")"
   DPM_HOME="${home}" "${work}/windows-amd64/bin/dpm.exe" bootstrap "$(cygpath -w "${work}/windows-amd64")"
-  DPM_HOME="${home}" "${dest}/bin/dpm.exe" version
 }
 
 case "${RUNNER_OS}" in
