@@ -44,7 +44,7 @@ const LoginView: React.FC = () => {
     return (
         <Page
             title="Login"
-            subtitle={isOAuth2 ? 'Login with OAuth 2.0' : 'Login with a shared secret'}
+            subtitle={isOAuth2 ? 'Login with OAuth 2.0' : 'Licensing Demo'}
         >
             <PageBody>
                 {isOAuth2 ? (
