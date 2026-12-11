@@ -4,6 +4,9 @@
 import React, { useEffect } from 'react';
 import { useAppInstallStore } from '../stores/appInstallStore';
 import { useUserStore } from '../stores/userStore';
+import { Button } from '../components/Button';
+import { Page, PageBody } from '../components/Page';
+import { Table, Td, Th } from '../components/Table';
 import type { AppInstallUnified } from '../types';
 
 const AppInstallsView: React.FC = () => {
@@ -27,91 +30,78 @@ const AppInstallsView: React.FC = () => {
   }, [fetchUser, fetchAll]);
 
   return (
-    <div>
-      <h2>App Installs</h2>
-      <div className="alert alert-info" role="alert">
-        <strong>Note:</strong> Run <code>make create-app-install-request</code> to submit an AppInstallRequest
-      </div>
-      <div className="mt-4">
-        <table className="table table-fixed" id="app-installs-table">
+    <Page
+      title="App Installs"
+      subtitle="Licensing Demo"
+    >
+      <PageBody>
+        <p className="mb-6 rounded-lg border border-border bg-muted-subtle px-4 py-3 text-sm">
+          <strong>Note:</strong> Run <code>make create-app-install-request</code> to submit an
+          AppInstallRequest
+        </p>
+        <Table layout="fixed">
           <thead>
             <tr>
-              <th style={{ width: '150px' }}>Contract ID</th>
-
-              {user?.isAdmin && (
-                <th style={{ width: '150px' }}>User</th>
-              )}
-              <th style={{ width: '100px' }}># Licenses</th>
-              <th style={{ width: '300px' }}>Meta</th>
-              <th style={{ width: '250px' }}>Status</th>
-              <th style={{ width: '310px' }}>Actions</th>
+              <Th style={{ width: '110px' }}>Contract ID</Th>
+              {user?.isAdmin && <Th style={{ width: '130px' }}>User</Th>}
+              <Th style={{ width: '100px' }}># Licenses</Th>
+              <Th style={{ width: '140px' }}>Meta</Th>
+              <Th style={{ width: '190px' }}>Status</Th>
+              <Th style={{ width: '240px' }}>Actions</Th>
             </tr>
           </thead>
           <tbody>
             {unifiedInstalls.map((item: AppInstallUnified) => (
-              <tr key={item.contractId} className="app-install-row">
-                <td className="ellipsis-cell app-install-contract-id">
-                  {item.contractId}
-                </td>
-                {user?.isAdmin && (
-                  <td className="ellipsis-cell app-install-user">
-                    {item.user}
-                  </td>
-                )}
-                <td className="app-install-num-licenses" data-testid="num-licenses">
-                  {item.numLicensesCreated}
-                </td>
-                <td className="ellipsis-cell app-install-meta">
-                  {item.meta ? JSON.stringify(item.meta.data) : '{}'}
-                </td>
-                <td className="ellipsis-cell app-install-status">
+              <tr key={item.contractId}>
+                <Td overflow="truncate">{item.contractId}</Td>
+                {user?.isAdmin && <Td overflow="truncate">{item.user}</Td>}
+                <Td data-testid="num-licenses">{item.numLicensesCreated}</Td>
+                <Td overflow="truncate">{item.meta ? JSON.stringify(item.meta.data) : '{}'}</Td>
+                <Td overflow="truncate">
                   {item.status === 'REQUEST' ? 'AWAITING_ACCEPTANCE' : 'ACCEPTED'}
-                </td>
-                <td className="app-install-actions">
+                </Td>
+                <Td>
                   {item.status === 'REQUEST' ? (
                     user?.isAdmin ? (
-                      <div className="btn-group" role="group">
-                        {unifiedInstalls.findIndex((i) => i.status === 'INSTALL' && i.user === item.user) === -1 && (
-                          <button
-                            className="btn btn-success btn-accept-install"
+                      <div className="flex flex-wrap items-center gap-2">
+                        {unifiedInstalls.findIndex(
+                          (i) => i.status === 'INSTALL' && i.user === item.user,
+                        ) === -1 && (
+                          <Button
+                            variant="primary"
                             onClick={() => accept(item.contractId, item.meta, {})}
                           >
                             Accept
-                          </button>
+                          </Button>
                         )}
-                        <button
-                          className="btn btn-warning btn-reject-install"
-                          onClick={() => reject(item.contractId, {})}
-                        >
-                          Reject
-                        </button>
+                        <Button onClick={() => reject(item.contractId, {})}>Reject</Button>
                       </div>
                     ) : null
                   ) : (
-                    <div className="btn-group" role="group">
-                      <button
-                        className="btn btn-danger btn-cancel-install"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="danger"
                         onClick={() => cancelInstall(item.contractId, {})}
                       >
                         Cancel
-                      </button>
+                      </Button>
                       {user?.isAdmin && (
-                        <button
-                          className="btn btn-success btn-create-license"
+                        <Button
+                          variant="primary"
                           onClick={() => createLicense(item.contractId, {})}
                         >
                           Create License
-                        </button>
+                        </Button>
                       )}
                     </div>
                   )}
-                </td>
+                </Td>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
-    </div>
+        </Table>
+      </PageBody>
+    </Page>
   );
 };
 
