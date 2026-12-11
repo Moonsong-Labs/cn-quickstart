@@ -1,14 +1,21 @@
 # Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The TypeScript backend. The CLI adds this file instead of compose.java.yaml
+# when BACKEND is ts. Both files define the whole service, so either can be
+# deleted on its own.
 services:
   backend-service:
     image: quickstart-backend-ts:local
     build:
       context: ..
       dockerfile: quickstart/backend-ts/Dockerfile
+    container_name: backend-service
     init: true
     working_dir: /app/quickstart/backend-ts
+    env_file:
+      - ./docker/backend-service/env/app.env
+      - ./docker/backend-service/onboarding/env/${AUTH_MODE}.env
     environment:
       AUTH_MODE: "${AUTH_MODE}"
       PORT: "${BACKEND_PORT}"
@@ -18,14 +25,19 @@ services:
       LEDGER_OAUTH_ALLOW_HTTP: "true"
       TOKEN_REGISTRY_URL: "${TOKEN_REGISTRY_URL:-}"
       TOKEN_REGISTRY_ALLOW_HTTP: "true"
-    volumes: !override
+    volumes:
       - ./docker/backend-service/start-ts.sh:/app/start-ts.sh:ro
       - onboarding:/onboarding:ro
     entrypoint: ["/bin/bash"]
     command: ["/app/start-ts.sh"]
+    ports:
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT}:${BACKEND_PORT}"
     depends_on:
       pqs-ready:
         condition: service_completed_successfully
+      splice-onboarding:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -36,16 +48,6 @@ services:
       timeout: 3s
       retries: 6
       start_period: 30s
-
-  nginx:
-    depends_on:
-      backend-service:
-        condition: service_healthy
-
-  register-app-user-tenant:
-    depends_on:
-      backend-service:
-        condition: service_healthy
 
   pqs-ready:
     image: "postgres:${POSTGRES_VERSION}"

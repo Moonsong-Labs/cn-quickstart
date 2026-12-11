@@ -65,8 +65,8 @@ describe('composeArgs', () => {
     }
   });
 
-  /** Checks override precedence on the app stack and isolation from auxiliary stacks. */
-  test('loads the TypeScript backend before user overrides and skips the Java debugger', () => {
+  /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
+  test('loads only the TypeScript backend files, before user overrides', () => {
     /** Enable debug so an accidental Java debugger override is visible in the result. */
     const settings = settingsFor('auth=oauth2,constraints=true,debug=true,pqsUser=off,pqsSv=off');
     settings.backend = 'ts';
@@ -81,6 +81,9 @@ describe('composeArgs', () => {
     );
     expect(args.indexOf(override)).toBeLessThan(args.indexOf('./mine.yaml'));
     expect(args).not.toContain('./docker/backend-service/debug.yaml');
+    expect(args).not.toContain('./docker/backend-service/compose.java.yaml');
+    expect(args).toContain('./docker/backend-service/resource-constraints.ts.yaml');
+    expect(args).not.toContain('./docker/backend-service/resource-constraints.java.yaml');
     expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
     expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
   });

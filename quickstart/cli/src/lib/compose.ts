@@ -131,9 +131,8 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
     '-f',
     `${settings.modulesDir}/pqs/compose.yaml`,
   );
-  if (settings.backend === 'ts') {
-    files.push('-f', './docker/backend-service/compose.ts.yaml');
-  } else if (settings.debug) {
+  files.push('-f', `./docker/backend-service/compose.${settings.backend}.yaml`);
+  if (settings.backend === 'java' && settings.debug) {
     files.push('-f', './docker/backend-service/debug.yaml');
   }
   for (const extra of settings.extraComposeFiles) files.push('-f', extra);
@@ -163,7 +162,7 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
       '-f',
       `${settings.modulesDir}/pqs/resource-constraints.yaml`,
       '-f',
-      './docker/backend-service/resource-constraints.yaml',
+      `./docker/backend-service/resource-constraints.${settings.backend}.yaml`,
     );
   }
   return args;
