@@ -11,6 +11,9 @@ services:
       context: ..
       dockerfile: quickstart/backend-ts/Dockerfile
     container_name: backend-service
+    labels:
+      # qs start reads this to tell which backend an existing container runs.
+      - "quickstart.backend=ts"
     init: true
     working_dir: /app/quickstart/backend-ts
     env_file:

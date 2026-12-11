@@ -79,11 +79,28 @@ async function composeCapture(
   });
 }
 
-/** Image `compose.ts.yaml` gives the TypeScript backend. Any other image is the Java backend. */
+/** Image `compose.ts.yaml` gives the TypeScript backend. Used only for unlabelled containers. */
 const TS_BACKEND_IMAGE = 'quickstart-backend-ts:local';
+
+/** Label each backend Compose file puts on `backend-service`, with the `BACKEND` value. */
+const BACKEND_LABEL = 'quickstart.backend';
 
 /** Names for the `BACKEND` values in messages. */
 const BACKEND_NAMES: Record<Backend, string> = { java: 'Java', ts: 'TypeScript' };
+
+/**
+ * Backend an existing `backend-service` container runs, from `label|image` as `docker inspect`
+ * printed it. The label wins, so an image replaced in an extra Compose file still counts.
+ * A container from before the label existed falls back to the image: the TypeScript image, or
+ * Java for any other. Returns undefined when nothing was printed.
+ */
+export function existingBackend(inspected: string): Backend | undefined {
+  /** Label value and image name. The image is empty when Docker printed nothing. */
+  const [label = '', image = ''] = inspected.trim().split('|');
+  if (label === 'java' || label === 'ts') return label;
+  if (image === '') return undefined;
+  return image === TS_BACKEND_IMAGE ? 'ts' : 'java';
+}
 
 /**
  * Return 1, with a message, when the `backend-service` container, running or stopped, belongs
@@ -92,19 +109,24 @@ const BACKEND_NAMES: Record<Backend, string> = { java: 'Java', ts: 'TypeScript' 
  * Reads only, so it also runs for `--dry-run`.
  */
 async function checkExistingBackend(ctx: CommandContext, project: Project): Promise<number> {
-  /** Image of the existing container. A non-zero status means there is none, or no Docker. */
+  /** Label and image of the existing container. Non-zero status means none, or no Docker. */
   const inspected = await ctx.runner.capture(
-    ['docker', 'container', 'inspect', '--format', '{{.Config.Image}}', 'backend-service'],
+    [
+      'docker',
+      'container',
+      'inspect',
+      '--format',
+      `{{index .Config.Labels "${BACKEND_LABEL}"}}|{{.Config.Image}}`,
+      'backend-service',
+    ],
     { cwd: project.dir, env: definedEnv(ctx.env) },
   );
-  /** Image name. Empty when Docker printed nothing. */
-  const image = inspected.stdout.trim();
-  if (inspected.code !== 0 || image === '') return 0;
+  if (inspected.code !== 0) return 0;
   /** Backend the existing container runs. */
-  const existing: Backend = image === TS_BACKEND_IMAGE ? 'ts' : 'java';
+  const existing = existingBackend(inspected.stdout);
   /** Backend this command was asked to start. */
   const selected = project.settings.backend;
-  if (existing === selected) return 0;
+  if (existing === undefined || existing === selected) return 0;
   ctx.io.note(
     `${bad(`The ${BACKEND_NAMES[existing]} backend container exists, but BACKEND selects ${BACKEND_NAMES[selected]}.`)}\n`,
   );
