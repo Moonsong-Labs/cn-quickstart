@@ -47,31 +47,26 @@ export function actionError(
   return actionProblem(500, 'Internal Server Error');
 }
 
-/** True when the ledger may still commit the command that failed with this cause. */
-function isOutcomeUnknown(cause: unknown) {
-  // Category 3 is Canton's "deadline exceeded, request state unknown".
-  if (isJsCantonError(cause)) return cause.errorCategory === 3;
-  // fetch reports a dropped connection as a TypeError.
-  return (cause instanceof Error && cause.name === 'TimeoutError') || cause instanceof TypeError;
-}
-
 /**
  * Explains a failed submission that may have taken effect. Returns 409 for a command the ledger
  * already accepted or is still processing, 504 when the outcome is unknown, and undefined for any
  * other error. Only the in-progress 409 carries Retry-After, so clients can tell it from a final one.
  */
 export function commandOutcomeProblem(error: unknown) {
-  if (!(error instanceof LedgerApiError)) return undefined;
-  const { cause, commandId } = error;
-  if (isJsCantonError(cause) && cause.code === 'DUPLICATE_COMMAND')
-    return actionProblem(409, 'This action was already submitted. Refresh to see the result.');
-  if (isJsCantonError(cause) && cause.code === 'SUBMISSION_ALREADY_IN_FLIGHT') {
-    const response = actionProblem(409, 'This action is still in progress. Refresh to check it.');
-    response.headers.set('retry-after', '5');
-    return response;
+  if (!(error instanceof LedgerApiError) || !error.commandId) return undefined;
+  const { cause, commandId, updateId } = error;
+  if (!updateId && isJsCantonError(cause)) {
+    if (cause.code === 'DUPLICATE_COMMAND')
+      return actionProblem(409, 'This action was already submitted. Refresh to see the result.');
+    if (cause.code === 'SUBMISSION_ALREADY_IN_FLIGHT') {
+      const response = actionProblem(409, 'This action is still in progress. Refresh to check it.');
+      response.headers.set('retry-after', '5');
+      return response;
+    }
+    // Category 3 means the ledger timed out with the command state unknown.
+    if (cause.errorCategory !== 3) return undefined;
   }
-  if (!isOutcomeUnknown(cause)) return undefined;
-  console.error('Ledger command outcome is unknown', { commandId });
+  console.error('Ledger command result unavailable', { commandId, updateId });
   return actionProblem(504, 'The action may still complete. Refresh before retrying.');
 }
 
