@@ -144,11 +144,11 @@ Every later command, such as `make restart-backend` or `make build`, then uses t
 The frontend URL is [http://app-provider.localhost:3000](http://app-provider.localhost:3000) with either backend. To check which backend is running:
 
 ```bash
-docker inspect --format '{{.Config.Image}}' backend-service
+docker inspect --format '{{index .Config.Labels "quickstart.backend"}}' backend-service
 curl -fsS http://app-provider.localhost:3000/api/feature-flags
 ```
 
-`docker inspect` prints `quickstart-backend-ts:local` for TypeScript or an `eclipse-temurin` image tag for Java. `curl` succeeds once the backend answers through Nginx, and prints the auth mode, for example `{"authMode":"oauth2"}`. Both backends serve it without a login.
+`docker inspect` prints the `quickstart.backend` label of the backend container, `java` or `ts`. It prints nothing for a container started before the label existed; `make stop` and `make start` replace it. `curl` succeeds once the backend answers through Nginx, and prints the auth mode, for example `{"authMode":"oauth2"}`. Both backends serve it without a login.
 
 To switch, run `make stop`, change `BACKEND`, then `make start`. `make stop` keeps the LocalNet volumes. `make start` refuses to start one backend while the other one's container exists.
 

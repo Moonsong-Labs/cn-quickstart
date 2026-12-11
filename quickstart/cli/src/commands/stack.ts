@@ -79,7 +79,7 @@ async function composeCapture(
   });
 }
 
-/** Image `compose.ts.yaml` gives the TypeScript backend. Used only for unlabelled containers. */
+/** Image `compose.ts.yaml` gives the TypeScript backend. Used only for unlabeled containers. */
 const TS_BACKEND_IMAGE = 'quickstart-backend-ts:local';
 
 /** Label each backend Compose file puts on `backend-service`, with the `BACKEND` value. */
