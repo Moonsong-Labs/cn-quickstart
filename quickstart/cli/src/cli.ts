@@ -32,7 +32,7 @@ const cliDir = dirname(fileURLToPath(import.meta.url));
  * Flags that belong to `setup`. Using one of them with no command is a usage error,
  * so a typo does not fall through to top-level help and exit 0.
  */
-const SETUP_ONLY = new Set(['auth-mode', 'party-hint', 'test-mode', 'yes']);
+const SETUP_ONLY = new Set(['auth-mode', 'party-hint', 'test-mode', 'app-rewards', 'yes']);
 
 /** Flags shared by every command. Accepted before the command name and after it. */
 type SharedFlags = {
@@ -42,11 +42,13 @@ type SharedFlags = {
   project?: string;
 };
 
-/** `setup` flags. A missing string means the command should prompt, unless `--yes` accepts the default. */
+/** `setup` flags. A missing string, except `appRewards`, means the command should prompt, unless `--yes` accepts the default. */
 type SetupFlags = SharedFlags & {
   authMode?: string;
   partyHint?: string;
   testMode?: string;
+  /** Never prompted for. Absent leaves `APP_REWARDS` unchanged. */
+  appRewards?: string;
   /** True when `--yes` was set. False when the flag was absent. */
   yes?: boolean;
 };
@@ -223,6 +225,7 @@ function mergedFlags(command: Command): SetupFlags {
     authMode: local.authMode,
     partyHint: local.partyHint,
     testMode: local.testMode,
+    appRewards: local.appRewards,
     yes: local.yes === true,
     dryRun: local.dryRun === true || ancestors.some((flags) => flags.dryRun === true),
     project: local.project ?? ancestors.find((flags) => flags.project !== undefined)?.project,
@@ -249,6 +252,7 @@ async function executeSetup(command: Command, io: PromptIo, options?: RunOptions
     ...(flags.authMode !== undefined ? { authMode: flags.authMode } : {}),
     ...(flags.partyHint !== undefined ? { partyHint: flags.partyHint } : {}),
     ...(flags.testMode !== undefined ? { testMode: flags.testMode } : {}),
+    ...(flags.appRewards !== undefined ? { appRewards: flags.appRewards } : {}),
   });
 }
 

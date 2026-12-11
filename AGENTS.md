@@ -37,6 +37,7 @@ Don't run `make setup`, `make build` or `make start` for this. `make start` alwa
 - Readiness: `curl -f http://localhost:3975/readyz` (JSON Ledger API) and `curl -f http://localhost:3903/api/validator/readyz` (validator).
 - Authentication without OAuth2 (`make start-localnet`, or `make setup` with OAuth2 off): JWT signed with HS256, secret `unsafe`, audience `https://canton.network.global`, subject `ledger-api-user`. The env files write the audience as `${AUTH_..._AUDIENCE:-https://canton.network.global}`; use the resolved URL.
 - `ledger-api-user` is an admin, but admin rights don't allow submitting or reading as a party. Allocate parties with `"userId": "ledger-api-user"` in `POST /v2/parties` to grant `CanActAs`, or the requests fail with HTTP 403.
+- App rewards are traffic-based (CIP-0104), with a one-minute round tick. `make start` makes the App Provider a featured app unless `APP_REWARDS=off`; `make start-localnet` doesn't. See [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md).
 - If a port is already in use, `docker compose up` fails with `address already in use`. Set `DB_PORT` when PostgreSQL already runs on 5432.
 
 Details: [LocalNet](https://docs.canton.network/sdks-tools/development-tools/localnet).

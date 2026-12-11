@@ -144,6 +144,45 @@ describe('runSetup', () => {
     await expect(localFile(dir)).rejects.toThrow();
   });
 
+  test('writes APP_REWARDS when the flag is passed', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await runSetup({
+      projectDir: dir,
+      io: scriptedIo([]).io,
+      env: { USER: 'carol' },
+      dryRun: false,
+      yes: true,
+      appRewards: 'off',
+    });
+    expect(await localFile(dir)).toContain('\nAPP_REWARDS=off');
+  });
+
+  test('keeps APP_REWARDS when the flag is omitted', async () => {
+    const dir = await tempProject(cleaner.dirs, 'APP_REWARDS=off\n');
+    await runSetup({
+      projectDir: dir,
+      io: scriptedIo([]).io,
+      env: { USER: 'carol' },
+      dryRun: false,
+      yes: true,
+    });
+    expect(await localFile(dir)).toContain('APP_REWARDS=off');
+  });
+
+  test('rejects an invalid --app-rewards value', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await expect(
+      runSetup({
+        projectDir: dir,
+        io: scriptedIo([]).io,
+        env: { USER: 'carol' },
+        dryRun: false,
+        yes: true,
+        appRewards: 'maybe',
+      }),
+    ).rejects.toThrow('--app-rewards must be on or off.');
+  });
+
   test('rejects an invalid flag before asking anything', async () => {
     const dir = await tempProject(cleaner.dirs);
     const io = scriptedIo([]);

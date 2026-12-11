@@ -32,6 +32,7 @@ AI coding agents: see [AGENTS.md](AGENTS.md), or start from [llms.txt](https://d
 ### Technical documentation
 
 - [Topology](sdk/docs/user/002-topology.md)
+- [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md)
 
 This project is rapidly enhanced, so please check back often for updates.
 
@@ -158,6 +159,12 @@ Before switching, stop the running mode with `make stop` for Java or
 Then run the start command for the backend you want. The selector applies to
 the local Docker Compose stack.
 
+## Featured App Rewards
+
+The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
+
+[Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
+
 ## LocalNet only
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
@@ -264,7 +271,7 @@ After starting the application with `make start` you can access the following UI
   - **URL**: [http://scan.localhost:4000](http://scan.localhost:4000)
   - **Description**: Interface to monitor transactions.
 
-  > **Note**: `LocalNet` rounds may take up to 6 rounds (equivalent to one hour) to display in the scan UI.
+  > **Note**: `LocalNet` rounds may take up to 6 rounds (about 10 minutes) to display in the scan UI.
 
 The `*.localhost` domains will resolve to your local host IP `127.0.0.1`.
 

@@ -24,6 +24,7 @@ services:
     environment:
       - AUTH_MODE=${AUTH_MODE}
       - TEST_MODE=${TEST_MODE}
+      - APP_REWARDS=${APP_REWARDS:-on}
     volumes:
       - ${MODULES_DIR}/splice-onboarding/docker/entrypoint.sh:/entrypoint.sh
       - ${MODULES_DIR}/splice-onboarding/docker/health-check.sh:/app/health-check.sh

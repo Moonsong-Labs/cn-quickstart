@@ -29,3 +29,15 @@ else
 
   fi
 fi
+
+# Make the App Provider a featured app, so it earns app rewards.
+# A new validator has no traffic yet, so the first attempts fail with HTTP 429. The health check then retries this script.
+if [ "$APP_REWARDS" == "on" ] && [ "$DO_INIT" == "true" ] && [ ! -f /tmp/app-provider-init-featured ]; then
+  if [ "$AUTH_MODE" = "oauth2" ]; then
+    APP_PROVIDER_WALLET_ADMIN_TOKEN=$(get_user_token $AUTH_APP_PROVIDER_WALLET_ADMIN_USER_NAME $AUTH_APP_PROVIDER_WALLET_ADMIN_USER_PASSWORD $AUTH_APP_PROVIDER_AUTO_CONFIG_CLIENT_ID $AUTH_APP_PROVIDER_TOKEN_URL)
+  else
+    APP_PROVIDER_WALLET_ADMIN_TOKEN=$(generate_jwt "$AUTH_APP_PROVIDER_WALLET_ADMIN_USER_NAME" "$AUTH_APP_PROVIDER_AUDIENCE")
+  fi
+  grant_featured_app_right "$APP_PROVIDER_WALLET_ADMIN_TOKEN" "splice:3${VALIDATOR_ADMIN_API_PORT_SUFFIX}"
+  touch /tmp/app-provider-init-featured
+fi
