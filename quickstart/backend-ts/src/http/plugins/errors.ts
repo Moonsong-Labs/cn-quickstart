@@ -1,6 +1,7 @@
 import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { t, ValidationError } from 'elysia';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { TenantRegistrationError } from '../../modules/tenants/index.ts';
 
 export const problemMediaType = 'application/problem+json';
@@ -16,7 +17,10 @@ export function actionProblem(status: number, message: string) {
   return response;
 }
 
-/** Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics. */
+/**
+ * Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics.
+ * Logs messages only for Token Registry errors, which are free of upstream details.
+ */
 export function actionError(
   { error, code }: { error: unknown; code: unknown },
   notFoundMessage: string,
@@ -33,6 +37,7 @@ export function actionError(
     return actionProblem(404, notFoundMessage);
   console.error(failureMessage, {
     errorName: error instanceof Error ? error.name : 'unknown error',
+    ...(error instanceof TokenRegistryError && { message: error.message }),
     ...(error instanceof LedgerApiError && {
       commandId: error.commandId,
       updateId: error.updateId,
@@ -40,6 +45,29 @@ export function actionError(
     }),
   });
   return actionProblem(500, 'Internal Server Error');
+}
+
+/**
+ * Explains a failed submission that may have taken effect. Returns 409 for a command the ledger
+ * already accepted or is still processing, 504 when the outcome is unknown, and undefined for any
+ * other error. Only the in-progress 409 carries Retry-After, so clients can tell it from a final one.
+ */
+export function commandOutcomeProblem(error: unknown) {
+  if (!(error instanceof LedgerApiError) || !error.commandId) return undefined;
+  const { cause, commandId, updateId } = error;
+  if (!updateId && isJsCantonError(cause)) {
+    if (cause.code === 'DUPLICATE_COMMAND')
+      return actionProblem(409, 'This action was already submitted. Refresh to see the result.');
+    if (cause.code === 'SUBMISSION_ALREADY_IN_FLIGHT') {
+      const response = actionProblem(409, 'This action is still in progress. Refresh to check it.');
+      response.headers.set('retry-after', '5');
+      return response;
+    }
+    // Category 3 means the ledger timed out with the command state unknown.
+    if (cause.errorCategory !== 3) return undefined;
+  }
+  console.error('Ledger command result unavailable', { commandId, updateId });
+  return actionProblem(504, 'The action may still complete. Refresh before retrying.');
 }
 
 /** Preserves the API's JSON error shape and problem content type. */
