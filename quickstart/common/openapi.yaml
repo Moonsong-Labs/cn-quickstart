@@ -349,8 +349,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+        '504':
+          $ref: '#/components/responses/OutcomeUnknown'
 
   /licenses/{contractId}:complete-renewal:
     post:
@@ -386,6 +390,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+        '504':
+          $ref: '#/components/responses/OutcomeUnknown'
 
   /licenses/{contractId}:expire:
     post:
@@ -432,14 +438,20 @@ paths:
       responses:
         '204':
           description: LicenseRenewalRequest withdrawn
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+        '504':
+          $ref: '#/components/responses/OutcomeUnknown'
 
 components:
   parameters:
@@ -497,6 +509,12 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     InternalError:
       description: An internal server error occurred
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    OutcomeUnknown:
+      description: The command may still take effect. Refresh before retrying.
       content:
         application/problem+json:
           schema:

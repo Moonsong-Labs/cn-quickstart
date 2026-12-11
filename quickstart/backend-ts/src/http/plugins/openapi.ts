@@ -14,12 +14,24 @@ import {
   rejectAppInstallRequestPath,
 } from '../routes/app-installations.ts';
 import {
+  withdrawRenewalOperation,
+  withdrawRenewalPath,
+} from '../routes/license-renewal-requests.ts';
+import {
+  completeRenewalOperation,
+  completeRenewalPath,
   expireLicenseOperation,
   expireLicensePath,
   licensesPath,
   listLicensesOperation,
+  renewLicenseOperation,
+  renewLicensePath,
 } from '../routes/licenses.ts';
 
+/**
+ * Serves the OpenAPI document and Scalar UI. Action routes are listed here by hand because they are
+ * hidden from generation.
+ */
 export function createApiDocumentation() {
   return openapi({
     scalar: { version: '1.75.1' },
@@ -40,6 +52,9 @@ export function createApiDocumentation() {
         [createLicensePath]: { post: createLicenseOperation },
         [licensesPath]: { get: listLicensesOperation },
         [expireLicensePath]: { post: expireLicenseOperation },
+        [renewLicensePath]: { post: renewLicenseOperation },
+        [completeRenewalPath]: { post: completeRenewalOperation },
+        [withdrawRenewalPath]: { post: withdrawRenewalOperation },
       },
     },
   });

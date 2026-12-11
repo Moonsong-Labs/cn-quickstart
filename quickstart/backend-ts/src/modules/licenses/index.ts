@@ -6,6 +6,12 @@ import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
+import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
+import { type RenewalInput, renewalTimestamps, timestampMicros } from './renewal-input.ts';
+
+/** Provides the registry data needed to request and settle a renewal. */
+export type RenewalRegistry = ReturnType<typeof createTokenRegistry>;
 
 export interface LicenseRenewalRequestWithAllocationCid {
   renewal: Contract<LicenseRenewalRequest>;
@@ -25,12 +31,29 @@ interface LicenseRow {
   allocation_contract_id: string | null;
 }
 
+/**
+ * SQL condition matching an allocation to a renewal request through their V2 interface views, as the
+ * settlement choice does. Normalizes decimal amounts and deadlines because equivalent values can have
+ * different JSON encodings.
+ */
+const renewalAllocationMatch = `
+      allocation.payload->'settlement' = request_view.payload->'settlement'
+      AND (request_view.payload->'allocations'->0->>'admin') = ANY(allocation.signatories)
+      AND (allocation.payload->'allocation' #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
+        = (request_view.payload->'allocations'->0 #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
+      AND (allocation.payload->'allocation'->'transferLegSides'->0->>'amount')::numeric
+        = (request_view.payload->'allocations'->0->'transferLegSides'->0->>'amount')::numeric
+      AND (allocation.payload->'allocation'->>'settlementDeadline')::timestamptz
+        = (request_view.payload->'allocations'->0->>'settlementDeadline')::timestamptz`;
+
+/**
+ * Returns the licenses where the party is user or provider, each with its renewal requests. A request
+ * appears once per matching allocation, or once with no allocation when none is funded.
+ */
 export async function findActiveLicenses(
   pool: Pool,
   party: string,
 ): Promise<LicenseWithRenewalRequests[]> {
-  // Compare the V2 interface views that LicenseRenewalRequest_CompleteRenewal
-  // validates, including the stable settlement reference and full allocation spec.
   const { rows } = await pool
     .query<LicenseRow>(
       `
@@ -46,15 +69,7 @@ export async function findActiveLicenses(
       AND license.payload->>'uuid' = renewal.payload->>'uuid'
       AND license.payload->>'licenseNum' = renewal.payload->>'licenseNum'
     LEFT JOIN active($3) request_view ON request_view.contract_id = renewal.contract_id
-    LEFT JOIN active($4) allocation ON
-      allocation.payload->'settlement' = request_view.payload->'settlement'
-      AND (request_view.payload->'allocations'->0->>'admin') = ANY(allocation.signatories)
-      AND (allocation.payload->'allocation' #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
-        = (request_view.payload->'allocations'->0 #- '{transferLegSides,0,amount}' #- '{settlementDeadline}')
-      AND (allocation.payload->'allocation'->'transferLegSides'->0->>'amount')::numeric
-        = (request_view.payload->'allocations'->0->'transferLegSides'->0->>'amount')::numeric
-      AND (allocation.payload->'allocation'->>'settlementDeadline')::timestamptz
-        = (request_view.payload->'allocations'->0->>'settlementDeadline')::timestamptz
+    LEFT JOIN active($4) allocation ON ${renewalAllocationMatch}
     WHERE license.payload->>'user' = $5 OR license.payload->>'provider' = $5
     ORDER BY license.contract_id, renewal.contract_id, allocation.contract_id
   `,
@@ -100,6 +115,35 @@ export async function findActiveLicenses(
   return [...licenses.values()];
 }
 
+/** Returns undefined for a missing allocation and null for one with unrelated terms. */
+export async function findActiveRenewalAllocation(
+  pool: Pool,
+  renewalId: ContractId<LicenseRenewalRequest>,
+  allocationId: string,
+) {
+  const { rows } = await pool
+    .query<{ contract_id: string; payload: unknown; matches_renewal: boolean }>(
+      `SELECT allocation.contract_id, allocation.payload,
+              COALESCE((${renewalAllocationMatch}), false) AS matches_renewal
+       FROM active($1) allocation
+       LEFT JOIN active($2) request_view ON request_view.contract_id = $3
+       WHERE allocation.contract_id = $4`,
+      [
+        Allocation.templateId.replace(/^#/, ''),
+        AllocationRequest.templateId.replace(/^#/, ''),
+        renewalId,
+        allocationId,
+      ],
+    )
+    .catch((cause: unknown) => {
+      throw new Error('Failed to find the funded renewal allocation', { cause });
+    });
+  if (rows.length > 1) throw new Error('Multiple active PQS contracts for the renewal allocation');
+  const [allocation] = rows;
+  if (!allocation) return undefined;
+  return allocation.matches_renewal ? decodeContract(Allocation, allocation) : null;
+}
+
 function licenseNumber(value: string) {
   const number = Number(value);
   if (!Number.isSafeInteger(number))
@@ -116,21 +160,6 @@ function renewalFeeAmount(value: string) {
   }
   // Node 24 supports raw JSON numbers, but the ES2024 typings do not expose rawJSON.
   return (JSON as JSON & { rawJSON(value: string): object }).rawJSON(value);
-}
-
-function timestampMicros(value: string) {
-  const timestamp =
-    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
-      value,
-    );
-  const milliseconds = Date.parse(value);
-  if (!timestamp || !Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
-  const [, date, fraction = ''] = timestamp;
-  // Date.parse normalizes dates such as February 30, so check the original calendar date.
-  if (new Date(date).toISOString().slice(0, 10) !== date)
-    throw new Error('Invalid license timestamp');
-  // Date.parse truncates milliseconds. Preserve the rest of the Daml timestamp for comparisons.
-  return BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3));
 }
 
 export async function listLicenses(pool: Pool, party: string) {
@@ -213,4 +242,69 @@ export async function expireLicense(
     readAs: [providerParty],
   });
   return 'expired';
+}
+
+/** Withdraws an active allocation request that the provider executes, using its ledger authority. */
+export async function withdrawLicenseRenewalRequest(
+  pool: Pool,
+  ledger: LedgerConnection,
+  provider: string,
+  contractId: string,
+  commandId: string,
+) {
+  const request = await findActiveById(pool, AllocationRequest, contractId);
+  if (!request) return 'missing';
+  if (!request.payload.settlement.executors.includes(provider)) return 'forbidden';
+
+  await exerciseChoice(ledger, {
+    contractId: request.contractId,
+    choice: AllocationRequest.AllocationRequest_Withdraw,
+    argument: {
+      actors: [provider],
+      extraArgs: { context: { values: {} }, meta: { values: {} } },
+    },
+    commandId,
+    actAs: [provider],
+    readAs: [provider],
+  });
+  return 'withdrawn';
+}
+
+/** Creates a renewal request without consuming the license. */
+export async function requestLicenseRenewal(
+  pool: Pool,
+  ledger: LedgerConnection,
+  registry: Pick<RenewalRegistry, 'getRegistryAdminId'> | undefined,
+  providerParty: string,
+  contractId: string,
+  commandId: string,
+  input: RenewalInput,
+) {
+  if (!renewalTimestamps(input.settlementMicros)) return 'invalid-deadline';
+  const license = await findActiveById(pool, License, contractId);
+  if (!license) return 'missing';
+  if (license.payload.provider !== providerParty) return 'forbidden';
+  if (!registry) throw new TokenRegistryError('Token Registry is not configured');
+
+  const admin = await registry.getRegistryAdminId();
+  // Start the settlement window after retrieving the contracts and registry metadata.
+  const timestamps = renewalTimestamps(input.settlementMicros);
+  if (!timestamps) return 'invalid-deadline';
+  await exerciseChoice(ledger, {
+    contractId: license.contractId,
+    choice: License.License_Renew,
+    argument: {
+      // Makes repeated submissions of one command recognizable on the ledger.
+      requestId: commandId,
+      licenseFeeInstrumentId: { admin, id: 'Amulet' },
+      licenseFeeAmount: input.feeAmount,
+      licenseExtensionDuration: { microseconds: input.extensionMicros },
+      ...timestamps,
+      description: input.description,
+    },
+    commandId,
+    actAs: [providerParty],
+    readAs: [providerParty],
+  });
+  return 'created';
 }
