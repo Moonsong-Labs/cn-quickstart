@@ -42,7 +42,7 @@ type SharedFlags = {
   project?: string;
 };
 
-/** `setup` flags. A missing string means the command should prompt, unless `--yes` accepts the default. */
+/** `setup` flags. A missing string, except `appRewards`, means the command should prompt, unless `--yes` accepts the default. */
 type SetupFlags = SharedFlags & {
   authMode?: string;
   partyHint?: string;

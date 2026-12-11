@@ -67,7 +67,7 @@ A coupon doesn't prove that your workflow earned. The App Provider's validator a
 
 ## Change the settings
 
-**Turn rewards off.** Set `APP_REWARDS=off` in `quickstart/.env.local`, or run `pnpm qs setup --app-rewards off`. The app then runs as one that isn't featured. This doesn't remove a grant that already exists, so recreate the network if you have one. To turn rewards back on, set it to `on`, then run `make stop` and `make start`. Your data stays.
+**Turn rewards off.** Set `APP_REWARDS=off` in `quickstart/.env.local`. If you are running setup anyway, `pnpm qs setup --app-rewards off` does it too, but it asks every setup question again and its defaults ignore your current answers. The app then runs as one that isn't featured. This doesn't remove a grant that already exists, so recreate the network if you have one. To turn rewards back on, set it to `on`, then run `make stop` and `make start`. Your data stays.
 
 **Change the round length.** Quickstart uses a one-minute tick, and Splice's default is ten. Set `SPLICE_APP_SV_INITIAL_TICK_DURATION=10m` in `quickstart/.env.local`, then recreate the network.
 
