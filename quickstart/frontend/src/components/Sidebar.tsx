@@ -7,7 +7,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { useUserStore } from '../stores/userStore';
 
 const NAV_LINK =
-  'focus-ring flex items-center justify-center gap-3 rounded-lg px-3 py-2.5 text-base transition-colors lg:justify-start';
+  'focus-ring flex flex-col items-center gap-1 rounded-lg py-2 text-center text-xs transition-colors lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-base';
 
 function navLinkClass({ isActive }: { isActive: boolean }) {
   return isActive
@@ -17,7 +17,7 @@ function navLinkClass({ isActive }: { isActive: boolean }) {
 
 /**
  * The app shell's navigation, with the signed-in user at the bottom. Below the `lg` breakpoint it
- * narrows to a rail of icons, and its labels stay for screen readers.
+ * narrows to a rail, with each label under its icon.
  */
 const Sidebar: React.FC = () => {
   const { user, loading, fetchUser, logout } = useUserStore();
@@ -29,7 +29,7 @@ const Sidebar: React.FC = () => {
   const isProvider = user?.isAdmin ?? false;
 
   return (
-    <aside className="sticky top-0 flex h-screen w-20 shrink-0 flex-col border-r border-border bg-sidebar px-2 py-7 lg:w-64 lg:px-4">
+    <aside className="sticky top-0 flex h-screen w-20 shrink-0 flex-col border-r border-border bg-sidebar px-2 py-4 lg:w-64 lg:px-4 lg:py-7">
       <Link
         to="/"
         className="focus-ring px-3 text-center text-2xl font-extrabold tracking-tight lg:text-left"
@@ -45,21 +45,21 @@ const Sidebar: React.FC = () => {
       {user && (
         <nav
           aria-label="Main"
-          className="mt-10 flex flex-col gap-1"
+          className="mt-4 flex flex-col gap-1 lg:mt-10"
         >
           <NavLink
             to="/app-installs"
             className={navLinkClass}
           >
             <LayersIcon />
-            <NavLabel>App Installs</NavLabel>
+            App Installs
           </NavLink>
           <NavLink
             to="/licenses"
             className={navLinkClass}
           >
             <LicenseIcon />
-            <NavLabel>Licenses</NavLabel>
+            Licenses
           </NavLink>
           {isProvider && (
             <NavLink
@@ -67,29 +67,27 @@ const Sidebar: React.FC = () => {
               className={navLinkClass}
             >
               <TenantsIcon />
-              <NavLabel>Tenants</NavLabel>
+              Tenants
             </NavLink>
           )}
         </nav>
       )}
       <div className="mt-auto text-center lg:px-2 lg:text-left">
         {user ? (
-          <div className="flex flex-col items-center gap-2 lg:flex-row lg:gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-current text-label">
+          <div className="flex items-center gap-3">
+            <span className="hidden size-10 shrink-0 items-center justify-center rounded-full border-2 border-current text-label lg:flex">
               <PersonIcon />
             </span>
-            <div className="min-w-0">
-              <div className="sr-only lg:not-sr-only">
-                <p
-                  id="user-name"
-                  className="truncate font-semibold leading-tight"
-                >
-                  {user.name}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {isProvider ? 'App Provider' : 'App User'}
-                </p>
-              </div>
+            <div className="w-full min-w-0">
+              <p
+                id="user-name"
+                className="text-xs font-semibold leading-tight break-words lg:text-base"
+              >
+                {user.name}
+              </p>
+              <p className="text-xs text-muted-foreground lg:text-sm">
+                {isProvider ? 'App Provider' : 'App User'}
+              </p>
               <button
                 type="button"
                 className="focus-ring mt-1 cursor-pointer text-sm text-primary underline hover:text-primary-hover"
@@ -113,10 +111,6 @@ const Sidebar: React.FC = () => {
     </aside>
   );
 };
-
-const NavLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <span className="sr-only lg:not-sr-only">{children}</span>
-);
 
 /** A decorative stroke icon. The text next to it gives its meaning. */
 const Icon: React.FC<{ children: React.ReactNode }> = ({ children }) => (
