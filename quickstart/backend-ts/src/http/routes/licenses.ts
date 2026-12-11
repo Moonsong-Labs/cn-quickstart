@@ -10,7 +10,13 @@ import {
   requestLicenseRenewal,
 } from '../../modules/licenses/index.ts';
 import { parseRenewalRequest } from '../../modules/licenses/renewal-input.ts';
-import { actionError, actionProblem, errorResponse, problemResponse } from '../plugins/errors.ts';
+import {
+  actionError,
+  actionProblem,
+  commandOutcomeProblem,
+  errorResponse,
+  problemResponse,
+} from '../plugins/errors.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
 
@@ -58,6 +64,7 @@ const licenseListResponse = t.Array(
 );
 const expireBody = t.Object({ meta: choiceMetadata });
 const expireResponse = t.String();
+/** Documents the renewal body. `parseRenewalRequest` validates it, to keep the fee's exact digits. */
 const renewBody = t.Object({
   licenseFeeCc: t.Number({ exclusiveMinimum: 0 }),
   licenseExtensionDuration: t.String({
@@ -68,10 +75,12 @@ const renewBody = t.Object({
   }),
   description: t.String(),
 });
+/** Documents the completion body. The handler checks it, because these actions skip body parsing. */
 const completeRenewalBody = t.Object({
   renewalRequestContractId: t.String({ pattern: '\\S' }),
   allocationContractId: t.String({ pattern: '\\S' }),
 });
+/** Maps each refused completion to its HTTP status. */
 const completeRenewalStatus = { invalid: 400, forbidden: 403, missing: 404, expired: 409 } as const;
 const licenseActionErrors = {
   400: problemResponse('Invalid request'),
@@ -113,6 +122,7 @@ export const expireLicenseOperation = {
   },
 };
 
+/** OpenAPI entry for requesting a renewal. A 201 has no body and leaves the license active. */
 export const renewLicenseOperation = {
   operationId: 'renewLicense',
   tags: ['Licenses'],
@@ -124,9 +134,12 @@ export const renewLicenseOperation = {
   responses: {
     201: { description: 'Renewal offer/payment request created' },
     ...licenseActionErrors,
+    409: problemResponse('Command already submitted'),
+    504: problemResponse('Command outcome unknown'),
   },
 };
 
+/** OpenAPI entry for completing a renewal. A 200 returns the replacement license ID. */
 export const completeRenewalOperation = {
   operationId: 'completeLicenseRenewal',
   tags: ['Licenses'],
@@ -142,10 +155,16 @@ export const completeRenewalOperation = {
     },
     ...licenseActionErrors,
     404: problemResponse('License, renewal request or allocation not found'),
-    409: problemResponse('Renewal settlement deadline has passed'),
+    409: problemResponse('Renewal settlement deadline has passed, or command already submitted'),
+    504: problemResponse('Command outcome unknown'),
   },
 };
 
+/**
+ * Mounts the license endpoints and renewal withdrawal. Parties list and expire their own licenses, while
+ * renewal actions require the App Provider admin. Without a registry, requesting or completing a
+ * renewal fails with a 500.
+ */
 export function licenseRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
@@ -283,6 +302,9 @@ export function licenseRoutes(
           if (!hasMetadataShape(body?.meta)) throw actionProblem(400, 'Invalid metadata');
         },
         error: (context) =>
+          (isRenewalAction(context.params.contractAction)
+            ? commandOutcomeProblem(context.error)
+            : undefined) ??
           actionError(
             context,
             context.params.contractAction.endsWith(completeRenewalSuffix)

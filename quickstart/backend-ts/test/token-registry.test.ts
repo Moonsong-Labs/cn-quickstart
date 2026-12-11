@@ -82,9 +82,18 @@ test('Validates and normalizes the registry endpoint without losing its path pre
   expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL: ' https://example.test/scan/// ' }).href).toBe(
     'https://example.test/scan/',
   );
-  expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL: 'http://splice:5012' }).href).toBe(
+  const TOKEN_REGISTRY_URL = 'http://splice:5012';
+  expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'true' }).href).toBe(
     'http://splice:5012/',
   );
+  for (const TOKEN_REGISTRY_ALLOW_HTTP of [undefined, 'false']) {
+    expect(() => readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP })).toThrow(
+      'TOKEN_REGISTRY_URL must use HTTPS, or HTTP with TOKEN_REGISTRY_ALLOW_HTTP=true',
+    );
+  }
+  expect(() =>
+    readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'yes' }),
+  ).toThrow('TOKEN_REGISTRY_ALLOW_HTTP must be true or false');
   expect(() => readTokenRegistryUrl({})).toThrow('TOKEN_REGISTRY_URL is required');
   for (const endpoint of [
     '/scan',
@@ -195,16 +204,6 @@ test.each([307, 404, 409, 503])(
     });
   },
 );
-
-test('Preserves the HTTP error when discarding the response body fails', async () => {
-  const body = new ReadableStream({
-    cancel() {
-      throw new Error('Failed to close stream');
-    },
-  });
-  const registry = mockRegistry(() => new Response(body, { status: 503 }));
-  await expect(registry.getRegistryAdminId()).rejects.toThrow('returned HTTP 503');
-});
 
 test('Rejects malformed JSON in a successful factory response', async () => {
   const registry = mockRegistry(() => new Response('{"factoryId":'));

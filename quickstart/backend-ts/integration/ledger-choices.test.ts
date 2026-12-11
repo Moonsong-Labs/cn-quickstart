@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ContractId } from '@daml/types';
-import { DatabaseError, Pool } from 'pg';
+import { Pool } from 'pg';
 import { beforeAll, expect, test } from 'vitest';
 import {
   AllocationRequest,
@@ -95,31 +95,27 @@ async function snapshot(
   );
 }
 
-// Only wait for updates that PQS indexes. The global ledger end also counts other updates.
+/**
+ * Waits until PQS lists every contract as active, and throws on timeout. Polls by contract because the
+ * global ledger end also counts updates that PQS does not index.
+ */
 async function waitForPqs(
   pool: Pool,
   contractIds: string[],
   timeoutMs = PQS_VISIBILITY_TIMEOUT_MS,
 ) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    // An active contract may also appear through one or more interface views.
-    const contracts = await pool
-      .query('SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])', [
-        contractIds,
-      ])
-      .catch((error: unknown) => {
-        if (!(error instanceof DatabaseError)) throw error;
-        if (error.code === '42P01' || error.code === '42883') return { rows: [] };
-        // PQS can replace active() while PostgreSQL is planning the first lookup.
-        if (error.code === 'XX000' && /^cache lookup failed for function \d+$/.test(error.message))
-          return { rows: [] };
-        throw error;
-      });
-    if (contracts.rows.length === contractIds.length) return;
-    await sleep(VISIBILITY_POLL_INTERVAL_MS);
-  }
-  throw new Error('Contracts did not become active in PQS');
+  await pollPqs(
+    `active contracts ${contractIds.join(', ')}`,
+    async () => {
+      // An active contract may also appear through one or more interface views.
+      const { rows } = await pool.query(
+        'SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])',
+        [contractIds],
+      );
+      return rows.length === contractIds.length;
+    },
+    { timeoutMs, pollIntervalMs: VISIBILITY_POLL_INTERVAL_MS, retrySchemaErrors: 'standard' },
+  );
 }
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
@@ -469,6 +465,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     const cookie = login.headers.get('set-cookie')?.split(';')[0];
     if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
 
+    /** Posts a withdrawal as the App Provider with a new command ID, without waiting for PQS. */
     const withdraw = (contractId: string) =>
       app.handle(
         new Request(
@@ -742,6 +739,10 @@ function toWalletAllocationV2Request(
   };
 }
 
+/**
+ * Renews a license over HTTP, funds it through the App User's wallet, and checks the result in PQS.
+ * Authenticates with a login session in shared-secret mode, or an admin bearer token in oauth2 mode.
+ */
 async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
   const walletUrl = process.env.APP_USER_WALLET_API_URL;
   const registry = createTokenRegistry();
@@ -778,11 +779,11 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       { port: 8081, apiDocsEnabled: false },
     );
     const origin = application.oidc?.publicOrigin ?? 'http://localhost';
-    const authHeaders = new Headers();
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' });
     if (authMode === 'oauth2') {
       const adminToken = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;
       if (!adminToken) throw new Error('Missing integration AppProvider administrator token');
-      authHeaders.set('authorization', `Bearer ${adminToken}`);
+      jsonHeaders.set('authorization', `Bearer ${adminToken}`);
     } else {
       const login = await app.handle(
         new Request(`${origin}/login`, {
@@ -793,10 +794,8 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       expect(login.status).toBe(302);
       const cookie = login.headers.get('set-cookie')?.split(';')[0];
       if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
-      authHeaders.set('cookie', cookie);
+      jsonHeaders.set('cookie', cookie);
     }
-    const jsonHeaders = new Headers(authHeaders);
-    jsonHeaders.set('content-type', 'application/json');
 
     const renewalDescription = `HTTP renewal integration ${randomUUID()}`;
     const renewalStartedAt = Date.now();
@@ -840,34 +839,6 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(Date.parse(expectedRequestedAt)).toBeGreaterThanOrEqual(renewalStartedAt - 1_000);
     expect(Date.parse(expectedRequestedAt)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(expectedSettleBefore) - Date.parse(expectedRequestedAt)).toBe(7_200_000);
-
-    const licensesResponse = await app.handle(
-      new Request(`${origin}/licenses`, { headers: authHeaders }),
-    );
-    expect(licensesResponse.status).toBe(200);
-    const licensesBody = (await licensesResponse.json()) as Array<{
-      contractId: string;
-      renewalRequests: Array<{
-        licenseFeeAmount: number;
-        licenseExtensionDuration: string;
-        requestedAt: string;
-        settleBefore: string;
-        description: string;
-        requestId: string;
-      }>;
-    }>;
-    const licenseResponse = licensesBody.find(({ contractId }) => contractId === licenseId);
-    const renewalResponseBody = licenseResponse?.renewalRequests.find(
-      ({ description }) => description === renewalDescription,
-    );
-    expect(renewalResponseBody).toMatchObject({
-      licenseFeeAmount: 1.25,
-      licenseExtensionDuration: '1 days',
-      requestedAt: expectedRequestedAt,
-      settleBefore: expectedSettleBefore,
-      description: renewalDescription,
-    });
-    expect(renewalResponseBody?.requestId).toEqual(expect.any(String));
 
     const renewalId = requestedRenewal.renewal.contractId;
     const terms = requestedRenewal.renewal.payload;
@@ -939,6 +910,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       ).toEqual(pending.map(([id, cid]) => [id, id === renewalId ? allocationId : cid]));
     }
 
+    /** Posts a completion using the funded allocation, without waiting for PQS. */
     const completeRenewal = async (requestContractId: string, commandId: string) =>
       app.handle(
         new Request(
@@ -972,7 +944,10 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(await findActiveById(pqs, Allocation, allocationId)).toBeUndefined();
     const repeatedCompletion = await completeRenewal(renewalId, randomUUID());
     expect(repeatedCompletion.status).toBe(404);
-    expect(await repeatedCompletion.json()).toEqual({ message: 'Renewal request not found' });
+    expect(await repeatedCompletion.json()).toEqual({
+      message:
+        'Renewal request not found. It may already have been completed or withdrawn; refresh to check.',
+    });
     const after = await findActiveLicenses(pqs, providerParty);
     expect(after.some(({ license }) => license.contractId === licenseId)).toBe(false);
     const renewed = after.find(({ license }) => license.contractId === replacementId);

@@ -218,7 +218,6 @@ export async function run(
  */
 export async function runIntegration(
   checkImage?: (project: string, credentialsFile: string) => Promise<void>,
-  { stopExistingLocalNet = true, runLedgerTests = true } = {},
 ) {
   const project = `qs-ledger-it-${randomUUID().slice(0, 8)}`;
   const testContainer = `${project}-tests`;
@@ -255,12 +254,9 @@ export async function runIntegration(
   process.on('SIGTERM', interrupt);
 
   try {
-    console.info('Checking Docker...');
+    console.info('Checking Docker and stopping the current Quickstart LocalNet...');
     await run(['docker', 'info'], { capture: true });
-    if (stopExistingLocalNet && existsSync(join(quickstart, '.env.local'))) {
-      console.info('Stopping the current Quickstart LocalNet...');
-      await run(['make', 'stop']);
-    }
+    if (existsSync(join(quickstart, '.env.local'))) await run(['make', 'stop']);
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     console.info('Building licensing DAR and regenerating bindings...');
@@ -411,6 +407,7 @@ export async function runIntegration(
       APP_USER_LEDGER_API_URL: 'http://canton:2975',
       APP_USER_WALLET_API_URL: 'http://splice:2903',
       TOKEN_REGISTRY_URL: backendEnvironment.REGISTRY_BASE_URI,
+      TOKEN_REGISTRY_ALLOW_HTTP: 'true',
       APP_USER_PARTY: appUser.party,
       APP_USER_TOKEN: appUser.token,
       APP_USER_LEDGER_USER_ID: appUser.userId,
@@ -434,38 +431,36 @@ export async function runIntegration(
         .join('\n')}\n`,
       { mode: 0o600 },
     );
-    if (runLedgerTests) {
-      const nodeVersion = (await readFile(join(repository, '.nvmrc'), 'utf8')).trim();
+    const nodeVersion = (await readFile(join(repository, '.nvmrc'), 'utf8')).trim();
 
-      console.info('Running ledger tests against the provisioned participants...');
-      await run([
-        'docker',
-        'run',
-        '--rm',
-        '--init',
-        '--name',
-        testContainer,
-        '--network',
-        `${project}-default`,
-        '--env-file',
-        credentialsFile,
-        '--mount',
-        `type=bind,source=${repository},target=/workspace,readonly`,
-        '--workdir',
-        '/workspace/quickstart/backend-ts',
-        `node:${nodeVersion}-slim`,
-        'node_modules/.bin/vitest',
-        'run',
-        // The checkout is mounted read-only, so Vitest must not write its config bundle or caches.
-        '--configLoader',
-        'runner',
-        '--no-fsModuleCache',
-        '--no-cache',
-        '--project',
-        'integration',
-        ...process.argv.slice(2),
-      ]);
-    }
+    console.info('Running ledger tests against the provisioned participants...');
+    await run([
+      'docker',
+      'run',
+      '--rm',
+      '--init',
+      '--name',
+      testContainer,
+      '--network',
+      `${project}-default`,
+      '--env-file',
+      credentialsFile,
+      '--mount',
+      `type=bind,source=${repository},target=/workspace,readonly`,
+      '--workdir',
+      '/workspace/quickstart/backend-ts',
+      `node:${nodeVersion}-slim`,
+      'node_modules/.bin/vitest',
+      'run',
+      // The checkout is mounted read-only, so Vitest must not write its config bundle or caches.
+      '--configLoader',
+      'runner',
+      '--no-fsModuleCache',
+      '--no-cache',
+      '--project',
+      'integration',
+      ...process.argv.slice(2),
+    ]);
     await checkImage?.(project, credentialsFile);
   } catch (error) {
     cleaningUp = true;

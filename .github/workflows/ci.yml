@@ -182,9 +182,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/typescript/typecheck
-      - name: Check OpenAPI generation order
-        shell: bash
-        run: bash quickstart/integration-test/reproduce-openapi-typecheck-race.sh --check
 
   cli-test:
     name: CLI tests

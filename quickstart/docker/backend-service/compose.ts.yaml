@@ -15,6 +15,7 @@ services:
       LEDGER_API_ALLOW_HTTP: "true"
       LEDGER_OAUTH_ALLOW_HTTP: "true"
       TOKEN_REGISTRY_URL: "${TOKEN_REGISTRY_URL:-}"
+      TOKEN_REGISTRY_ALLOW_HTTP: "true"
     volumes: !override
       - ./docker/backend-service/start-ts.sh:/app/start-ts.sh:ro
       - onboarding:/onboarding:ro

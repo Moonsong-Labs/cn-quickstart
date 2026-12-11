@@ -28,6 +28,10 @@ import {
   renewLicensePath,
 } from '../routes/licenses.ts';
 
+/**
+ * Serves the OpenAPI document and Scalar UI. Action routes are listed here by hand because they are
+ * hidden from generation.
+ */
 export function createApiDocumentation() {
   return openapi({
     scalar: { version: '1.75.1' },

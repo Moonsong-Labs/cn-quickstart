@@ -16,6 +16,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   const application = readApplicationConfig(env);
   const postgres = readPostgresConfig(env);
   const registry = env.TOKEN_REGISTRY_URL === undefined ? undefined : createTokenRegistry(env);
+  if (!registry) console.warn('TOKEN_REGISTRY_URL is not set, so license renewals will fail');
   const ledger = await connectLedger(env);
   const { user } = await ledger.client.get('/v2/authenticated-user').catch((cause: unknown) => {
     throw new LedgerApiError('Failed to verify Ledger API identity', { cause });

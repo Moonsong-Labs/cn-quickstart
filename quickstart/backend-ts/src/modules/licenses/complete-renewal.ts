@@ -9,6 +9,7 @@ import { LedgerApiError } from '../../integrations/ledger/error.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { findActiveById } from '../../integrations/pqs/contracts.ts';
 import { mergeDisclosedContracts } from '../../integrations/token-registry/client.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { findActiveRenewalAllocation, type RenewalRegistry } from './index.ts';
 import { timestampMicros } from './renewal-input.ts';
 
@@ -20,6 +21,7 @@ interface CompletionInput {
   commandId: string;
 }
 
+/** The replacement license ID, or why the renewal was refused. Every refusal leaves the ledger unchanged. */
 type CompletionResult =
   | { kind: 'completed'; licenseId: string }
   | { kind: 'invalid' | 'forbidden' | 'missing' | 'expired'; message: string };
@@ -35,12 +37,18 @@ export async function completeLicenseRenewal(
   input: CompletionInput,
 ): Promise<CompletionResult> {
   const renewal = await findActiveById(pool, LicenseRenewalRequest, input.renewalRequestContractId);
-  if (!renewal) return { kind: 'missing', message: 'Renewal request not found' };
+  if (!renewal)
+    return {
+      kind: 'missing',
+      message:
+        'Renewal request not found. It may already have been completed or withdrawn; refresh to check.',
+    };
 
   const terms = renewal.payload;
   if (terms.provider !== provider)
     return { kind: 'forbidden', message: 'Only the provider can complete renewal' };
   const deadline = timestampMicros(terms.settleBefore);
+  /** True from the settlement deadline onwards. Reads the clock on each call, because lookups take time. */
   const isExpired = () => deadline <= BigInt(Date.now()) * 1_000n;
   const expired = { kind: 'expired', message: 'Renewal settlement deadline has passed' } as const;
   if (isExpired()) return expired;
@@ -82,7 +90,7 @@ export async function completeLicenseRenewal(
   )
     return invalidAllocation;
   if (isExpired()) return expired;
-  if (!registry) throw new Error('Token Registry is not configured');
+  if (!registry) throw new TokenRegistryError('Token Registry is not configured');
 
   const sender = senderSpec.authorizer;
   const receiver = side.otherside;

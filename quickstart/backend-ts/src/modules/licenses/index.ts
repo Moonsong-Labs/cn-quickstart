@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { ContractId } from '@daml/types';
 import type { Pool } from 'pg';
 import { AllocationRequest } from '../../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
@@ -8,6 +7,7 @@ import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
 import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
 import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
+import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { type RenewalInput, renewalTimestamps, timestampMicros } from './renewal-input.ts';
 
 /** Provides the registry data needed to request and settle a renewal. */
@@ -31,8 +31,11 @@ interface LicenseRow {
   allocation_contract_id: string | null;
 }
 
-// Match the V2 interface views as the settlement choice does. Normalize decimal
-// amounts and deadlines because equivalent values can have different JSON encodings.
+/**
+ * SQL condition matching an allocation to a renewal request through their V2 interface views, as the
+ * settlement choice does. Normalizes decimal amounts and deadlines because equivalent values can have
+ * different JSON encodings.
+ */
 const renewalAllocationMatch = `
       allocation.payload->'settlement' = request_view.payload->'settlement'
       AND (request_view.payload->'allocations'->0->>'admin') = ANY(allocation.signatories)
@@ -43,6 +46,10 @@ const renewalAllocationMatch = `
       AND (allocation.payload->'allocation'->>'settlementDeadline')::timestamptz
         = (request_view.payload->'allocations'->0->>'settlementDeadline')::timestamptz`;
 
+/**
+ * Returns the licenses where the party is user or provider, each with its renewal requests. A request
+ * appears once per matching allocation, or once with no allocation when none is funded.
+ */
 export async function findActiveLicenses(
   pool: Pool,
   party: string,
@@ -237,7 +244,7 @@ export async function expireLicense(
   return 'expired';
 }
 
-/** Withdraws an active allocation request using the provider's ledger authority. */
+/** Withdraws an active allocation request that the provider executes, using its ledger authority. */
 export async function withdrawLicenseRenewalRequest(
   pool: Pool,
   ledger: LedgerConnection,
@@ -247,6 +254,7 @@ export async function withdrawLicenseRenewalRequest(
 ) {
   const request = await findActiveById(pool, AllocationRequest, contractId);
   if (!request) return 'missing';
+  if (!request.payload.settlement.executors.includes(provider)) return 'forbidden';
 
   await exerciseChoice(ledger, {
     contractId: request.contractId,
@@ -276,7 +284,7 @@ export async function requestLicenseRenewal(
   const license = await findActiveById(pool, License, contractId);
   if (!license) return 'missing';
   if (license.payload.provider !== providerParty) return 'forbidden';
-  if (!registry) throw new Error('Token Registry is not configured');
+  if (!registry) throw new TokenRegistryError('Token Registry is not configured');
 
   const admin = await registry.getRegistryAdminId();
   // Start the settlement window after retrieving the contracts and registry metadata.
@@ -286,7 +294,8 @@ export async function requestLicenseRenewal(
     contractId: license.contractId,
     choice: License.License_Renew,
     argument: {
-      requestId: randomUUID(),
+      // Makes repeated submissions of one command recognizable on the ledger.
+      requestId: commandId,
       licenseFeeInstrumentId: { admin, id: 'Amulet' },
       licenseFeeAmount: input.feeAmount,
       licenseExtensionDuration: { microseconds: input.extensionMicros },

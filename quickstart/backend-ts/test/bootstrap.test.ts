@@ -45,6 +45,7 @@ afterEach(async () => {
 });
 
 test('Waits for the Ledger API before creating the app and exposes its dependencies', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const query = vi.spyOn(Pool.prototype, 'query').mockResolvedValue({
     rows: [],
   } as never);
@@ -83,6 +84,7 @@ test('Waits for the Ledger API before creating the app and exposes its dependenc
   expect(query).toHaveBeenCalledTimes(1);
   expect((await app.decorator.ledger.client.get('/v2/version')).version).toBe('3.5.2');
   expect((await app.handle(new Request('http://localhost/health'))).status).toBe(200);
+  expect(warn).toHaveBeenCalledWith('TOKEN_REGISTRY_URL is not set, so license renewals will fail');
   await pqs.end();
   query.mockRestore();
 });

@@ -47,7 +47,8 @@ Supply the PQS PostgreSQL settings before starting. The database must already
 exist. Startup verifies the Ledger identity and database connection before opening HTTP.
 
 Set `TOKEN_REGISTRY_URL` to request license renewals. For a host process using
-the default LocalNet Scan proxy, use `http://scan.localhost:4000`.
+the default LocalNet Scan proxy, use `http://scan.localhost:4000` and set
+`TOKEN_REGISTRY_ALLOW_HTTP=true`. Other plain HTTP endpoints need that setting too.
 
 PostgreSQL uses the Java backend's `POSTGRES_HOST`, `POSTGRES_PORT`,
 `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, and `POSTGRES_PASSWORD` variables.
@@ -120,10 +121,3 @@ The image runs the backend source with Node.js as an unprivileged user. Override
 With Docker running, execute `pnpm run test:integration` from `quickstart/backend-ts`.
 It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests
 in a Node.js container, and cleans up afterward. Existing development volumes are preserved.
-
-Run `pnpm run test:browser:licenses` from `quickstart/backend-ts` to validate the
-licensing workflow with Chromium against the TypeScript backend. Install the
-locked browser first with `pnpm exec playwright install chromium` from
-`quickstart/integration-test`. The browser test builds the frontend into a temporary
-directory and provisions a separate LocalNet. Browser sessions use shared-secret
-auth and the backend connects to Canton with the LocalNet OAuth2 service identity.

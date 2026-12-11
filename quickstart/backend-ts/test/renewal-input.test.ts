@@ -4,6 +4,7 @@
 import { expect, test } from 'vitest';
 import { parseRenewalRequest, renewalTimestamps } from '../src/modules/licenses/renewal-input.ts';
 
+/** Builds a renewal body. The fee is inserted as a raw JSON token, and the other fields are escaped. */
 function request(
   licenseFeeCc: string,
   licenseExtensionDuration = 'P30D',
@@ -43,6 +44,17 @@ test.each([
   ['non-finite numeric result', '1e400'],
 ])('Rejects %s', (_label, fee) => {
   expect(parseRenewalRequest(request(fee)).ok).toBe(false);
+});
+
+test('Handles long runs of fee zeros without blocking the event loop', () => {
+  const zeros = '0'.repeat(200_000);
+  const startedAt = performance.now();
+  expect(parseRenewalRequest(request(`1.${zeros}1`)).ok).toBe(false);
+  expect(parseRenewalRequest(request(`1.${zeros}`))).toMatchObject({
+    ok: true,
+    feeAmount: '1.0000000000',
+  });
+  expect(performance.now() - startedAt).toBeLessThan(1_000);
 });
 
 test('Rejects quoted fee numbers and incomplete fields while tolerating unknown fields', () => {
