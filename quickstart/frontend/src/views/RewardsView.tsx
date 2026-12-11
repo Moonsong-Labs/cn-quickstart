@@ -1,0 +1,287 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
+import type React from 'react';
+import type { ReactNode } from 'react';
+import { Badge } from '../components/Badge';
+import { Page, PageBody } from '../components/Page';
+import { Table, Td, Th } from '../components/Table';
+import {
+  type AppRewards,
+  MOCK_REWARDS,
+  type RewardRole,
+  type RoundStatus,
+} from '../stores/rewardsMock';
+import { formatDateTime } from '../utils/format';
+
+/** Badge text and tone for each part the App Provider can play in a transaction. */
+const ROLE: Record<RewardRole, { label: string; tone: 'success' | 'primary' | 'neutral' }> = {
+  submitted: { label: 'Submitted', tone: 'success' },
+  confirmed: { label: 'Confirmed', tone: 'primary' },
+  observed: { label: 'Observed', tone: 'neutral' },
+};
+
+/** Badge text and tone for each stage of a round. */
+const ROUND: Record<
+  RoundStatus,
+  { label: string; tone: 'success' | 'primary' | 'neutral' | 'warning' }
+> = {
+  open: { label: 'Counting', tone: 'neutral' },
+  closed: { label: 'Waiting for coupon', tone: 'warning' },
+  coupon: { label: 'Coupon issued', tone: 'primary' },
+  minted: { label: 'Minted', tone: 'success' },
+};
+
+/** A byte count with thousands separators and a unit, such as `6,120 B`. */
+function formatBytes(bytes: number): string {
+  return `${bytes.toLocaleString()} B`;
+}
+
+/** A Canton Coin amount with two decimals and the `CC` unit. */
+function formatCc(amount: string): string {
+  return `${Number(amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CC`;
+}
+
+/** A round length in words: whole minutes when it divides evenly, otherwise seconds. */
+function formatRoundLength(seconds: number): string {
+  if (seconds % 60 !== 0) return `${seconds} seconds`;
+  const minutes = seconds / 60;
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}
+
+/**
+ * The App Provider's Featured App Rewards: whether it can earn, which licensing transactions earned and why,
+ * and how each round's traffic became Canton Coin. It shows sample data, under a notice that says so,
+ * until the backend endpoint exists.
+ */
+const RewardsView: React.FC = () => {
+  /** The data on screen. Sample data for now. */
+  const rewards: AppRewards = MOCK_REWARDS;
+
+  return (
+    <Page
+      title="Rewards"
+      subtitle="Featured App Rewards for the App Provider"
+    >
+      <PageBody>
+        <div className="flex max-w-6xl flex-col gap-10">
+          <p
+            role="note"
+            className="rounded-xl border border-warning bg-warning-subtle px-4 py-3 text-sm text-warning"
+          >
+            <strong>Sample data.</strong> These figures are examples, not the App Provider's
+            rewards. The backend doesn't serve rewards yet.
+          </p>
+          <Summary rewards={rewards} />
+          <HowItWorks />
+          <ActivitySection rewards={rewards} />
+          <RoundsSection rewards={rewards} />
+        </div>
+      </PageBody>
+    </Page>
+  );
+};
+
+/** Three tiles: whether the App Provider is featured, how long a round lasts, and the CC minted so far. */
+const Summary: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
+  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <Tile
+      label="Status"
+      value={rewards.featured ? 'Featured app' : 'Not featured'}
+      detail={
+        rewards.featured
+          ? 'Onboarding granted the featured app right.'
+          : 'Set APP_REWARDS=on and recreate the network.'
+      }
+    />
+    <Tile
+      label="Round length"
+      value={formatRoundLength(rewards.roundSeconds)}
+      detail="Traffic is counted per round."
+    />
+    <Tile
+      label="Minted so far"
+      value={formatCc(rewards.mintedCc)}
+      detail="In the App Provider's wallet."
+    />
+  </div>
+);
+
+/** One summary figure with a label above it and a line of context below. */
+const Tile: React.FC<{ label: string; value: string; detail: string }> = ({
+  label,
+  value,
+  detail,
+}) => (
+  <div className="rounded-xl border border-border p-5">
+    <p className="text-sm text-muted-foreground">{label}</p>
+    <p className="mt-1 text-2xl font-bold tracking-tight">{value}</p>
+    <p className="mt-1 text-sm text-muted-foreground">{detail}</p>
+  </div>
+);
+
+/** The path from a transaction to Canton Coin, in four numbered steps. */
+const HowItWorks: React.FC = () => (
+  <Section
+    title="How the App Provider earns"
+    intro="The licensing Daml has no reward code. The network pays featured apps for the traffic of the transactions they take part in."
+  >
+    <ol className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <Step
+        n={1}
+        title="A transaction runs"
+        text="Each licensing step is a transaction, and it uses network traffic, measured in bytes."
+      />
+      <Step
+        n={2}
+        title="Traffic is counted"
+        text="Bytes count for the App Provider when it submits the transaction, or confirms it as a signatory."
+      />
+      <Step
+        n={3}
+        title="The round closes"
+        text="The network issues one coupon for the App Provider's traffic in that round."
+      />
+      <Step
+        n={4}
+        title="The wallet mints it"
+        text="The App Provider's validator turns the coupon into Canton Coin."
+      />
+    </ol>
+  </Section>
+);
+
+/** One numbered step of `HowItWorks`. */
+const Step: React.FC<{ n: number; title: string; text: string }> = ({ n, title, text }) => (
+  <li className="rounded-xl bg-muted-subtle p-4">
+    <span className="flex size-7 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+      {n}
+    </span>
+    <p className="mt-3 font-semibold">{title}</p>
+    <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+  </li>
+);
+
+/**
+ * The licensing transactions, newest first, with the App Provider's part in each and the traffic counted for it.
+ * Observed transactions stay in the list with no traffic, to show which steps earn nothing.
+ */
+const ActivitySection: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
+  <Section
+    title="Licensing transactions"
+    intro="Your transactions are private. Scan sees their traffic but not their contents, so the backend names each one from the App Provider's own ledger."
+  >
+    <Table>
+      <thead>
+        <tr>
+          <Th>Time</Th>
+          <Th>Step</Th>
+          <Th>Submitted by</Th>
+          <Th>App Provider</Th>
+          <Th>Traffic counted</Th>
+          <Th>Round</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rewards.activity.map((activity) => (
+          <tr key={activity.updateId}>
+            <Td overflow="nowrap">{formatDateTime(activity.recordTime)}</Td>
+            <Td>{activity.action}</Td>
+            <Td overflow="nowrap">{activity.submitter}</Td>
+            <Td>
+              <Badge tone={ROLE[activity.role].tone}>{ROLE[activity.role].label}</Badge>
+            </Td>
+            <Td overflow="nowrap">
+              {activity.providerBytes === 0 ? (
+                <span className="text-muted-foreground">None</span>
+              ) : (
+                formatBytes(activity.providerBytes)
+              )}
+            </Td>
+            <Td overflow="nowrap">
+              {activity.round ?? <span className="text-muted-foreground">-</span>}
+            </Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+    <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+      <Legend kind="submitted">The App Provider earns for all of the traffic.</Legend>
+      <Legend kind="confirmed">
+        Someone else submitted it. The featured apps that sign it share the traffic.
+      </Legend>
+      <Legend kind="observed">The App Provider only sees it, so it earns nothing.</Legend>
+    </dl>
+  </Section>
+);
+
+/** One entry of the role legend under the transactions table. */
+const Legend: React.FC<{ kind: RewardRole; children: ReactNode }> = ({ kind, children }) => (
+  <div className="flex items-start gap-2">
+    <dt>
+      <Badge tone={ROLE[kind].tone}>{ROLE[kind].label}</Badge>
+    </dt>
+    <dd className="text-muted-foreground">{children}</dd>
+  </div>
+);
+
+/** The rounds in which the App Provider had traffic, newest first, and the coupon each one produced. */
+const RoundsSection: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
+  <Section
+    title="Rounds"
+    intro="The validator also sends background transactions, and these earn too. So a round counts more traffic than the licensing steps alone."
+  >
+    <Table>
+      <thead>
+        <tr>
+          <Th>Round</Th>
+          <Th>Licensing traffic</Th>
+          <Th>All traffic</Th>
+          <Th>Status</Th>
+          <Th>Reward</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rewards.rounds.map((round) => (
+          <tr key={round.round}>
+            <Td overflow="nowrap">{round.round}</Td>
+            <Td overflow="nowrap">{formatBytes(round.licensingBytes)}</Td>
+            <Td overflow="nowrap">{formatBytes(round.providerBytes)}</Td>
+            <Td>
+              <Badge tone={ROUND[round.status].tone}>{ROUND[round.status].label}</Badge>
+            </Td>
+            <Td overflow="nowrap">
+              {round.amountCc ? (
+                <>
+                  {formatCc(round.amountCc)}
+                  {round.expiresAt && (
+                    <span className="ml-2 text-muted-foreground">
+                      expires {formatDateTime(round.expiresAt)}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-muted-foreground">-</span>
+              )}
+            </Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+  </Section>
+);
+
+/** A titled block of the page with one line of explanation above its content. */
+const Section: React.FC<{ title: string; intro: string; children: ReactNode }> = ({
+  title,
+  intro,
+  children,
+}) => (
+  <section>
+    <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+    <p className="mt-1 mb-4 max-w-3xl text-muted-foreground">{intro}</p>
+    {children}
+  </section>
+);
+
+export default RewardsView;

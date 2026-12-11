@@ -72,6 +72,15 @@ const Sidebar: React.FC = () => {
               <NavLabel>Tenants</NavLabel>
             </NavLink>
           )}
+          {isProvider && (
+            <NavLink
+              to="/rewards"
+              className={navLinkClass}
+            >
+              <CoinIcon />
+              <NavLabel>Rewards</NavLabel>
+            </NavLink>
+          )}
         </nav>
       )}
       <div className="mt-auto text-center lg:px-2 lg:text-left">
@@ -170,6 +179,18 @@ const TenantsIcon: React.FC = () => (
     />
     <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
     <path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5" />
+  </Icon>
+);
+
+/** A coin, the icon of Rewards. */
+const CoinIcon: React.FC = () => (
+  <Icon>
+    <circle
+      cx="12"
+      cy="12"
+      r="9"
+    />
+    <path d="M14.5 9.5a2.5 2 0 0 0-2.5-1.5c-1.4 0-2.5.8-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2a2.5 2 0 0 1-2.5-1.5M12 6.5V8M12 16v1.5" />
   </Icon>
 );
 
