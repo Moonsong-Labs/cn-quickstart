@@ -189,9 +189,34 @@ describe('runStart', () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, noted } = await ctx(fake.runner);
     expect(await runStart(context, true)).toBe(0);
-    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker']);
-    expect(fake.calls[1]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
+    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'docker']);
+    expect(fake.calls[2]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
     expect(noted()).toContain('http://app-provider.localhost:3000');
+  });
+
+  test.each([
+    ['ts', 'eclipse-temurin:21-jdk', 'The Java backend container exists'],
+    ['java', 'quickstart-backend-ts:local', 'The TypeScript backend container exists'],
+  ])(
+    'refuses BACKEND=%s while the other backend container exists',
+    /** A mismatch must stop before any build or Compose call. */
+    async (backend, image, message) => {
+      const fake = fakeRunner([{ stdout: `${image}\n` }]);
+      const { context, noted } = await ctx(fake.runner);
+      context.env.BACKEND = backend;
+      expect(await runStart(context, false)).toBe(1);
+      expect(fake.calls).toHaveLength(1);
+      expect(noted()).toContain(message);
+      expect(noted()).toContain('qs stop');
+    },
+  );
+
+  test('starts when the existing container is the selected backend', async () => {
+    const fake = fakeRunner([{ stdout: 'quickstart-backend-ts:local\n' }]);
+    const { context } = await ctx(fake.runner);
+    context.env.BACKEND = 'ts';
+    expect(await runStart(context, true)).toBe(0);
+    expect(fake.calls.at(-1)?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
   });
 });
 

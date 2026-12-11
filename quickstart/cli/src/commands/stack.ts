@@ -17,7 +17,7 @@ import { ensureDocker } from '../lib/docker.ts';
 import type { Captured } from '../lib/exec.ts';
 import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
-import { composeProject, type Project, projectFromContext } from '../lib/project.ts';
+import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
@@ -79,11 +79,48 @@ async function composeCapture(
   });
 }
 
+/** Image `compose.ts.yaml` gives the TypeScript backend. Any other image is the Java backend. */
+const TS_BACKEND_IMAGE = 'quickstart-backend-ts:local';
+
+/** Names for the `BACKEND` values in messages. */
+const BACKEND_NAMES: Record<Backend, string> = { java: 'Java', ts: 'TypeScript' };
+
+/**
+ * Return 1, with a message, when the `backend-service` container, running or stopped, belongs
+ * to the other backend. `up --no-recreate` would keep that container and still report success.
+ * Returns 0 when it matches, when there is no container, or when Docker cannot be asked.
+ * Reads only, so it also runs for `--dry-run`.
+ */
+async function checkExistingBackend(ctx: CommandContext, project: Project): Promise<number> {
+  /** Image of the existing container. A non-zero status means there is none, or no Docker. */
+  const inspected = await ctx.runner.capture(
+    ['docker', 'container', 'inspect', '--format', '{{.Config.Image}}', 'backend-service'],
+    { cwd: project.dir, env: definedEnv(ctx.env) },
+  );
+  /** Image name. Empty when Docker printed nothing. */
+  const image = inspected.stdout.trim();
+  if (inspected.code !== 0 || image === '') return 0;
+  /** Backend the existing container runs. */
+  const existing: Backend = image === TS_BACKEND_IMAGE ? 'ts' : 'java';
+  /** Backend this command was asked to start. */
+  const selected = project.settings.backend;
+  if (existing === selected) return 0;
+  ctx.io.note(
+    `${bad(`The ${BACKEND_NAMES[existing]} backend container exists, but BACKEND selects ${BACKEND_NAMES[selected]}.`)}\n`,
+  );
+  ctx.io.note(`${aside('Run qs stop (make stop) first. It keeps the LocalNet volumes.')}\n`);
+  return 1;
+}
+
 /**
  * Build unless `noBuild`, then start the stack in the background.
+ * Fails before building when the existing backend container is the other backend.
  * Prints the two UIs and the logs command when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
+  /** Backend check. Runs first, so a mismatch does not wait for a build. */
+  const matched = await checkExistingBackend(ctx, projectFromContext(ctx));
+  if (matched !== 0) return matched;
   if (!noBuild) {
     /** Build status. A failed build does not try to start the containers. */
     const built = await runBuild(ctx);
