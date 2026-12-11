@@ -131,6 +131,27 @@ An assistant helps set up deployment when running `make start` for the first tim
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `make setup`.
 
+### Select the backend
+
+Quickstart runs the Java backend by default. To run the TypeScript backend with Node.js instead, add this line to `quickstart/.env.local`, which `make setup` creates, and run `make start`:
+
+```bash
+BACKEND=ts
+```
+
+Every later command, such as `make restart-backend` or `make build`, then uses the same backend. You can also pass it for one command, as in `make start BACKEND=ts`, but a later command without it goes back to Java. `make start` and `make restart-backend` print the backend they use.
+
+The frontend URL is [http://app-provider.localhost:3000](http://app-provider.localhost:3000) with either backend. To check which backend is running:
+
+```bash
+docker inspect --format '{{index .Config.Labels "quickstart.backend"}}' backend-service
+curl -fsS http://app-provider.localhost:3000/api/feature-flags
+```
+
+`docker inspect` prints the `quickstart.backend` label of the backend container, `java` or `ts`. It prints nothing for a container started before the label existed; `make stop` and `make start` replace it. `curl` succeeds once the backend answers through Nginx, and prints the auth mode, for example `{"authMode":"oauth2"}`. Both backends serve it without a login.
+
+To switch, run `make stop`, change `BACKEND`, then `make start`. `make stop` keeps the LocalNet volumes. `make start` refuses to start one backend while the other one's container exists.
+
 ## Featured App Rewards
 
 The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
@@ -182,7 +203,7 @@ If a container fails to start, there are a few things to try:
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
 - Start fresh with `make clean-all` and then manually delete all Docker images and volumes.
 
-**Note**: `make build` runs Gradle on the host, so the host needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks the active Daml SDK with `dpm version --active`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The `backend-service` image in `quickstart/compose.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
+**Note**: `make build` runs Gradle on the host, so the host needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks the active Daml SDK with `dpm version --active`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
 
 If you need assistance, please follow these directions to gather the log information needed for debugging:
 1. `make setup`             # optional

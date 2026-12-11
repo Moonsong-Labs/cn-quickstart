@@ -131,7 +131,10 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
     '-f',
     `${settings.modulesDir}/pqs/compose.yaml`,
   );
-  if (settings.debug) files.push('-f', './docker/backend-service/debug.yaml');
+  files.push('-f', `./docker/backend-service/compose.${settings.backend}.yaml`);
+  if (settings.backend === 'java' && settings.debug) {
+    files.push('-f', './docker/backend-service/debug.yaml');
+  }
   for (const extra of settings.extraComposeFiles) files.push('-f', extra);
 
   /** Env files shared with the other stacks, then any extras from `.env.local`. */
@@ -159,7 +162,7 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
       '-f',
       `${settings.modulesDir}/pqs/resource-constraints.yaml`,
       '-f',
-      './docker/backend-service/resource-constraints.yaml',
+      `./docker/backend-service/resource-constraints.${settings.backend}.yaml`,
     );
   }
   return args;

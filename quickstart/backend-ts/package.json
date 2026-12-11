@@ -35,7 +35,8 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test:integration": "node integration/main.ts",
-    "codegen:daml": "cd ../daml/licensing && dpm build && rm -rf ../../backend-ts/build/generated-daml-bindings && dpm codegen-js && cd ../../backend-ts && node scripts/link-daml-bindings.ts",
+    "codegen:daml": "cd ../daml/licensing && \"${DPM_PATH:-dpm}\" build && cd ../../backend-ts && pnpm run codegen:bindings",
+    "codegen:bindings": "cd ../daml/licensing && rm -rf ../../backend-ts/build/generated-daml-bindings && \"${DPM_PATH:-dpm}\" codegen-js && cd ../../backend-ts && node scripts/link-daml-bindings.ts",
     "test:integration:backward-compatibility": "vitest run --project backward-compatibility"
   }
 }

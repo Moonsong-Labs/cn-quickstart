@@ -37,6 +37,7 @@ function settingsFor(key: string): Settings {
   /** `name=value` pairs from the fixture key. */
   const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
   return {
+    backend: 'java',
     authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
     partyHint: undefined,
     testMode: undefined,
@@ -62,6 +63,29 @@ describe('composeArgs', () => {
       const actual = ['docker', 'compose', ...composeArgs(settingsFor(key)), 'config'];
       expect(actual, key).toEqual(expected);
     }
+  });
+
+  /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
+  test('loads only the TypeScript backend files, before user overrides', () => {
+    /** Enable debug so an accidental Java debugger override is visible in the result. */
+    const settings = settingsFor('auth=oauth2,constraints=true,debug=true,pqsUser=off,pqsSv=off');
+    settings.backend = 'ts';
+    settings.extraComposeFiles = ['./mine.yaml'];
+    /** Compose applies these arguments in order, with later files taking precedence. */
+    const args = composeArgs(settings);
+    /** The built-in TS service definition must precede user overrides. */
+    const override = './docker/backend-service/compose.ts.yaml';
+    expect(args).toContain(override);
+    expect(args.indexOf(override)).toBeGreaterThan(
+      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
+    );
+    expect(args.indexOf(override)).toBeLessThan(args.indexOf('./mine.yaml'));
+    expect(args).not.toContain('./docker/backend-service/debug.yaml');
+    expect(args).not.toContain('./docker/backend-service/compose.java.yaml');
+    expect(args).toContain('./docker/backend-service/resource-constraints.ts.yaml');
+    expect(args).not.toContain('./docker/backend-service/resource-constraints.java.yaml');
+    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
+    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
   });
 
   test('appends extra files after the built-in lists', () => {
@@ -166,6 +190,7 @@ function oneshotSettings(key: string): Settings {
   /** `name=value` pairs from the fixture key. */
   const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
   return {
+    backend: 'java',
     authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
     partyHint: undefined,
     testMode: undefined,

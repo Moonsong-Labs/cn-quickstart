@@ -67,18 +67,29 @@ async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> 
 }
 
 /**
- * Build the backend distribution.
- * `skipDamlCompile` excludes `:daml:compileDaml` so a full build does not run `dpm` twice.
+ * Build the selected backend.
+ * Java runs Gradle; `skipDamlCompile` stops Gradle compiling Daml again after a full build.
+ * TypeScript builds the `backend-service` image, which compiles Daml and generates the bindings
+ * itself, so restarting the backend runs the new code. That needs `.env.local` (not for
+ * `--dry-run`) and Docker, and ignores `skipDamlCompile`.
  */
 async function buildBackend(
   ctx: CommandContext,
-  dir: string,
+  project: Project,
   skipDamlCompile: boolean,
 ): Promise<number> {
+  if (project.settings.backend === 'ts') {
+    if (!ctx.dryRun) requireEnvLocal(project);
+    /** Docker preflight. Skipped for `--dry-run`. */
+    const docker = await ensureDocker(ctx);
+    if (docker !== 0) return docker;
+    return composeFetched(ctx, project, ['build', 'backend-service']);
+  }
+
   /** Gradle command. The exclusion is only used after `dpmBuild` has already produced the DARs. */
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: dir, env: definedEnv(ctx.env) });
+  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
 }
 
 /**
@@ -111,7 +122,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
     }
     if (piece === 'backend') {
       const status = await step(ctx.io, 'Building backend', 'Backend built', () =>
-        buildBackend(ctx, project.dir, target === undefined),
+        buildBackend(ctx, project, target === undefined),
       );
       if (status !== 0) return status;
     }

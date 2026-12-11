@@ -2,38 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 services:
-  backend-service:
-    image: "eclipse-temurin:${JAVA_VERSION}"
-    container_name: backend-service
-    labels:
-      - "description=Backend service supporting the Quickstart Licensing workflow.
-       Note: The APP_PROVIDER_PARTY environment variable is dynamically resolved at runtime before the main process is initiated."
-    working_dir: /app
-    env_file:
-      - ./docker/backend-service/env/app.env
-      - ./docker/backend-service/onboarding/env/${AUTH_MODE}.env
-    volumes:
-      - ./backend/build/distributions/backend.tar:/backend.tar
-      - ./docker/backend-service/start.sh:/app/start.sh
-      - onboarding:/onboarding
-    command: /app/start.sh
-    ports:
-      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
-      - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT}:${BACKEND_PORT}"
-    healthcheck:
-      # Public in both auth modes, so the probe needs no token.
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:${BACKEND_PORT}/feature-flags"]
-      interval: 10s
-      start_interval: 1s
-      start_period: 120s
-      timeout: 5s
-      retries: 3
-    depends_on:
-      pqs-app-provider:
-        condition: service_started
-      splice-onboarding:
-        condition: service_healthy
-
   register-app-user-tenant:
     extends:
         file: ${MODULES_DIR}/splice-onboarding/compose.yaml

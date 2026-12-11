@@ -9,6 +9,11 @@ runs:
       with:
         distribution: temurin
         java-version: '21'
+        cache: gradle
+        cache-dependency-path: |
+          quickstart/**/*.gradle*
+          quickstart/**/*.gradle.kts
+          quickstart/**/gradle-wrapper.properties
     - uses: ./.github/actions/setup/install-dpm
     - name: Check backend
       shell: bash
