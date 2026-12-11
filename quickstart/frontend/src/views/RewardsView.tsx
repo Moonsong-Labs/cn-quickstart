@@ -51,7 +51,8 @@ function formatRoundLength(seconds: number): string {
 
 /**
  * The App Provider's Featured App Rewards: whether it can earn, which licensing transactions earned and why,
- * and how each round's traffic became Canton Coin. It shows sample data until the backend endpoint exists.
+ * and how each round's traffic became Canton Coin. It shows sample data, under a notice that says so,
+ * until the backend endpoint exists.
  */
 const RewardsView: React.FC = () => {
   /** The data on screen. Sample data for now. */
@@ -64,6 +65,13 @@ const RewardsView: React.FC = () => {
     >
       <PageBody>
         <div className="flex max-w-6xl flex-col gap-10">
+          <p
+            role="note"
+            className="rounded-xl border border-warning bg-warning-subtle px-4 py-3 text-sm text-warning"
+          >
+            <strong>Sample data.</strong> These figures are examples, not the App Provider's
+            rewards. The backend doesn't serve rewards yet.
+          </p>
           <Summary rewards={rewards} />
           <HowItWorks />
           <ActivitySection rewards={rewards} />
