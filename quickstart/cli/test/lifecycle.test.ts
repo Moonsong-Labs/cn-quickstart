@@ -133,6 +133,7 @@ describe('runBuild', () => {
     expect(fake.calls).toEqual([
       {
         cmd: ['pnpm', '--dir', join(dir, 'backend-ts'), 'run', 'build'],
+        cwd: dir,
         env: { BACKEND: 'ts', DPM_PATH: '/opt/tools/dpm', DPM_SDK_VERSION: '3.7.1' },
       },
     ]);

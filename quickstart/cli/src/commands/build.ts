@@ -79,9 +79,15 @@ async function buildBackend(
   const env = definedEnv(ctx.env);
   if (settings.backend === 'ts') {
     const buildScript = skipDamlCompile ? 'build:from-dars' : 'build';
-    return loggedRun(ctx.io, ctx.runner, ['pnpm', '--dir', join(dir, 'backend-ts'), 'run', buildScript], {
-      env: { ...env, DPM_SDK_VERSION: damlSdkVersion(dir) },
-    });
+    return loggedRun(
+      ctx.io,
+      ctx.runner,
+      ['pnpm', '--dir', join(dir, 'backend-ts'), 'run', buildScript],
+      {
+        cwd: dir,
+        env: { ...env, DPM_SDK_VERSION: damlSdkVersion(dir) },
+      },
+    );
   }
 
   /** Gradle command. The exclusion is only used after `dpmBuild` has already produced the DARs. */
