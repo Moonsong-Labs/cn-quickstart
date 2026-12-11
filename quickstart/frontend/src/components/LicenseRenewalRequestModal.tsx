@@ -60,19 +60,11 @@ export default function LicenseRenewalRequestModal({
     onIssueRenewal(request);
   }
 
-  function handleClose() {
-    if (showNewModal) {
-      setShowNewModal(false);
-    } else {
-      onClose();
-    }
-  }
-
   return (
     <Modal
       show
       title="License Renewal Requests"
-      onClose={handleClose}
+      onClose={onClose}
       size="xl"
     >
 
@@ -80,7 +72,7 @@ export default function LicenseRenewalRequestModal({
         show={showNewModal && isAdmin}
         license={license}
         onIssueRenewal={handleIssueRenewal}
-        onClose={handleClose}
+        onClose={() => setShowNewModal(false)}
       /> 
 
       <div className="flex flex-col gap-5">

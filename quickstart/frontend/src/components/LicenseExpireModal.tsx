@@ -4,14 +4,12 @@ import { Input, Label } from './Form';
 import type { License } from '../openapi';
 
 type Props = {
-  show: boolean;
-  license: License | null;
+  license: License;
   onClose: () => void;
-  onArchive: (description: string) => Promise<void> | void;
+  onArchive: (description: string) => void;
 };
 
 export default function LicenseArchiveModal({
-  show,
   license,
   onClose,
   onArchive,
@@ -20,17 +18,11 @@ export default function LicenseArchiveModal({
 
   return (
     <Modal
-      show={show}
+      show
       title="Archive License"
-      onClose={() => {
-        setExpireDescription('');
-        onClose();
-      }}
-      onConfirm={async () => {
-        if (!expireDescription.trim()) return;
-        await onArchive(expireDescription);
-        setExpireDescription('');
-        onClose();
+      onClose={onClose}
+      onConfirm={() => {
+        if (expireDescription.trim()) onArchive(expireDescription);
       }}
       size="lg"
       confirmVariant="danger"
@@ -38,7 +30,7 @@ export default function LicenseArchiveModal({
     >
       <div className="flex flex-col gap-4">
         <div>
-          <strong>License Contract ID:</strong> {license?.contractId.substring(0, 24)}...
+          <strong>License Contract ID:</strong> {license.contractId.substring(0, 24)}...
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor="expire-description">Description:</Label>

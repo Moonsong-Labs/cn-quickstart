@@ -12,10 +12,9 @@ import { Page, PageBody } from '../components/Page';
 import { Table, Td, Th } from '../components/Table';
 import { formatDateTime } from '../utils/format';
 
-import type {
-  License,
-  LicenseRenewRequest,
-} from '../openapi.d.ts';
+import type { LicenseRenewRequest } from '../openapi.d.ts';
+
+type OpenDialog = { kind: 'renewals' | 'archive'; licenseId: string };
 
 const LicensesView: React.FC = () => {
   const {
@@ -31,10 +30,9 @@ const LicensesView: React.FC = () => {
   const isAdmin = !!user?.isAdmin;
   const userWallet = user?.walletUrl || 'http://wallet.localhost:2000';
 
-  const [selectedLicenseId, setSelectedLicenseId] = useState<string | null>(null);
-  const [selectedLicense, setSelectedLicense] = useState<License | null>(null);
-  const [showArchiveModal, setShowArchiveModal] = useState(false);
-  const [showRenewalModal, setShowRenewalModal] = useState(false);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const selectedLicense = licenses.find((l) => l.contractId === dialog?.licenseId);
+  const closeDialog = () => setDialog(null);
 
   useEffect(() => {
     fetchUser();
@@ -45,59 +43,30 @@ const LicensesView: React.FC = () => {
     return () => clearInterval(intervalId);
   }, [fetchUser, fetchLicenses]);
 
-  useEffect(() => {
-    if (!selectedLicenseId) {
-      setSelectedLicense(null);
-      return;
-    }
-    setSelectedLicense(licenses.find(l => l.contractId === selectedLicenseId) ?? null);
-  }, [licenses, selectedLicenseId]);
-
-  const openArchiveModal = (licenseId: string) => {
-    setShowArchiveModal(true);
-    setSelectedLicenseId(licenseId);
+  // The user can open another dialog before a request ends, so a handler changes only its own dialog.
+  const handleArchive = async (description: string) => {
+    if (!dialog) return;
+    await initiateLicenseExpiration(dialog.licenseId, description);
+    setDialog((open) => (open === dialog ? null : open));
   };
 
-  const handleArchive = async (description?: string) => {
-    if (!selectedLicenseId) return;
-    await initiateLicenseExpiration(selectedLicenseId, description!);
-    setShowArchiveModal(false);
-    setSelectedLicenseId(null);
-    await fetchLicenses();
-  };
-
-  const closeArchiveModal = () => {
-    setShowArchiveModal(false);
-    setSelectedLicenseId(null);
-  };
-
-  const openRenewalModal = (licenseId: string) => {
-    setShowRenewalModal(true);
-    setSelectedLicenseId(licenseId);
-  };
-
-  const handleCompleteRenewal = async (renewalContractId: string, renewalRequestContractId: string, allocationContractId: string) => {
-    const result = await completeLicenseRenewal(renewalContractId, renewalRequestContractId, allocationContractId);
+  const handleCompleteRenewal = async (licenseContractId: string, renewalRequestContractId: string, allocationContractId: string) => {
+    const result = await completeLicenseRenewal(licenseContractId, renewalRequestContractId, allocationContractId);
     if (result) {
-      setSelectedLicenseId(result.licenseId!);
+      // A renewal replaces the license contract.
+      setDialog((open) => (open === dialog ? { kind: 'renewals', licenseId: result.licenseId! } : open));
     }
     await fetchLicenses();
   };
 
   const handleRenewalWithdraw = async (renewalContractId: string) => {
-    if (!selectedLicenseId) return;
     await withdrawLicenseRenewalRequest(renewalContractId);
     await fetchLicenses();
   };
 
-  const closeRenewalsModal = () => {
-    setShowRenewalModal(false);
-    setSelectedLicenseId(null);
-  };
-
   const handleRenew = async (request: LicenseRenewRequest) => {
-    if (!selectedLicenseId || !selectedLicense) return;
-    await initiateLicenseRenewal(selectedLicenseId, request);
+    if (!selectedLicense) return;
+    await initiateLicenseRenewal(selectedLicense.contractId, request);
     await fetchLicenses();
   };
 
@@ -145,7 +114,7 @@ const LicensesView: React.FC = () => {
                     {(isAdmin || (license.renewalRequests?.length ?? 0) > 0) && (
                       <Button
                         variant="primary"
-                        onClick={() => openRenewalModal(license.contractId)}
+                        onClick={() => setDialog({ kind: 'renewals', licenseId: license.contractId })}
                       >
                         Renewals
                       </Button>
@@ -153,7 +122,7 @@ const LicensesView: React.FC = () => {
                     {license.expiresAt && license.isExpired && (
                       <Button
                         variant="danger"
-                        onClick={() => openArchiveModal(license.contractId)}
+                        onClick={() => setDialog({ kind: 'archive', licenseId: license.contractId })}
                       >
                         Archive
                       </Button>
@@ -166,10 +135,10 @@ const LicensesView: React.FC = () => {
         </Table>
       </PageBody>
 
-      {showRenewalModal && selectedLicense && (
+      {dialog?.kind === 'renewals' && selectedLicense && (
         <LicenseRenewalRequestModal
           license={selectedLicense}
-          onClose={closeRenewalsModal}
+          onClose={closeDialog}
           isAdmin={isAdmin}
           userWallet={userWallet}
           onIssueRenewal={handleRenew}
@@ -179,12 +148,13 @@ const LicensesView: React.FC = () => {
         />
       )}
 
-      <LicenseArchiveModal
-        show={showArchiveModal && !!selectedLicense}
-        license={selectedLicense}
-        onClose={closeArchiveModal}
-        onArchive={handleArchive}
-      />
+      {dialog?.kind === 'archive' && selectedLicense && (
+        <LicenseArchiveModal
+          license={selectedLicense}
+          onClose={closeDialog}
+          onArchive={handleArchive}
+        />
+      )}
     </Page>
   );
 };
