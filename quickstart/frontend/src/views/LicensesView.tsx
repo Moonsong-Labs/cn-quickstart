@@ -72,10 +72,7 @@ const LicensesView: React.FC = () => {
 
 
   return (
-    <Page
-      title="Licenses"
-      subtitle="Licensing Demo"
-    >
+    <Page title="Licenses">
       <PageBody>
         <Table layout="fixed">
           <thead>

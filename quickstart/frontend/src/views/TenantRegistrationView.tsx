@@ -106,10 +106,7 @@ const TenantRegistrationView: React.FC = () => {
         : (formData.users ?? '');
 
     return (
-        <Page
-            title="Tenants"
-            subtitle="Tenant registrations"
-        >
+        <Page title="Tenants">
             <PageBody>
                 <form
                     onSubmit={handleSubmit}

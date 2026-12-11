@@ -20,12 +20,7 @@ const HomeView: React.FC = () => {
         return null;
     }
 
-    return (
-        <Page
-            title="Home"
-            subtitle="Licensing Demo"
-        />
-    );
+    return <Page title="Home" />;
 };
 
 export default HomeView;

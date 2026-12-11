@@ -30,10 +30,7 @@ const AppInstallsView: React.FC = () => {
   }, [fetchUser, fetchAll]);
 
   return (
-    <Page
-      title="App Installs"
-      subtitle="Licensing Demo"
-    >
+    <Page title="App Installs">
       <PageBody>
         <p className="mb-6 rounded-lg border border-border bg-muted-subtle px-4 py-3 text-sm">
           <strong>Note:</strong> Run <code>make create-app-install-request</code> to submit an

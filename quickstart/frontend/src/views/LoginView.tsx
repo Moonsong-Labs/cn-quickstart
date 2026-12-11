@@ -42,10 +42,7 @@ const LoginView: React.FC = () => {
     const isOAuth2 = featureFlags?.authMode === 'oauth2';
 
     return (
-        <Page
-            title="Login"
-            subtitle={isOAuth2 ? 'Login with OAuth 2.0' : 'Licensing Demo'}
-        >
+        <Page title={isOAuth2 ? 'Login with OAuth 2.0' : 'Login'}>
             <PageBody>
                 {isOAuth2 ? (
                     <ul className="flex max-w-sm flex-col gap-2">
