@@ -21,7 +21,7 @@ services:
     volumes: !override
       - ./docker/backend-service/start-ts.sh:/app/start-ts.sh:ro
       - onboarding:/onboarding:ro
-    entrypoint: ["/bin/sh"]
+    entrypoint: ["/bin/bash"]
     command: ["/app/start-ts.sh"]
     depends_on:
       pqs-ready:

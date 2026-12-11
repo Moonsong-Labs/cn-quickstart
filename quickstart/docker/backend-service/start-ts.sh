@@ -1,8 +1,8 @@
-#!/bin/sh
+#!/bin/bash
 # Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-set -eu
+set -euo pipefail
 
 . /onboarding/backend-service/on/backend-service.sh
 
