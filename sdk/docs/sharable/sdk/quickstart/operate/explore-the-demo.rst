@@ -159,7 +159,7 @@ Fill in the login credentials: username: app-provider, password: abc123
 The App Installs Menu
 ---------------------
 
-Once you are logged in select **AppInstalls** in the menu.
+Once you are logged in select **App Installs** in the menu.
 
 .. image:: images/qs-demo-app-installs-view.png
    :alt: App Installs view
