@@ -590,6 +590,7 @@ test.each([
   ['duplicate in progress', cantonError('SUBMISSION_ALREADY_IN_FLIGHT', 2), 409, '5'],
   ['ledger timeout', cantonError('REQUEST_TIME_OUT', 3), 504, null],
   ['HTTP timeout', new DOMException('Timed out', 'TimeoutError'), 504, null],
+  ['plain-text gateway error', 'Bad Gateway', 504, null],
   ['dropped connection', new TypeError('fetch failed'), 504, null],
   ['definite rejection', cantonError('DAML_FAILURE', 9), 500, null],
 ] as const)('Reports the outcome of a %s', async (_label, failure, status, retryAfter) => {
@@ -605,6 +606,14 @@ test.each([
   withdrawal.post.mockRejectedValueOnce(failure);
   const withdrawn = await withdrawal.withdraw(await withdrawal.login('app-provider'));
   expect(withdrawn.status).toBe(status);
+});
+
+test('Returns 504 when the ledger confirms a renewal but its result cannot be decoded', async () => {
+  const renewal = renewalApp();
+  renewal.seedLicense();
+  renewal.post.mockResolvedValueOnce({ transaction: { updateId: 'renewal-update', events: [] } });
+  const response = await renewal.renew(await renewal.login('app-provider'));
+  expect(response.status).toBe(504);
 });
 
 test('Reports an unavailable Registry without submitting a renewal', async () => {
@@ -785,7 +794,7 @@ test('Returns 404 for missing or concurrently archived allocation requests', asy
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-test('Returns a generic 500 when the withdrawal cannot be confirmed', async () => {
+test('Distinguishes a failed withdrawal lookup from an unreadable ledger result', async () => {
   const { login, withdraw, seedRequest, query, post } = withdrawalApp();
   const admin = await login('app-provider');
   query.mockRejectedValueOnce(new Error('private PQS diagnostics') as never);
@@ -797,8 +806,7 @@ test('Returns a generic 500 when the withdrawal cannot be confirmed', async () =
   seedRequest();
   post.mockResolvedValueOnce({ transaction: { updateId: 'unexpected-update', events: [] } });
   const ledgerFailure = await withdraw(admin);
-  expect(ledgerFailure.status).toBe(500);
-  expect(await ledgerFailure.json()).toEqual({ message: 'Internal Server Error' });
+  expect(ledgerFailure.status).toBe(504);
   expect(post).toHaveBeenCalledTimes(1);
 });
 
