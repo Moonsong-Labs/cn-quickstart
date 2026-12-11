@@ -124,8 +124,11 @@ describe('runBuild', () => {
     expect(fake.calls[0]?.cmd).toEqual(['./gradlew', ':backend:build']);
   });
 
+  /** Checks which SDK and checkout the standalone build passes to pnpm. */
   test('builds the TypeScript backend with Node and the checkout SDK', async () => {
+    /** Capture the command and its environment without invoking pnpm. */
     const fake = fakeRunner();
+    /** The temporary checkout pins the SDK version expected in the build environment. */
     const { context, dir } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     context.env.DPM_PATH = '/opt/tools/dpm';
@@ -139,8 +142,11 @@ describe('runBuild', () => {
     ]);
   });
 
+  /** Checks that image assembly still runs after building bindings from existing DARs. */
   test('reuses the full Daml build for TypeScript bindings and still builds the images', async () => {
+    /** Record the full sequence so a second Daml compilation would be detected. */
     const fake = fakeRunner([{ code: 0 }]);
+    /** Use the fixture checkout as the expected root of the backend package. */
     const { context, dir } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     expect(await runBuild(context)).toBe(0);
@@ -167,8 +173,11 @@ describe('runBuild', () => {
 describe('runStart', () => {
   test.each([false, true])(
     'rejects an invalid BACKEND before launching tools (no-build=%s)',
+    /** Exercise validation with and without the optional build step. */
     async (noBuild) => {
+      /** Any recorded process would mean validation happened too late. */
       const fake = fakeRunner();
+      /** Inject the invalid selector through the command environment. */
       const { context } = await ctx(fake.runner);
       context.env.BACKEND = 'typescript';
       await expect(runStart(context, noBuild)).rejects.toThrow('BACKEND must be java or ts.');

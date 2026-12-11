@@ -218,6 +218,7 @@ export function readProject(
     if (raw === undefined || raw.length === 0) return raw;
     return lookup(key);
   };
+  /** Use the first nonempty backend setting from the shell or env files, defaulting to Java. */
   const backend = firstNonEmpty(pick('BACKEND')) ?? 'java';
   if (backend !== 'java' && backend !== 'ts') {
     throw new Error('BACKEND must be java or ts.');

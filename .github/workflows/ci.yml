@@ -247,6 +247,7 @@ jobs:
       contents: read
       checks: write
     env:
+      # Build and start the same backend for this matrix run.
       BACKEND: ${{ matrix.backend }}
       COMPOSE_ANSI: never
       COMPOSE_PROGRESS: plain

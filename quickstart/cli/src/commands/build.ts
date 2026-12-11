@@ -75,9 +75,12 @@ async function buildBackend(
   project: Project,
   skipDamlCompile: boolean,
 ): Promise<number> {
+  /** Use the checkout and backend selected for this invocation. */
   const { dir, settings } = project;
+  /** Pass defined environment overrides to the backend build process. */
   const env = definedEnv(ctx.env);
   if (settings.backend === 'ts') {
+    /** The full build already produced DARs; a standalone backend build must compile them. */
     const buildScript = skipDamlCompile ? 'build:from-dars' : 'build';
     return loggedRun(
       ctx.io,

@@ -65,11 +65,15 @@ describe('composeArgs', () => {
     }
   });
 
+  /** Checks override precedence on the app stack and isolation from auxiliary stacks. */
   test('loads the TypeScript backend before user overrides and skips the Java debugger', () => {
+    /** Enable debug so an accidental Java debugger override is visible in the result. */
     const settings = settingsFor('auth=oauth2,constraints=true,debug=true,pqsUser=off,pqsSv=off');
     settings.backend = 'ts';
     settings.extraComposeFiles = ['./mine.yaml'];
+    /** Compose applies these arguments in order, with later files taking precedence. */
     const args = composeArgs(settings);
+    /** The built-in TS service definition must precede user overrides. */
     const override = './docker/backend-service/compose.ts.yaml';
     expect(args).toContain(override);
     expect(args.indexOf(override)).toBeGreaterThan(

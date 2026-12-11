@@ -61,6 +61,7 @@ services:
     command:
       - |
         export PGPASSWORD="$$POSTGRES_PASSWORD"
+        # Allow up to 60 probes: PostgreSQL can accept connections before PQS exposes active().
         for attempt in $$(seq 1 60); do
           if psql -X -w -v ON_ERROR_STOP=1 \
             -h "$$POSTGRES_HOST" -p "$$POSTGRES_PORT" \

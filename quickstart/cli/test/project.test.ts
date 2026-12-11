@@ -19,13 +19,17 @@ function braced(name: string): string {
 afterEach(() => cleaner.cleanup());
 
 describe('readProject', () => {
+  /** Checks the fallback for both forms of an unspecified backend. */
   test('defaults to Java when BACKEND is unset or empty', async () => {
+    /** Use a checkout with no backend configured in its env files. */
     const dir = await tempProject(cleaner.dirs);
     expect(readProject(dir, {}).settings.backend).toBe('java');
     expect(readProject(dir, { BACKEND: '' }).settings.backend).toBe('java');
   });
 
+  /** Exercises precedence when the same selector comes from multiple sources. */
   test('resolves BACKEND from the env files and accepts an explicit shell override', async () => {
+    /** Seed .env.local with TS so the base file and shell can supply competing values. */
     const dir = await tempProject(cleaner.dirs, 'BACKEND=ts\n');
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nBACKEND=java\n');
     expect(readProject(dir, {}).settings.backend).toBe('ts');
@@ -36,7 +40,9 @@ describe('readProject', () => {
     expect(readProject(dir, { BACKEND: 'ts' }).settings.backend).toBe('ts');
   });
 
+  /** Checks that validation also applies to values loaded from disk. */
   test('rejects an unsupported BACKEND from an env file', async () => {
+    /** Put the unsupported spelling in .env.local to exercise the file lookup. */
     const dir = await tempProject(cleaner.dirs, 'BACKEND=typescript\n');
     expect(() => readProject(dir, {})).toThrow('BACKEND must be java or ts.');
   });
