@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
 import { node } from '@elysia/node';
 import { Elysia } from 'elysia';
 import { type Config, loadConfig } from './config/env.ts';

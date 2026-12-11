@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
 import { openapi } from '@elysiajs/openapi';
 
 /** Serves the OpenAPI document at `/openapi/json` and the Scalar UI at `/openapi`. */
