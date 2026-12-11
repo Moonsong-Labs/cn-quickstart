@@ -44,6 +44,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      backend: ${{ steps.resolve.outputs.backend }}
       daml: ${{ steps.resolve.outputs.daml }}
       docs: ${{ steps.resolve.outputs.docs }}
       frontend: ${{ steps.resolve.outputs.frontend }}
@@ -58,6 +59,17 @@ jobs:
         with:
           token: ${{ github.token }}
           filters: |
+            backend:
+              - 'quickstart/backend-ts/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
+              - 'tsconfig.base.json'
+              - 'biome.json'
+              - '.github/actions/setup/pnpm/**'
+              - '.github/actions/backend-ts/**'
+              - '.github/workflows/ci.yml'
             daml:
               - 'quickstart/daml/**'
               - 'quickstart/Makefile'
@@ -88,11 +100,13 @@ jobs:
               - '.github/workflows/ci.yml'
             lint:
               - *frontend
+              - 'quickstart/backend-ts/**'
               - 'quickstart/integration-test/**'
               - 'biome.json'
               - '.github/actions/lint/**'
             typecheck:
               - *frontend
+              - 'quickstart/backend-ts/**'
               - 'quickstart/integration-test/**'
               - '.github/actions/typecheck/**'
             nix-pnpm:
@@ -103,6 +117,7 @@ jobs:
       - id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BACKEND: ${{ steps.filter.outputs.backend }}
           DAML: ${{ steps.filter.outputs.daml }}
           DOCS: ${{ steps.filter.outputs.docs }}
           FRONTEND: ${{ steps.filter.outputs.frontend }}
@@ -112,6 +127,7 @@ jobs:
         run: |
           if [ "${EVENT_NAME}" != "pull_request" ]; then
             {
+              echo "backend=true"
               echo "daml=true"
               echo "docs=true"
               echo "frontend=true"
@@ -121,6 +137,7 @@ jobs:
             } >> "${GITHUB_OUTPUT}"
           else
             {
+              echo "backend=${BACKEND}"
               echo "daml=${DAML}"
               echo "docs=${DOCS}"
               echo "frontend=${FRONTEND}"
@@ -129,6 +146,16 @@ jobs:
               echo "nix-pnpm=${NIX_PNPM}"
             } >> "${GITHUB_OUTPUT}"
           fi
+
+  backend:
+    name: Backend build and test
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/backend-ts
 
   daml:
     name: Daml tests
@@ -211,7 +238,8 @@ jobs:
 
   ci-ok:
     name: All checks
-    needs: [changes, daml, docs, frontend-build, lint, typecheck, nix-pnpm, integration-test]
+    needs:
+      [changes, backend, daml, docs, frontend-build, lint, typecheck, nix-pnpm, integration-test]
     if: always()
     runs-on: ubuntu-latest
     steps:

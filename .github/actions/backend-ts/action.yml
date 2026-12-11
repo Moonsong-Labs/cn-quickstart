@@ -1,0 +1,20 @@
+# Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+# SPDX-License-Identifier: 0BSD
+
+name: Backend checks
+description: >-
+  Installs the pnpm workspace, then lints, format-checks, builds and tests the
+  TypeScript backend in quickstart/backend-ts.
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup/pnpm
+    - name: Check backend
+      shell: bash
+      working-directory: quickstart/backend-ts
+      run: |
+        pnpm run lint
+        pnpm run format:check
+        pnpm run build
+        pnpm run test
