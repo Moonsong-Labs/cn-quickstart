@@ -3,6 +3,7 @@
 
 services:
   backend-service:
+    image: quickstart-backend-ts:local
     build:
       context: ..
       dockerfile: quickstart/backend-ts/Dockerfile

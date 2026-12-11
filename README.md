@@ -133,7 +133,7 @@ You may change this later by running `make setup`.
 ### Select the backend
 
 `make start` builds and starts Quickstart with Java by default. From `quickstart/`,
-use `BACKEND=ts` to build and start the TypeScript backend with Bun.
+use `BACKEND=ts` to build and start the TypeScript backend with Node.js.
 
 ```bash
 make start BACKEND=ts
@@ -149,7 +149,8 @@ docker inspect --format '{{.Config.Image}}' backend-service
 curl -fsS http://app-provider.localhost:3000/api/health
 ```
 
-The image starts with `eclipse-temurin` for Java or `oven/bun` for TypeScript.
+`docker inspect` prints `quickstart-backend-ts:local` for TypeScript or an
+`eclipse-temurin` image tag for Java.
 The TypeScript health endpoint returns `{"status":"ok"}` when ready.
 
 Before switching, stop the running mode with `make stop` for Java or
