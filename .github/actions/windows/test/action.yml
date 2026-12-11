@@ -3,30 +3,32 @@
 
 name: Windows build and test
 description: >-
-  On a Windows runner, type-checks the pnpm workspace and builds the
-  frontend, then builds the Daml model and the backend and runs the Daml
-  tests through Gradle. LocalNet is not covered: the Docker engine on
-  Windows runners runs only Windows containers.
+  Follows the Quickstart setup for Windows, which runs in WSL 2: installs
+  Nix in an Ubuntu distribution, clones the repository there, and runs the
+  make targets that build the frontend, the backend and the Daml model and
+  run the Daml tests in the Nix devshell. It does not start LocalNet.
 
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup/pnpm
-    - shell: bash
-      run: pnpm run typecheck
-    - shell: bash
-      run: pnpm --filter frontend run build
-    - uses: ./.github/actions/setup/install-dpm
-    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+    - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
       with:
-        distribution: temurin
-        java-version: '21'
-        cache: gradle
-        cache-dependency-path: |
-          quickstart/**/*.gradle*
-          quickstart/**/*.gradle.kts
-          quickstart/**/gradle-wrapper.properties
-    # The Gradle tasks of `make test-daml` and `make build-backend`. Git Bash has no make.
-    - shell: bash
-      working-directory: quickstart
-      run: ./gradlew :daml:build distTar :daml:testDaml :backend:build
+        distribution: Ubuntu-24.04
+        # The Nix multi-user install starts its daemon as a systemd service.
+        wsl-conf: |
+          [boot]
+          systemd=true
+        additional-packages: curl git xz-utils
+    - shell: wsl-bash {0}
+      run: sh <(curl -fsSL https://nixos.org/nix/install) --daemon --yes
+    # Clone inside WSL, as the docs do: the Windows checkout has CRLF line endings.
+    - shell: wsl-bash {0}
+      run: git clone --quiet "${PWD}" ~/cn-quickstart
+    # wsl-bash runs bash with --noprofile, which skips the Nix profile script.
+    # direnv's use_flake passes the same experimental features to nix.
+    - shell: wsl-bash {0}
+      run: |
+        . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+        cd ~/cn-quickstart
+        nix --extra-experimental-features 'nix-command flakes' develop \
+          --command make -C quickstart build-frontend build-backend test-daml

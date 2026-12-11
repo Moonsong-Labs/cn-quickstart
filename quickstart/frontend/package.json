@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "gen:openapi": "pnpm dlx openapicmd@2.9.2 typegen --client ../common/openapi.yaml > src/openapi.d.ts",
+    "gen:openapi": "pnpm dlx openapicmd@2.9.2 typegen --client ../common/openapi.yaml >| src/openapi.d.ts",
     "dev": "vite",
     "typecheck": "pnpm run gen:openapi && tsc -b --noEmit",
     "build": "pnpm run typecheck && vite build",

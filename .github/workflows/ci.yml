@@ -98,9 +98,10 @@ jobs:
             windows:
               - *daml
               - *frontend
-              - 'quickstart/integration-test/**'
               - 'quickstart/backend/**'
-              - '.gitattributes'
+              - 'flake.nix'
+              - 'flake.lock'
+              - 'nix/**'
               - '.github/actions/windows/**'
       - id: resolve
         env:
@@ -183,7 +184,7 @@ jobs:
       - uses: ./.github/actions/nix/check-pnpm
 
   windows:
-    name: Windows build and tests
+    name: Windows (WSL 2) build and tests
     needs: [changes]
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
