@@ -218,6 +218,14 @@ describe('runStart', () => {
     expect(await runStart(context, true)).toBe(0);
     expect(fake.calls.at(-1)?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
   });
+
+  test('prints the selected backend', async () => {
+    const fake = fakeRunner();
+    const { context, noted } = await ctx(fake.runner);
+    context.env.BACKEND = 'ts';
+    expect(await runStart(context, true)).toBe(0);
+    expect(noted()).toContain('Backend    TypeScript (BACKEND=ts)');
+  });
 });
 
 describe('runRestart', () => {

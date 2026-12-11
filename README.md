@@ -133,31 +133,24 @@ You may change this later by running `make setup`.
 
 ### Select the backend
 
-`make start` builds and starts Quickstart with Java by default. From `quickstart/`,
-use `BACKEND=ts` to build and start the TypeScript backend with Node.js.
+Quickstart runs the Java backend by default. To run the TypeScript backend with Node.js instead, add this line to `quickstart/.env.local`, which `make setup` creates, and run `make start`:
 
 ```bash
-make start BACKEND=ts
+BACKEND=ts
 ```
 
-The frontend URL in both modes is [http://app-provider.localhost:3000](http://app-provider.localhost:3000).
-Use `make build BACKEND=ts` for a build without starting services, or
-`make status BACKEND=ts` to see the services in the TypeScript stack. These
-commands check the container image and the health endpoint through Nginx.
+Every later command, such as `make restart-backend` or `make build`, then uses the same backend. You can also pass it for one command, as in `make start BACKEND=ts`, but a later command without it goes back to Java. `make start` and `make restart-backend` print the backend they use.
+
+The frontend URL is [http://app-provider.localhost:3000](http://app-provider.localhost:3000) with either backend. To check which backend is running:
 
 ```bash
 docker inspect --format '{{.Config.Image}}' backend-service
 curl -fsS http://app-provider.localhost:3000/api/health
 ```
 
-`docker inspect` prints `quickstart-backend-ts:local` for TypeScript or an
-`eclipse-temurin` image tag for Java.
-The TypeScript health endpoint returns `{"status":"ok"}` when ready.
+`docker inspect` prints `quickstart-backend-ts:local` for TypeScript or an `eclipse-temurin` image tag for Java. The TypeScript health endpoint returns `{"status":"ok"}` when ready.
 
-Before switching, stop the running mode with `make stop` for Java or
-`make stop BACKEND=ts` for TypeScript. Both commands preserve LocalNet volumes.
-Then run the start command for the backend you want. The selector applies to
-the local Docker Compose stack.
+To switch, run `make stop`, change `BACKEND`, then `make start`. `make stop` keeps the LocalNet volumes. `make start` refuses to start one backend while the other one's container exists.
 
 ## Featured App Rewards
 

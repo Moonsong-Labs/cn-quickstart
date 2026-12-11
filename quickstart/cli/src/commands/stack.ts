@@ -112,14 +112,25 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
   return 1;
 }
 
+/** Print which backend this command builds and starts, and the setting that chose it. */
+function noteBackend(ctx: CommandContext, project: Project): void {
+  /** Selected backend. Java unless `BACKEND` says otherwise. */
+  const backend = project.settings.backend;
+  ctx.io.note(`${aside(`Backend    ${BACKEND_NAMES[backend]} (BACKEND=${backend})`)}\n`);
+}
+
 /**
  * Build unless `noBuild`, then start the stack in the background.
- * Fails before building when the existing backend container is the other backend.
+ * Prints the selected backend, then fails before building when the existing backend container
+ * is the other backend.
  * Prints the two UIs and the logs command when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
+  /** Checkout as first read, for the backend setting. */
+  const selected = projectFromContext(ctx);
+  noteBackend(ctx, selected);
   /** Backend check. Runs first, so a mismatch does not wait for a build. */
-  const matched = await checkExistingBackend(ctx, projectFromContext(ctx));
+  const matched = await checkExistingBackend(ctx, selected);
   if (matched !== 0) return matched;
   if (!noBuild) {
     /** Build status. A failed build does not try to start the containers. */
@@ -194,8 +205,9 @@ export async function runRestart(ctx: CommandContext, target?: string): Promise<
   return restartService(ctx, target);
 }
 
-/** Rebuild the backend, then recreate the tenant registration container. */
+/** Print the selected backend, rebuild it, then recreate the tenant registration container. */
 async function restartBackend(ctx: CommandContext): Promise<number> {
+  noteBackend(ctx, projectFromContext(ctx));
   /** Backend build. Includes the Daml compile, because this path did not just run `dpm`. */
   const built = await runBuild(ctx, 'backend');
   if (built !== 0) return built;
