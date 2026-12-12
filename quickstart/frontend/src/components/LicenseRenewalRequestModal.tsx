@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import Modal from './Modal.tsx';
 import { Button } from './Button';
-import { DeadlineDate } from './OverdueMark';
+import { DeadlineDate } from './DeadlineDate';
 import { Table, Td, Th } from './Table';
 import type { License, LicenseRenewalRequest, LicenseRenewRequest } from '../openapi';
 import LicenseRenewModal from '../components/LicenseRenewModal.tsx';
+import { hasPassed } from '../utils/deadline';
+import { formatDateTime } from '../utils/format';
 
 type Props = {
   license: License;
@@ -14,7 +16,6 @@ type Props = {
   onIssueRenewal: (request: LicenseRenewRequest) => Promise<void> | void;
   onCompleteRenewal: (licenseContractId: string, renewalContractId: string, allocationCid: string) => Promise<void> | void;
   onWithdraw: (renewalContractId: string) => Promise<void> | void;
-  formatDateTime: (iso?: string) => string;
 };
 
 /**
@@ -29,12 +30,11 @@ export default function LicenseRenewalRequestModal({
   onIssueRenewal,
   onCompleteRenewal,
   onWithdraw,
-  formatDateTime,
 }: Props) {
   const [showNewModal, setShowNewModal] = useState(false);
 
   function makeStatus(renewal: LicenseRenewalRequest) {
-    if (renewal.settleDeadlinePassed) {
+    if (hasPassed(renewal.settleBefore)) {
       return (
         <span title="This renewal request has expired and may be withdrawn by the app-provider.">
           EXPIRED
@@ -122,24 +122,16 @@ export default function LicenseRenewalRequestModal({
                 <Td truncate>{renewal.licenseExtensionDuration}</Td>
                 <Td truncate>{renewal.licenseFeeAmount}</Td>
                 <Td>
-                  <DeadlineDate
-                    date={formatDateTime(renewal.prepareUntil)}
-                    passed={renewal.prepareDeadlinePassed}
-                  />
+                  <DeadlineDate deadline={renewal.prepareUntil} />
                 </Td>
                 <Td>
-                  <DeadlineDate
-                    date={formatDateTime(renewal.settleBefore)}
-                    passed={renewal.settleDeadlinePassed}
-                  />
-                  {/* TODO https://github.com/digital-asset/cn-quickstart/issues/239
-                       date component and remove server side computation of settleDeadlinePassed */}
+                  <DeadlineDate deadline={renewal.settleBefore} />
                 </Td>
                 <Td truncate>{renewal.description}</Td>
                 <Td truncate>{makeStatus(renewal)}</Td>
                 <Td>
                   <div className="flex flex-wrap items-center gap-2">
-                    {isAdmin && !renewal.settleDeadlinePassed && renewal.allocationCid && (
+                    {isAdmin && !hasPassed(renewal.settleBefore) && renewal.allocationCid && (
                       <Button
                         variant="primary"
                         onClick={() =>
@@ -162,7 +154,7 @@ export default function LicenseRenewalRequestModal({
                       </Button>
                     )}
                   </div>
-                  {!isAdmin && !renewal.settleDeadlinePassed && !renewal.allocationCid && (
+                  {!isAdmin && !hasPassed(renewal.settleBefore) && !renewal.allocationCid && (
                     <>
                       Please accept the allocation request in your{' '}
                       <a
