@@ -9,7 +9,10 @@ import type { TenantRegistrationRequest } from "../openapi.d.ts"
 import { useToast } from '../stores/toastStore';
 import api from '../api';
 import { Client, FeatureFlags } from "../openapi";
-
+import { Button } from '../components/Button';
+import { Input, Label } from '../components/Form';
+import { Page } from '../components/Page';
+import { Table, Td, Th } from '../components/Table';
 
 const TenantRegistrationView: React.FC = () => {
     const {
@@ -98,149 +101,168 @@ const TenantRegistrationView: React.FC = () => {
         }
     }
 
+    const usersValue = Array.isArray(formData.users)
+        ? formData.users.join(', ')
+        : (formData.users ?? '');
+
     return (
-        <div>
-            <form onSubmit={handleSubmit}>
-                <div className="mb-3">
-                    <label htmlFor="tenantId" className="form-label">
-                        Tenant ID:
-                    </label>
-                    <input
+        <Page title="Tenants">
+            <form
+                onSubmit={handleSubmit}
+                className="flex max-w-2xl flex-col gap-3"
+            >
+                <Field
+                    id="tenantId"
+                    label="Tenant ID:"
+                >
+                    <Input
                         type="text"
                         id="tenantId"
                         name="tenantId"
-                        className="form-control"
                         value={formData.tenantId}
                         onChange={handleChange}
                         required
                     />
-                </div>
-                <div className="mb-3">
-                    <label htmlFor="partyId" className="form-label">
-                        PartyId:
-                    </label>
-                    <input
+                </Field>
+                <Field
+                    id="partyId"
+                    label="Party ID:"
+                >
+                    <Input
                         type="text"
                         id="partyId"
                         name="partyId"
-                        className="form-control"
                         value={formData.partyId}
                         onChange={handleChange}
                         required
                     />
-                </div>
+                </Field>
                 {featureFlags?.authMode === 'oauth2' && (
                     <>
-                        <div className="mb-3">
-                            <label htmlFor="clientId" className="form-label">
-                                Client ID:
-                            </label>
-                            <input
+                        <Field
+                            id="clientId"
+                            label="Client ID:"
+                        >
+                            <Input
                                 type="text"
                                 id="clientId"
                                 name="clientId"
-                                className="form-control"
                                 value={formData.clientId}
                                 onChange={handleChange}
                                 required
                             />
-                        </div>
-                        <div className="mb-3">
-                            <label htmlFor="issuerUrl" className="form-label">
-                                Issuer URL:
-                            </label>
-                            <input
+                        </Field>
+                        <Field
+                            id="issuerUrl"
+                            label="Issuer URL:"
+                        >
+                            <Input
                                 type="text"
                                 id="issuerUrl"
                                 name="issuerUrl"
-                                className="form-control"
                                 value={formData.issuerUrl}
                                 onChange={handleChange}
                                 required
                             />
-                        </div>
+                        </Field>
                     </>
                 )}
-                <div className="mb-3">
-                    <label htmlFor="walletUrl" className="form-label">
-                        Wallet URL:
-                    </label>
-                    <input
+                <Field
+                    id="walletUrl"
+                    label="Wallet URL:"
+                >
+                    <Input
                         type="text"
                         id="walletUrl"
                         name="walletUrl"
-                        className="form-control"
                         value={formData.walletUrl}
                         onChange={handleChange}
                     />
-                </div>
+                </Field>
                 {featureFlags?.authMode === 'shared-secret' && (
-                    <div className="mb-3">
-                        <label htmlFor="users" className="form-label">
-                            Users (comma-separated):
-                        </label>
-                        <input
+                    <Field
+                        id="users"
+                        label="Users (comma-separated):"
+                    >
+                        <Input
                             type="text"
                             id="users"
                             name="users"
-                            className="form-control"
-                            value={Array.isArray(formData.users) ? formData.users.join(', ') : (formData.users ?? '')}
+                            value={usersValue}
                             onChange={handleChange}
                         />
-                    </div>
+                    </Field>
                 )}
-                <button type="submit" className="btn btn-primary">
-                    Submit
-                </button>
+                <div>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                    >
+                        Submit
+                    </Button>
+                </div>
             </form>
 
             <div className="mt-4">
-                <h3>Existing Tenant Registrations</h3>
-                <table className="table nowrap">
+                <h2 className="mb-3 text-xl font-bold">Existing Tenant Registrations</h2>
+                <Table>
                     <thead>
                         <tr>
-                            <th>Tenant ID</th>
-                            <th>Party ID</th>
+                            <Th>Tenant ID</Th>
+                            <Th>Party ID</Th>
                             {featureFlags?.authMode === 'oauth2' && (
                                 <>
-                                    <th>Client ID</th>
-                                    <th>Issuer URL</th>
+                                    <Th>Client ID</Th>
+                                    <Th>Issuer URL</Th>
                                 </>
                             )}
-                            <th>Wallet URL</th>
-                            {featureFlags?.authMode === 'shared-secret' && <th>Users</th>}
-                            <th>Actions</th>
+                            <Th>Wallet URL</Th>
+                            {featureFlags?.authMode === 'shared-secret' && <Th>Users</Th>}
+                            <Th>Actions</Th>
                         </tr>
                     </thead>
                     <tbody>
                         {registrations.map((registration, index) => (
                             <tr key={index}>
-                                <td>{registration.tenantId}</td>
-                                <td>{registration.partyId}</td>
+                                <Td truncate>{registration.tenantId}</Td>
+                                <Td truncate>{registration.partyId}</Td>
                                 {featureFlags?.authMode === 'oauth2' && (
                                     <>
-                                        <td>{registration.clientId}</td>
-                                        <td>{registration.issuerUrl}</td>
+                                        <Td truncate>{registration.clientId}</Td>
+                                        <Td truncate>{registration.issuerUrl}</Td>
                                     </>
                                 )}
-                                <td>{registration.walletUrl}</td>
-                                {featureFlags?.authMode === 'shared-secret' && <td>{registration.users}</td>}
-                                <td>
-                                    <button
-                                        className="btn btn-danger"
+                                <Td truncate>{registration.walletUrl}</Td>
+                                {featureFlags?.authMode === 'shared-secret' && (
+                                    <Td truncate>{registration.users}</Td>
+                                )}
+                                <Td>
+                                    <Button
+                                        variant="danger"
                                         disabled={registration.internal}
                                         onClick={() => handleDelete(registration.tenantId)}
                                     >
                                         Delete
-                                    </button>
-                                </td>
+                                    </Button>
+                                </Td>
                             </tr>
                         ))}
                     </tbody>
-                </table>
+                </Table>
             </div>
-        </div>
-    )
-}
+        </Page>
+    );
+};
 
-export default TenantRegistrationView
+const Field: React.FC<{ id: string; label: string; children: React.ReactNode }> = ({
+    id,
+    label,
+    children,
+}) => (
+    <div className="flex flex-col gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {children}
+    </div>
+);
+
+export default TenantRegistrationView;
