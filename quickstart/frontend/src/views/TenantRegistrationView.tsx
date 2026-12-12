@@ -11,7 +11,7 @@ import api from '../api';
 import { Client, FeatureFlags } from "../openapi";
 import { Button } from '../components/Button';
 import { Input, Label } from '../components/Form';
-import { Page, PageBody } from '../components/Page';
+import { Page } from '../components/Page';
 import { Table, Td, Th } from '../components/Table';
 
 const TenantRegistrationView: React.FC = () => {
@@ -107,151 +107,149 @@ const TenantRegistrationView: React.FC = () => {
 
     return (
         <Page title="Tenants">
-            <PageBody>
-                <form
-                    onSubmit={handleSubmit}
-                    className="flex max-w-2xl flex-col gap-3"
+            <form
+                onSubmit={handleSubmit}
+                className="flex max-w-2xl flex-col gap-3"
+            >
+                <Field
+                    id="tenantId"
+                    label="Tenant ID:"
                 >
-                    <Field
+                    <Input
+                        type="text"
                         id="tenantId"
-                        label="Tenant ID:"
-                    >
-                        <Input
-                            type="text"
-                            id="tenantId"
-                            name="tenantId"
-                            value={formData.tenantId}
-                            onChange={handleChange}
-                            required
-                        />
-                    </Field>
-                    <Field
+                        name="tenantId"
+                        value={formData.tenantId}
+                        onChange={handleChange}
+                        required
+                    />
+                </Field>
+                <Field
+                    id="partyId"
+                    label="Party ID:"
+                >
+                    <Input
+                        type="text"
                         id="partyId"
-                        label="Party ID:"
-                    >
-                        <Input
-                            type="text"
-                            id="partyId"
-                            name="partyId"
-                            value={formData.partyId}
-                            onChange={handleChange}
-                            required
-                        />
-                    </Field>
-                    {featureFlags?.authMode === 'oauth2' && (
-                        <>
-                            <Field
-                                id="clientId"
-                                label="Client ID:"
-                            >
-                                <Input
-                                    type="text"
-                                    id="clientId"
-                                    name="clientId"
-                                    value={formData.clientId}
-                                    onChange={handleChange}
-                                    required
-                                />
-                            </Field>
-                            <Field
-                                id="issuerUrl"
-                                label="Issuer URL:"
-                            >
-                                <Input
-                                    type="text"
-                                    id="issuerUrl"
-                                    name="issuerUrl"
-                                    value={formData.issuerUrl}
-                                    onChange={handleChange}
-                                    required
-                                />
-                            </Field>
-                        </>
-                    )}
-                    <Field
-                        id="walletUrl"
-                        label="Wallet URL:"
-                    >
-                        <Input
-                            type="text"
-                            id="walletUrl"
-                            name="walletUrl"
-                            value={formData.walletUrl}
-                            onChange={handleChange}
-                        />
-                    </Field>
-                    {featureFlags?.authMode === 'shared-secret' && (
+                        name="partyId"
+                        value={formData.partyId}
+                        onChange={handleChange}
+                        required
+                    />
+                </Field>
+                {featureFlags?.authMode === 'oauth2' && (
+                    <>
                         <Field
-                            id="users"
-                            label="Users (comma-separated):"
+                            id="clientId"
+                            label="Client ID:"
                         >
                             <Input
                                 type="text"
-                                id="users"
-                                name="users"
-                                value={usersValue}
+                                id="clientId"
+                                name="clientId"
+                                value={formData.clientId}
                                 onChange={handleChange}
+                                required
                             />
                         </Field>
-                    )}
-                    <div>
-                        <Button
-                            type="submit"
-                            variant="primary"
+                        <Field
+                            id="issuerUrl"
+                            label="Issuer URL:"
                         >
-                            Submit
-                        </Button>
-                    </div>
-                </form>
+                            <Input
+                                type="text"
+                                id="issuerUrl"
+                                name="issuerUrl"
+                                value={formData.issuerUrl}
+                                onChange={handleChange}
+                                required
+                            />
+                        </Field>
+                    </>
+                )}
+                <Field
+                    id="walletUrl"
+                    label="Wallet URL:"
+                >
+                    <Input
+                        type="text"
+                        id="walletUrl"
+                        name="walletUrl"
+                        value={formData.walletUrl}
+                        onChange={handleChange}
+                    />
+                </Field>
+                {featureFlags?.authMode === 'shared-secret' && (
+                    <Field
+                        id="users"
+                        label="Users (comma-separated):"
+                    >
+                        <Input
+                            type="text"
+                            id="users"
+                            name="users"
+                            value={usersValue}
+                            onChange={handleChange}
+                        />
+                    </Field>
+                )}
+                <div>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                    >
+                        Submit
+                    </Button>
+                </div>
+            </form>
 
-                <div className="mt-4">
-                    <h2 className="mb-3 text-xl font-bold">Existing Tenant Registrations</h2>
-                    <Table>
-                        <thead>
-                            <tr>
-                                <Th>Tenant ID</Th>
-                                <Th>Party ID</Th>
+            <div className="mt-4">
+                <h2 className="mb-3 text-xl font-bold">Existing Tenant Registrations</h2>
+                <Table>
+                    <thead>
+                        <tr>
+                            <Th>Tenant ID</Th>
+                            <Th>Party ID</Th>
+                            {featureFlags?.authMode === 'oauth2' && (
+                                <>
+                                    <Th>Client ID</Th>
+                                    <Th>Issuer URL</Th>
+                                </>
+                            )}
+                            <Th>Wallet URL</Th>
+                            {featureFlags?.authMode === 'shared-secret' && <Th>Users</Th>}
+                            <Th>Actions</Th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {registrations.map((registration, index) => (
+                            <tr key={index}>
+                                <Td overflow="nowrap">{registration.tenantId}</Td>
+                                <Td overflow="nowrap">{registration.partyId}</Td>
                                 {featureFlags?.authMode === 'oauth2' && (
                                     <>
-                                        <Th>Client ID</Th>
-                                        <Th>Issuer URL</Th>
+                                        <Td overflow="nowrap">{registration.clientId}</Td>
+                                        <Td overflow="nowrap">{registration.issuerUrl}</Td>
                                     </>
                                 )}
-                                <Th>Wallet URL</Th>
-                                {featureFlags?.authMode === 'shared-secret' && <Th>Users</Th>}
-                                <Th>Actions</Th>
+                                <Td overflow="nowrap">{registration.walletUrl}</Td>
+                                {featureFlags?.authMode === 'shared-secret' && (
+                                    <Td overflow="nowrap">{registration.users}</Td>
+                                )}
+                                <Td overflow="nowrap">
+                                    <Button
+                                        variant="danger"
+                                        disabled={registration.internal}
+                                        onClick={() => handleDelete(registration.tenantId)}
+                                    >
+                                        Delete
+                                    </Button>
+                                </Td>
                             </tr>
-                        </thead>
-                        <tbody>
-                            {registrations.map((registration, index) => (
-                                <tr key={index}>
-                                    <Td overflow="nowrap">{registration.tenantId}</Td>
-                                    <Td overflow="nowrap">{registration.partyId}</Td>
-                                    {featureFlags?.authMode === 'oauth2' && (
-                                        <>
-                                            <Td overflow="nowrap">{registration.clientId}</Td>
-                                            <Td overflow="nowrap">{registration.issuerUrl}</Td>
-                                        </>
-                                    )}
-                                    <Td overflow="nowrap">{registration.walletUrl}</Td>
-                                    {featureFlags?.authMode === 'shared-secret' && (
-                                        <Td overflow="nowrap">{registration.users}</Td>
-                                    )}
-                                    <Td overflow="nowrap">
-                                        <Button
-                                            variant="danger"
-                                            disabled={registration.internal}
-                                            onClick={() => handleDelete(registration.tenantId)}
-                                        >
-                                            Delete
-                                        </Button>
-                                    </Td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </Table>
-                </div>
-            </PageBody>
+                        ))}
+                    </tbody>
+                </Table>
+            </div>
         </Page>
     );
 };

@@ -8,7 +8,7 @@ import LicenseRenewalRequestModal from '../components/LicenseRenewalRequestModal
 import LicenseArchiveModal from '../components/LicenseExpireModal.tsx';
 import { Button } from '../components/Button';
 import { DeadlineDate } from '../components/OverdueMark';
-import { Page, PageBody } from '../components/Page';
+import { Page } from '../components/Page';
 import { Table, Td, Th } from '../components/Table';
 import { formatDateTime } from '../utils/format';
 
@@ -73,64 +73,62 @@ const LicensesView: React.FC = () => {
 
   return (
     <Page title="Licenses">
-      <PageBody>
-        <Table layout="fixed">
-          <thead>
-            <tr>
-              <Th style={{ width: '100px' }}>License Contract ID</Th>
-              {user?.isAdmin && <Th style={{ width: '120px' }}>User</Th>}
-              <Th style={{ width: '190px' }}>Expires At</Th>
-              <Th style={{ width: '70px' }}>License #</Th>
-              <Th style={{ width: '80px' }}>Pending Renewals</Th>
-              <Th style={{ width: '80px' }}>Accepted Renewals</Th>
-              <Th style={{ width: '80px' }}>Status</Th>
-              <Th style={{ width: '210px' }}>Actions</Th>
+      <Table layout="fixed">
+        <thead>
+          <tr>
+            <Th style={{ width: '100px' }}>License Contract ID</Th>
+            {user?.isAdmin && <Th style={{ width: '120px' }}>User</Th>}
+            <Th style={{ width: '190px' }}>Expires At</Th>
+            <Th style={{ width: '70px' }}>License #</Th>
+            <Th style={{ width: '80px' }}>Pending Renewals</Th>
+            <Th style={{ width: '80px' }}>Accepted Renewals</Th>
+            <Th style={{ width: '80px' }}>Status</Th>
+            <Th style={{ width: '210px' }}>Actions</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {licenses.map((license) => (
+            <tr key={license.contractId}>
+              <Td overflow="truncate">{license.contractId}</Td>
+              {user?.isAdmin && <Td overflow="truncate">{license.user}</Td>}
+              <Td>
+                <DeadlineDate
+                  date={formatDateTime(license.expiresAt)}
+                  passed={license.isExpired}
+                />
+              </Td>
+              <Td overflow="truncate">{license.licenseNum}</Td>
+              <Td overflow="truncate">
+                {license.renewalRequests?.filter((r) => !r.allocationCid).length || 0}
+              </Td>
+              <Td overflow="truncate">
+                {license.renewalRequests?.filter((r) => r.allocationCid).length || 0}
+              </Td>
+              <Td overflow="truncate">{license.isExpired ? 'EXPIRED' : 'ACTIVE'}</Td>
+              <Td>
+                <div className="flex items-center gap-2">
+                  {(isAdmin || (license.renewalRequests?.length ?? 0) > 0) && (
+                    <Button
+                      variant="primary"
+                      onClick={() => setDialog({ kind: 'renewals', licenseId: license.contractId })}
+                    >
+                      Renewals
+                    </Button>
+                  )}
+                  {license.expiresAt && license.isExpired && (
+                    <Button
+                      variant="danger"
+                      onClick={() => setDialog({ kind: 'archive', licenseId: license.contractId })}
+                    >
+                      Archive
+                    </Button>
+                  )}
+                </div>
+              </Td>
             </tr>
-          </thead>
-          <tbody>
-            {licenses.map((license) => (
-              <tr key={license.contractId}>
-                <Td overflow="truncate">{license.contractId}</Td>
-                {user?.isAdmin && <Td overflow="truncate">{license.user}</Td>}
-                <Td>
-                  <DeadlineDate
-                    date={formatDateTime(license.expiresAt)}
-                    passed={license.isExpired}
-                  />
-                </Td>
-                <Td overflow="truncate">{license.licenseNum}</Td>
-                <Td overflow="truncate">
-                  {license.renewalRequests?.filter((r) => !r.allocationCid).length || 0}
-                </Td>
-                <Td overflow="truncate">
-                  {license.renewalRequests?.filter((r) => r.allocationCid).length || 0}
-                </Td>
-                <Td overflow="truncate">{license.isExpired ? 'EXPIRED' : 'ACTIVE'}</Td>
-                <Td>
-                  <div className="flex items-center gap-2">
-                    {(isAdmin || (license.renewalRequests?.length ?? 0) > 0) && (
-                      <Button
-                        variant="primary"
-                        onClick={() => setDialog({ kind: 'renewals', licenseId: license.contractId })}
-                      >
-                        Renewals
-                      </Button>
-                    )}
-                    {license.expiresAt && license.isExpired && (
-                      <Button
-                        variant="danger"
-                        onClick={() => setDialog({ kind: 'archive', licenseId: license.contractId })}
-                      >
-                        Archive
-                      </Button>
-                    )}
-                  </div>
-                </Td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
-      </PageBody>
+          ))}
+        </tbody>
+      </Table>
 
       {dialog?.kind === 'renewals' && selectedLicense && (
         <LicenseRenewalRequestModal

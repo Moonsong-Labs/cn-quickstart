@@ -7,7 +7,7 @@ import api from '../api';
 import { Client, LoginLink, FeatureFlags } from "../openapi";
 import { Button, ButtonLink } from '../components/Button';
 import { Input, Label } from '../components/Form';
-import { Page, PageBody } from '../components/Page';
+import { Page } from '../components/Page';
 
 const LoginView: React.FC = () => {
     const [loginLinks, setLoginLinks] = useState<LoginLink[]>([]);
@@ -43,52 +43,50 @@ const LoginView: React.FC = () => {
 
     return (
         <Page title={isOAuth2 ? 'Login with OAuth 2.0' : 'Login'}>
-            <PageBody>
-                {isOAuth2 ? (
-                    <ul className="flex max-w-sm flex-col gap-2">
-                        {loginLinks.map((link) => (
-                            <li
-                                key={link.url}
-                                className="grid"
-                            >
-                                <ButtonLink
-                                    size="lg"
-                                    href={link.url}
-                                >
-                                    {link.name}
-                                </ButtonLink>
-                            </li>
-                        ))}
-                    </ul>
-                ) : (
-                    <form
-                        name="f"
-                        action="login/shared-secret"
-                        method="POST"
-                        className="flex max-w-md items-end gap-3"
-                    >
-                        <div className="flex flex-1 flex-col gap-1">
-                            <Label htmlFor="username">User:</Label>
-                            <Input
-                                type="text"
-                                id="username"
-                                name="username"
-                            />
-                        </div>
-                        <Button
-                            type="submit"
-                            name="submit"
-                            variant="primary"
+            {isOAuth2 ? (
+                <ul className="flex max-w-sm flex-col gap-2">
+                    {loginLinks.map((link) => (
+                        <li
+                            key={link.url}
+                            className="grid"
                         >
-                            Sign in
-                        </Button>
-                    </form>
-                )}
-                <div className="mt-6 text-sm text-muted-foreground">
-                    <div>AppProvider user: app-provider{isOAuth2 && ', password: abc123'}</div>
-                    <div>AppUser user: app-user{isOAuth2 && ', password: abc123'}</div>
-                </div>
-            </PageBody>
+                            <ButtonLink
+                                size="lg"
+                                href={link.url}
+                            >
+                                {link.name}
+                            </ButtonLink>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <form
+                    name="f"
+                    action="login/shared-secret"
+                    method="POST"
+                    className="flex max-w-md items-end gap-3"
+                >
+                    <div className="flex flex-1 flex-col gap-1">
+                        <Label htmlFor="username">User:</Label>
+                        <Input
+                            type="text"
+                            id="username"
+                            name="username"
+                        />
+                    </div>
+                    <Button
+                        type="submit"
+                        name="submit"
+                        variant="primary"
+                    >
+                        Sign in
+                    </Button>
+                </form>
+            )}
+            <div className="mt-6 text-sm text-muted-foreground">
+                <div>AppProvider user: app-provider{isOAuth2 && ', password: abc123'}</div>
+                <div>AppUser user: app-user{isOAuth2 && ', password: abc123'}</div>
+            </div>
         </Page>
     );
 }
