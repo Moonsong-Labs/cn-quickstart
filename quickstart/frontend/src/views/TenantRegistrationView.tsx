@@ -224,19 +224,19 @@ const TenantRegistrationView: React.FC = () => {
                     <tbody>
                         {registrations.map((registration, index) => (
                             <tr key={index}>
-                                <Td overflow="nowrap">{registration.tenantId}</Td>
-                                <Td overflow="nowrap">{registration.partyId}</Td>
+                                <Td truncate>{registration.tenantId}</Td>
+                                <Td truncate>{registration.partyId}</Td>
                                 {featureFlags?.authMode === 'oauth2' && (
                                     <>
-                                        <Td overflow="nowrap">{registration.clientId}</Td>
-                                        <Td overflow="nowrap">{registration.issuerUrl}</Td>
+                                        <Td truncate>{registration.clientId}</Td>
+                                        <Td truncate>{registration.issuerUrl}</Td>
                                     </>
                                 )}
-                                <Td overflow="nowrap">{registration.walletUrl}</Td>
+                                <Td truncate>{registration.walletUrl}</Td>
                                 {featureFlags?.authMode === 'shared-secret' && (
-                                    <Td overflow="nowrap">{registration.users}</Td>
+                                    <Td truncate>{registration.users}</Td>
                                 )}
-                                <Td overflow="nowrap">
+                                <Td>
                                     <Button
                                         variant="danger"
                                         disabled={registration.internal}

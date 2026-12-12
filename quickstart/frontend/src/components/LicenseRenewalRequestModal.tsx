@@ -107,20 +107,20 @@ export default function LicenseRenewalRequestModal({
             {license.renewalRequests?.map((renewal) => (
               <tr key={renewal.contractId}>
                 <Td
-                  overflow="truncate"
+                  truncate
                   data-testid="renewal-contract-id"
                 >
                   {renewal.contractId}
                 </Td>
                 <Td
-                  overflow="truncate"
+                  truncate
                   data-testid="renewal-request-id"
                 >
                   {renewal.requestId}
                 </Td>
-                <Td overflow="truncate">{formatDateTime(renewal.requestedAt)}</Td>
-                <Td overflow="truncate">{renewal.licenseExtensionDuration}</Td>
-                <Td overflow="truncate">{renewal.licenseFeeAmount}</Td>
+                <Td truncate>{formatDateTime(renewal.requestedAt)}</Td>
+                <Td truncate>{renewal.licenseExtensionDuration}</Td>
+                <Td truncate>{renewal.licenseFeeAmount}</Td>
                 <Td>
                   <DeadlineDate
                     date={formatDateTime(renewal.prepareUntil)}
@@ -135,8 +135,8 @@ export default function LicenseRenewalRequestModal({
                   {/* TODO https://github.com/digital-asset/cn-quickstart/issues/239
                        date component and remove server side computation of settleDeadlinePassed */}
                 </Td>
-                <Td overflow="truncate">{renewal.description}</Td>
-                <Td overflow="truncate">{makeStatus(renewal)}</Td>
+                <Td truncate>{renewal.description}</Td>
+                <Td truncate>{makeStatus(renewal)}</Td>
                 <Td>
                   <div className="flex flex-wrap items-center gap-2">
                     {isAdmin && !renewal.settleDeadlinePassed && renewal.allocationCid && (

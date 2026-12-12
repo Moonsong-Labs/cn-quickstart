@@ -6,20 +6,8 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 /** How a button reads: the main action, a neutral one, or one that removes something. */
 export type ButtonVariant = 'primary' | 'secondary' | 'danger';
 
-export type ButtonSize = 'md' | 'lg';
-
-interface ButtonStyle {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-}
-
 const BASE =
   'inline-flex cursor-pointer items-center justify-center rounded-lg border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50';
-
-const SIZE: Record<ButtonSize, string> = {
-  md: 'px-4 py-2 text-sm',
-  lg: 'px-6 py-2.5 text-base',
-};
 
 const VARIANT: Record<ButtonVariant, string> = {
   primary: 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover',
@@ -27,36 +15,27 @@ const VARIANT: Record<ButtonVariant, string> = {
   danger: 'border-danger-border bg-background text-danger hover:bg-danger-subtle',
 };
 
-function buttonClassName({ variant = 'secondary', size = 'md' }: ButtonStyle) {
-  return `${BASE} ${SIZE[size]} ${VARIANT[variant]}`;
-}
-
-type ButtonProps = ButtonStyle & Omit<ComponentPropsWithoutRef<'button'>, 'className'>;
+type ButtonProps = Omit<ComponentPropsWithoutRef<'button'>, 'className'> & {
+  variant?: ButtonVariant;
+};
 
 /** A button in one of the app's variants. It defaults to `type="button"`, so it submits a form only when asked to. */
-export function Button({ variant, size, type = 'button', ...props }: ButtonProps) {
+export function Button({ variant = 'secondary', type = 'button', ...props }: ButtonProps) {
   return (
     <button
       {...props}
       type={type}
-      className={buttonClassName({ variant, size })}
+      className={`${BASE} px-4 py-2 text-sm ${VARIANT[variant]}`}
     />
   );
 }
 
-type ButtonLinkProps = ButtonStyle &
-  Omit<ComponentPropsWithoutRef<'a'>, 'className' | 'href' | 'children'> & {
-    href: string;
-    children: ReactNode;
-  };
-
-/** A link that looks like a button, for navigation that leaves the app, such as a sign-in redirect. */
-export function ButtonLink({ variant, size, href, children, ...props }: ButtonLinkProps) {
+/** A link that looks like a large button, for navigation that leaves the app, such as a sign-in redirect. */
+export function ButtonLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
-      {...props}
       href={href}
-      className={buttonClassName({ variant, size })}
+      className={`${BASE} px-6 py-2.5 text-base ${VARIANT.secondary}`}
     >
       {children}
     </a>

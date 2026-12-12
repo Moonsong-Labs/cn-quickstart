@@ -49,11 +49,11 @@ const AppInstallsView: React.FC = () => {
         <tbody>
           {unifiedInstalls.map((item: AppInstallUnified) => (
             <tr key={item.contractId}>
-              <Td overflow="truncate">{item.contractId}</Td>
-              {user?.isAdmin && <Td overflow="truncate">{item.user}</Td>}
+              <Td truncate>{item.contractId}</Td>
+              {user?.isAdmin && <Td truncate>{item.user}</Td>}
               <Td data-testid="num-licenses">{item.numLicensesCreated}</Td>
-              <Td overflow="truncate">{item.meta ? JSON.stringify(item.meta.data) : '{}'}</Td>
-              <Td overflow="truncate">
+              <Td truncate>{item.meta ? JSON.stringify(item.meta.data) : '{}'}</Td>
+              <Td truncate>
                 {item.status === 'REQUEST' ? 'AWAITING_ACCEPTANCE' : 'ACCEPTED'}
               </Td>
               <Td>

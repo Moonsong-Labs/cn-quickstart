@@ -89,22 +89,22 @@ const LicensesView: React.FC = () => {
         <tbody>
           {licenses.map((license) => (
             <tr key={license.contractId}>
-              <Td overflow="truncate">{license.contractId}</Td>
-              {user?.isAdmin && <Td overflow="truncate">{license.user}</Td>}
+              <Td truncate>{license.contractId}</Td>
+              {user?.isAdmin && <Td truncate>{license.user}</Td>}
               <Td>
                 <DeadlineDate
                   date={formatDateTime(license.expiresAt)}
                   passed={license.isExpired}
                 />
               </Td>
-              <Td overflow="truncate">{license.licenseNum}</Td>
-              <Td overflow="truncate">
+              <Td truncate>{license.licenseNum}</Td>
+              <Td truncate>
                 {license.renewalRequests?.filter((r) => !r.allocationCid).length || 0}
               </Td>
-              <Td overflow="truncate">
+              <Td truncate>
                 {license.renewalRequests?.filter((r) => r.allocationCid).length || 0}
               </Td>
-              <Td overflow="truncate">{license.isExpired ? 'EXPIRED' : 'ACTIVE'}</Td>
+              <Td truncate>{license.isExpired ? 'EXPIRED' : 'ACTIVE'}</Td>
               <Td>
                 <div className="flex items-center gap-2">
                   {(isAdmin || (license.renewalRequests?.length ?? 0) > 0) && (

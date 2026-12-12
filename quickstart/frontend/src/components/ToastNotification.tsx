@@ -12,29 +12,24 @@ const toastRoot = document.getElementById('toast-root')!;
 const ToastNotification: React.FC = () => {
     const { message, show, hideError } = useToast();
 
-    const isError = message.startsWith("Error:");
-    const isSuccess = message.startsWith("Success:");
+    if (!show) return null;
 
-    const background = isError ? 'bg-danger-solid' : isSuccess ? 'bg-primary' : 'bg-info-solid';
-    const heading = isError ? 'Error' : isSuccess ? 'Success' : 'Info';
+    const isError = message.startsWith('Error:');
 
     return createPortal(
-        <div className="pointer-events-none fixed inset-x-4 top-12 z-60 flex justify-center">
-            <div
-                id="liveToast"
-                role="alert"
-                aria-atomic="true"
-                className={`pointer-events-auto w-full max-w-88 overflow-hidden rounded-xl text-sm text-inverse shadow-lg ${background} ${show ? 'block' : 'hidden'}`}
-            >
-                <div className="flex items-center justify-between border-b border-inverse/20 px-4 py-2">
-                    <strong>{heading}</strong>
-                    <CloseButton
-                        tone="inverse"
-                        onClick={hideError}
-                    />
-                </div>
-                <div className="px-4 py-3 break-words">{message}</div>
+        <div
+            id="liveToast"
+            role="alert"
+            className={`fixed inset-x-4 top-12 mx-auto max-w-88 overflow-hidden rounded-xl text-sm text-inverse shadow-lg ${isError ? 'bg-danger-solid' : 'bg-primary'}`}
+        >
+            <div className="flex items-center justify-between border-b border-inverse/20 px-4 py-2">
+                <strong>{isError ? 'Error' : 'Success'}</strong>
+                <CloseButton
+                    tone="inverse"
+                    onClick={hideError}
+                />
             </div>
+            <div className="px-4 py-3 break-words">{message}</div>
         </div>,
         toastRoot,
     );

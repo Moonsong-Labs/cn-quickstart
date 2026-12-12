@@ -14,7 +14,7 @@ export function Table({ layout = 'auto', ...props }: TableProps) {
     <div className="overflow-x-auto">
       <table
         {...props}
-        className={`w-full border-collapse text-sm ${layout === 'fixed' ? 'table-fixed' : 'table-auto'}`}
+        className={`w-full text-sm ${layout === 'fixed' ? 'table-fixed' : 'table-auto'}`}
       />
     </div>
   );
@@ -30,23 +30,17 @@ export function Th(props: Omit<ComponentPropsWithoutRef<'th'>, 'className'>) {
   );
 }
 
-const OVERFLOW = {
-  wrap: '',
-  nowrap: 'whitespace-nowrap',
-  truncate: 'truncate',
-};
-
 type TdProps = Omit<ComponentPropsWithoutRef<'td'>, 'className'> & {
-  /** How a value wider than its column fits: it wraps, stays on one line, or ends with an ellipsis. */
-  overflow?: keyof typeof OVERFLOW;
+  /** Keeps the value on one line. In a `fixed` table, a value wider than its column ends with an ellipsis. */
+  truncate?: boolean;
 };
 
-/** A body cell. It passes its other props to the native `td`, and `overflow` defaults to `wrap`. */
-export function Td({ overflow = 'wrap', ...props }: TdProps) {
+/** A body cell. Its value wraps unless `truncate` is set. */
+export function Td({ truncate, ...props }: TdProps) {
   return (
     <td
       {...props}
-      className={`border-b border-border px-2 py-2 align-middle ${OVERFLOW[overflow]}`}
+      className={`border-b border-border px-2 py-2 ${truncate ? 'truncate' : ''}`}
     />
   );
 }

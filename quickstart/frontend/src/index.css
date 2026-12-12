@@ -3,12 +3,6 @@
 
 @import "tailwindcss";
 
-@theme {
-  --color-brand-600: #1f7d58;
-  --color-brand-700: #1a6b4b;
-  --color-brand-800: #15573d;
-}
-
 /* Components use only these semantic colors, so a theme change stays in this file. */
 @theme inline {
   --color-background: var(--color-white);
@@ -28,16 +22,15 @@
   --color-border: var(--color-neutral-200);
   --color-border-strong: var(--color-neutral-300);
 
-  --color-primary: var(--color-brand-700);
-  --color-primary-hover: var(--color-brand-800);
+  --color-primary: #1a6b4b;
+  --color-primary-hover: #15573d;
   --color-primary-foreground: var(--color-white);
-  --color-ring: var(--color-brand-600);
+  --color-ring: #1f7d58;
 
   --color-danger: var(--color-red-700);
   --color-danger-border: var(--color-red-300);
   --color-danger-subtle: var(--color-red-50);
   --color-danger-solid: var(--color-red-600);
-  --color-info-solid: var(--color-sky-600);
 }
 
 @layer base {
@@ -46,7 +39,7 @@
   }
 
   code {
-    @apply rounded-md bg-muted px-1.5 py-0.5 text-foreground box-decoration-clone;
+    @apply rounded-md bg-muted px-1.5 py-0.5 box-decoration-clone;
   }
 
   :is(a, button):focus-visible {

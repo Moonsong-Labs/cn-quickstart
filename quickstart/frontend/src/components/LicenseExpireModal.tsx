@@ -23,7 +23,6 @@ export default function LicenseArchiveModal({
       onConfirm={() => {
         if (expireDescription.trim()) onArchive(expireDescription);
       }}
-      size="lg"
       confirmVariant="danger"
       confirmButtonLabel="Archive"
     >
