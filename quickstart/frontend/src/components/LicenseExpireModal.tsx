@@ -18,7 +18,6 @@ export default function LicenseArchiveModal({
 
   return (
     <Modal
-      show
       title="Archive License"
       onClose={onClose}
       onConfirm={() => {

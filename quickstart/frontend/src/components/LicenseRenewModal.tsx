@@ -25,7 +25,7 @@ const defaultData: RenewData = {
 
 type Props = {
   show: boolean;
-  license: License | null;
+  license: License;
   onClose: () => void;
   onIssueRenewal: (request: LicenseRenewRequest) => Promise<void> | void;
 };
@@ -56,9 +56,10 @@ export default function LicenseRenewModal({
     onIssueRenewal(request);
   };
 
+  if (!show) return null;
+
   return (
     <Modal
-      show={show}
       title="Renew License"
       confirmButtonLabel="Issue License Renewal Request"
       confirmVariant="primary"
@@ -70,11 +71,11 @@ export default function LicenseRenewModal({
       <div className="flex flex-col gap-6">
         <div>
           <div>
-            <strong>License Contract ID:</strong> {license?.contractId.substring(0, 24)}...
+            <strong>License Contract ID:</strong> {license.contractId.substring(0, 24)}...
           </div>
           <div>
-            <strong>Expires at:</strong> {formatDateTime(license?.expiresAt)}
-            {license?.isExpired && <OverdueMark />}
+            <strong>Expires at:</strong> {formatDateTime(license.expiresAt)}
+            {license.isExpired && <OverdueMark />}
           </div>
         </div>
         <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-[10rem_1fr] sm:items-center">

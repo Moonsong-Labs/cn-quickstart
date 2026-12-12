@@ -62,7 +62,6 @@ export default function LicenseRenewalRequestModal({
 
   return (
     <Modal
-      show
       title="License Renewal Requests"
       onClose={onClose}
       size="xl"
