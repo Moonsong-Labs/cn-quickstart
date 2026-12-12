@@ -11,7 +11,7 @@ type TableProps = Omit<ComponentPropsWithoutRef<'table'>, 'className'> & {
 /** A data table. It scrolls sideways when its columns are wider than its container. */
 export function Table({ layout = 'auto', ...props }: TableProps) {
   return (
-    <div className="relative overflow-x-auto">
+    <div className="overflow-x-auto">
       <table
         {...props}
         className={`w-full border-collapse text-sm ${layout === 'fixed' ? 'table-fixed' : 'table-auto'}`}
