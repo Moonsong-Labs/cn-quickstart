@@ -19,7 +19,7 @@ export function CloseButton({
       type="button"
       aria-label="Close"
       onClick={onClick}
-      className={`focus-ring cursor-pointer rounded-md p-1 ${TONE[tone]}`}
+      className={`cursor-pointer rounded-md p-1 ${TONE[tone]}`}
     >
       <svg
         width="16"

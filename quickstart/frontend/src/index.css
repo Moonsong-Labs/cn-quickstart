@@ -48,10 +48,8 @@
   code {
     @apply rounded-md bg-muted px-1.5 py-0.5 text-foreground box-decoration-clone;
   }
-}
 
-@utility focus-ring {
-  &:focus-visible {
+  :is(a, button):focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
   }

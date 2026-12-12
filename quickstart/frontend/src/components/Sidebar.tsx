@@ -7,7 +7,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { useUserStore } from '../stores/userStore';
 
 const NAV_LINK =
-  'focus-ring flex flex-col items-center gap-1 rounded-lg py-2 text-center text-xs transition-colors lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-base';
+  'flex flex-col items-center gap-1 rounded-lg py-2 text-center text-xs transition-colors lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-base';
 
 function navLinkClass({ isActive }: { isActive: boolean }) {
   return isActive
@@ -32,7 +32,7 @@ const Sidebar: React.FC = () => {
     <aside className="sticky top-0 flex h-screen w-20 shrink-0 flex-col border-r border-border bg-sidebar px-2 py-4 lg:w-64 lg:px-4 lg:py-7">
       <Link
         to="/"
-        className="focus-ring px-3 text-center text-2xl font-extrabold tracking-tight lg:text-left"
+        className="px-3 text-center text-2xl font-extrabold tracking-tight lg:text-left"
       >
         <span
           aria-hidden="true"
@@ -90,7 +90,7 @@ const Sidebar: React.FC = () => {
               </p>
               <button
                 type="button"
-                className="focus-ring mt-1 cursor-pointer text-sm text-primary underline hover:text-primary-hover"
+                className="mt-1 cursor-pointer text-sm text-primary underline hover:text-primary-hover"
                 onClick={logout}
               >
                 Log out
@@ -101,7 +101,7 @@ const Sidebar: React.FC = () => {
           !loading && (
             <Link
               to="/login"
-              className="focus-ring font-medium text-primary hover:text-primary-hover"
+              className="font-medium text-primary hover:text-primary-hover"
             >
               Log in
             </Link>

@@ -169,7 +169,7 @@ export default function LicenseRenewalRequestModal({
                         href={`${userWallet}/allocations`}
                         target="_blank"
                         rel="noopener"
-                        className="focus-ring font-medium text-primary underline hover:text-primary-hover"
+                        className="font-medium text-primary underline hover:text-primary-hover"
                       >
                         wallet
                       </a>

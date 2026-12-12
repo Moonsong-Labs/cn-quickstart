@@ -14,7 +14,7 @@ interface ButtonStyle {
 }
 
 const BASE =
-  'focus-ring inline-flex cursor-pointer items-center justify-center rounded-lg border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex cursor-pointer items-center justify-center rounded-lg border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 
 const SIZE: Record<ButtonSize, string> = {
   md: 'px-4 py-2 text-sm',
