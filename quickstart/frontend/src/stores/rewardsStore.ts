@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import { isAxiosError } from 'axios';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api';
 import type { AppRewards, Client } from '../openapi.d.ts';
 
@@ -22,15 +22,23 @@ export type RewardsState =
 
 /**
  * Fetches the App Provider's rewards on mount and every `REFRESH_MS` after that, and stops when the page unmounts.
- * A 404 means the backend doesn't serve rewards. A failed refresh keeps the last rewards on screen.
+ * A 404 means the backend doesn't serve rewards. A failed refresh keeps the last rewards on screen. A refresh
+ * is skipped while the previous request is still running, so an older answer never replaces a newer one.
  */
 export function useRewards(): RewardsState {
+  /** What the page shows, replaced by each answer. */
   const [state, setState] = useState<RewardsState>({ kind: 'loading' });
+  /** True while a request is running. */
+  const inFlight = useRef(false);
 
   /** Asks the backend once and records the answer. Keeps `ready` data when a later request fails. */
   const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     try {
+      /** The typed API client, created once by `api`. */
       const client: Client = await api.getClient();
+      /** The backend's answer. Anything but 2xx throws. */
       const response = await client.getAppRewards();
       setState({ kind: 'ready', rewards: response.data });
     } catch (error) {
@@ -43,11 +51,14 @@ export function useRewards(): RewardsState {
         (isAxiosError(error) && (error.response?.data as { message?: string })?.message) ||
         'The backend could not load the rewards.';
       setState((previous) => (previous.kind === 'ready' ? previous : { kind: 'error', message }));
+    } finally {
+      inFlight.current = false;
     }
   }, []);
 
   useEffect(() => {
     void load();
+    /** The refresh timer, cleared when the page unmounts. */
     const intervalId = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(intervalId);
   }, [load]);
