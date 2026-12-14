@@ -5,11 +5,15 @@ import { loadConfig } from './config/env.ts';
 import { readPostgresConfig } from './config/postgres.ts';
 import { connectLedger } from './integrations/ledger/connect.ts';
 import { LedgerApiError } from './integrations/ledger/error.ts';
+import { createScanClient } from './integrations/scan/client.ts';
 import { createTokenRegistry } from './integrations/token-registry/client.ts';
+import { createCouponReader } from './modules/rewards/coupons.ts';
+import { createUpdateReader } from './modules/rewards/ledger.ts';
 
 /**
  * Loads configuration, connects to the Ledger, and verifies that the authenticated user
  * matches LEDGER_API_USER_ID and is active before building the app. Any failure rejects.
+ * With SCAN_URL set, it also wires the rewards page to Scan, the ledger and PQS. Without it, the page answers 503.
  */
 export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   const config = loadConfig(env);
@@ -35,7 +39,21 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
       .catch((cause: unknown) => {
         throw new Error('Failed to verify PQS database', { cause });
       });
-    return { app: createApp({ ledger, application, pqs, registry }, config), config, pqs };
+    const provider = application.appProvider.partyId;
+    const rewards =
+      env.SCAN_URL === undefined
+        ? undefined
+        : {
+            scan: createScanClient(env),
+            readUpdate: createUpdateReader(ledger, provider),
+            listCoupons: createCouponReader(pqs, provider),
+          };
+    if (!rewards) console.warn('SCAN_URL is not set, so the rewards page will answer 503');
+    return {
+      app: createApp({ ledger, application, pqs, registry, rewards }, config),
+      config,
+      pqs,
+    };
   } catch (error) {
     await pqs.end();
     throw error;
