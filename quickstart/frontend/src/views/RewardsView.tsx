@@ -6,16 +6,15 @@ import type { ReactNode } from 'react';
 import { Badge } from '../components/Badge';
 import { Page, PageBody } from '../components/Page';
 import { Table, Td, Th } from '../components/Table';
-import {
-  type AppRewards,
-  MOCK_REWARDS,
-  type RewardRole,
-  type RoundStatus,
-} from '../stores/rewardsMock';
+import type { AppRewards, RewardActivity, RewardRound } from '../openapi.d.ts';
+import { useRewards } from '../stores/rewardsStore';
 import { formatDateTime } from '../utils/format';
 
 /** Badge text and tone for each part the App Provider can play in a transaction. */
-const ROLE: Record<RewardRole, { label: string; tone: 'success' | 'primary' | 'neutral' }> = {
+const ROLE: Record<
+  RewardActivity['role'],
+  { label: string; tone: 'success' | 'primary' | 'neutral' }
+> = {
   submitted: { label: 'Submitted', tone: 'success' },
   confirmed: { label: 'Confirmed', tone: 'primary' },
   observed: { label: 'Observed', tone: 'neutral' },
@@ -23,13 +22,14 @@ const ROLE: Record<RewardRole, { label: string; tone: 'success' | 'primary' | 'n
 
 /** Badge text and tone for each stage of a round. */
 const ROUND: Record<
-  RoundStatus,
+  RewardRound['status'],
   { label: string; tone: 'success' | 'primary' | 'neutral' | 'warning' }
 > = {
   open: { label: 'Counting', tone: 'neutral' },
   closed: { label: 'Waiting for coupon', tone: 'warning' },
   coupon: { label: 'Coupon issued', tone: 'primary' },
   minted: { label: 'Minted', tone: 'success' },
+  expired: { label: 'Coupon expired', tone: 'neutral' },
 };
 
 /** A byte count with thousands separators and a unit, such as `6,120 B`. */
@@ -51,12 +51,11 @@ function formatRoundLength(seconds: number): string {
 
 /**
  * The App Provider's Featured App Rewards: whether it can earn, which licensing transactions earned and why,
- * and how each round's traffic became Canton Coin. It shows sample data, under a notice that says so,
- * until the backend endpoint exists.
+ * and how each round's traffic became Canton Coin. It refreshes while open. With the Java backend, which has
+ * no rewards endpoint, it explains how to switch instead. The explanation of how earning works shows in every state.
  */
 const RewardsView: React.FC = () => {
-  /** The data on screen. Sample data for now. */
-  const rewards: AppRewards = MOCK_REWARDS;
+  const state = useRewards();
 
   return (
     <Page
@@ -65,22 +64,37 @@ const RewardsView: React.FC = () => {
     >
       <PageBody>
         <div className="flex max-w-6xl flex-col gap-10">
-          <p
-            role="note"
-            className="rounded-xl border border-warning bg-warning-subtle px-4 py-3 text-sm text-warning"
-          >
-            <strong>Sample data.</strong> These figures are examples, not the App Provider's
-            rewards. The backend doesn't serve rewards yet.
-          </p>
-          <Summary rewards={rewards} />
+          {state.kind === 'unsupported' && (
+            <Notice>
+              <strong>Rewards need the TypeScript backend.</strong> Set <code>BACKEND=ts</code> in{' '}
+              <code>quickstart/.env.local</code>, then run <code>pnpm qs stop</code> and{' '}
+              <code>pnpm qs start</code>.
+            </Notice>
+          )}
+          {state.kind === 'error' && <Notice>{state.message}</Notice>}
+          {state.kind === 'ready' && <Summary rewards={state.rewards} />}
           <HowItWorks />
-          <ActivitySection rewards={rewards} />
-          <RoundsSection rewards={rewards} />
+          {state.kind === 'ready' && (
+            <>
+              <ActivitySection rewards={state.rewards} />
+              <RoundsSection rewards={state.rewards} />
+            </>
+          )}
         </div>
       </PageBody>
     </Page>
   );
 };
+
+/** A highlighted message at the top of the page, for a missing endpoint or a failed request. */
+const Notice: React.FC<{ children: ReactNode }> = ({ children }) => (
+  <p
+    role="note"
+    className="rounded-xl border border-warning bg-warning-subtle px-4 py-3 text-sm text-warning"
+  >
+    {children}
+  </p>
+);
 
 /** Three tiles: whether the App Provider is featured, how long a round lasts, and the CC minted so far. */
 const Summary: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
@@ -100,9 +114,9 @@ const Summary: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
       detail="Traffic is counted per round."
     />
     <Tile
-      label="Minted so far"
+      label="Minted"
       value={formatCc(rewards.mintedCc)}
-      detail="In the App Provider's wallet."
+      detail={`From the rounds below, in the last ${rewards.windowMinutes} minutes.`}
     />
   </div>
 );
@@ -169,42 +183,51 @@ const Step: React.FC<{ n: number; title: string; text: string }> = ({ n, title, 
 const ActivitySection: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
   <Section
     title="Licensing transactions"
-    intro="Your transactions are private. Scan sees their traffic but not their contents, so the backend names each one from the App Provider's own ledger."
+    intro={`The last ${rewards.windowMinutes} minutes. Your transactions are private: Scan sees their traffic but not their contents, so the backend names each one from the App Provider's own ledger.`}
   >
-    <Table>
-      <thead>
-        <tr>
-          <Th>Time</Th>
-          <Th>Step</Th>
-          <Th>Submitted by</Th>
-          <Th>App Provider</Th>
-          <Th>Traffic counted</Th>
-          <Th>Round</Th>
-        </tr>
-      </thead>
-      <tbody>
-        {rewards.activity.map((activity) => (
-          <tr key={activity.updateId}>
-            <Td overflow="nowrap">{formatDateTime(activity.recordTime)}</Td>
-            <Td>{activity.action}</Td>
-            <Td overflow="nowrap">{activity.submitter}</Td>
-            <Td>
-              <Badge tone={ROLE[activity.role].tone}>{ROLE[activity.role].label}</Badge>
-            </Td>
-            <Td overflow="nowrap">
-              {activity.providerBytes === 0 ? (
-                <span className="text-muted-foreground">None</span>
-              ) : (
-                formatBytes(activity.providerBytes)
-              )}
-            </Td>
-            <Td overflow="nowrap">
-              {activity.round ?? <span className="text-muted-foreground">-</span>}
-            </Td>
+    {rewards.activity.length === 0 ? (
+      <Empty>
+        No licensing transactions yet. Accept an install request or create a license, and it shows
+        up here within a few seconds.
+      </Empty>
+    ) : (
+      <Table>
+        <thead>
+          <tr>
+            <Th>Time</Th>
+            <Th>Step</Th>
+            <Th>Submitted by</Th>
+            <Th>App Provider</Th>
+            <Th>Traffic counted</Th>
+            <Th>Round</Th>
           </tr>
-        ))}
-      </tbody>
-    </Table>
+        </thead>
+        <tbody>
+          {rewards.activity.map((activity) => (
+            <tr key={activity.updateId}>
+              <Td overflow="nowrap">{formatDateTime(activity.recordTime)}</Td>
+              <Td>{activity.action}</Td>
+              <Td overflow="nowrap">{activity.submitter}</Td>
+              <Td>
+                <Badge tone={ROLE[activity.role].tone}>{ROLE[activity.role].label}</Badge>
+              </Td>
+              <Td overflow="nowrap">
+                {activity.providerBytes === 0 ? (
+                  <span className="text-muted-foreground">
+                    {activity.role === 'observed' ? 'None' : 'Not counted *'}
+                  </span>
+                ) : (
+                  formatBytes(activity.providerBytes)
+                )}
+              </Td>
+              <Td overflow="nowrap">
+                {activity.round ?? <span className="text-muted-foreground">-</span>}
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    )}
     <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
       <Legend kind="submitted">The App Provider earns for all of the traffic.</Legend>
       <Legend kind="confirmed">
@@ -212,11 +235,22 @@ const ActivitySection: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
       </Legend>
       <Legend kind="observed">The App Provider only sees it, so it earns nothing.</Legend>
     </dl>
+    {rewards.activity.some(
+      (activity) => activity.role !== 'observed' && activity.providerBytes === 0,
+    ) && (
+      <p className="mt-3 text-sm text-muted-foreground">
+        * A new network counts nothing in its first three rounds (0, 1 and 2), and a round counts
+        nothing from before the app became featured.
+      </p>
+    )}
   </Section>
 );
 
 /** One entry of the role legend under the transactions table. */
-const Legend: React.FC<{ kind: RewardRole; children: ReactNode }> = ({ kind, children }) => (
+const Legend: React.FC<{ kind: RewardActivity['role']; children: ReactNode }> = ({
+  kind,
+  children,
+}) => (
   <div className="flex items-start gap-2">
     <dt>
       <Badge tone={ROLE[kind].tone}>{ROLE[kind].label}</Badge>
@@ -231,44 +265,56 @@ const RoundsSection: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
     title="Rounds"
     intro="The validator also sends background transactions, and these earn too. So a round counts more traffic than the licensing steps alone."
   >
-    <Table>
-      <thead>
-        <tr>
-          <Th>Round</Th>
-          <Th>Licensing traffic</Th>
-          <Th>All traffic</Th>
-          <Th>Status</Th>
-          <Th>Reward</Th>
-        </tr>
-      </thead>
-      <tbody>
-        {rewards.rounds.map((round) => (
-          <tr key={round.round}>
-            <Td overflow="nowrap">{round.round}</Td>
-            <Td overflow="nowrap">{formatBytes(round.licensingBytes)}</Td>
-            <Td overflow="nowrap">{formatBytes(round.providerBytes)}</Td>
-            <Td>
-              <Badge tone={ROUND[round.status].tone}>{ROUND[round.status].label}</Badge>
-            </Td>
-            <Td overflow="nowrap">
-              {round.amountCc ? (
-                <>
-                  {formatCc(round.amountCc)}
-                  {round.expiresAt && (
-                    <span className="ml-2 text-muted-foreground">
-                      expires {formatDateTime(round.expiresAt)}
-                    </span>
-                  )}
-                </>
-              ) : (
-                <span className="text-muted-foreground">-</span>
-              )}
-            </Td>
+    {rewards.rounds.length === 0 ? (
+      <Empty>
+        No traffic counted for the App Provider yet. A new network counts nothing for its first
+        three rounds.
+      </Empty>
+    ) : (
+      <Table>
+        <thead>
+          <tr>
+            <Th>Round</Th>
+            <Th>Licensing traffic</Th>
+            <Th>All traffic</Th>
+            <Th>Status</Th>
+            <Th>Reward</Th>
           </tr>
-        ))}
-      </tbody>
-    </Table>
+        </thead>
+        <tbody>
+          {rewards.rounds.map((round) => (
+            <tr key={round.round}>
+              <Td overflow="nowrap">{round.round}</Td>
+              <Td overflow="nowrap">{formatBytes(round.licensingBytes)}</Td>
+              <Td overflow="nowrap">{formatBytes(round.providerBytes)}</Td>
+              <Td>
+                <Badge tone={ROUND[round.status].tone}>{ROUND[round.status].label}</Badge>
+              </Td>
+              <Td overflow="nowrap">
+                {round.amountCc ? (
+                  <>
+                    {formatCc(round.amountCc)}
+                    {round.expiresAt && (
+                      <span className="ml-2 text-muted-foreground">
+                        expires {formatDateTime(round.expiresAt)}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">-</span>
+                )}
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    )}
   </Section>
+);
+
+/** The line a section shows instead of an empty table. */
+const Empty: React.FC<{ children: ReactNode }> = ({ children }) => (
+  <p className="rounded-xl bg-muted-subtle px-4 py-3 text-sm text-muted-foreground">{children}</p>
 );
 
 /** A titled block of the page with one line of explanation above its content. */
