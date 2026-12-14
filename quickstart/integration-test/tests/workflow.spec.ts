@@ -262,6 +262,7 @@ test.describe('AppInstall and Licensing workflow', () => {
     });
 
     await test.step('AppProvider sees each licensing step on the Rewards page', async () => {
+      /** The Rewards page, opened as the App Provider. */
       const rewards = provider.rewards;
       await rewards.goto();
       // Only the TypeScript backend serves rewards. CI sets BACKEND for each backend's job.

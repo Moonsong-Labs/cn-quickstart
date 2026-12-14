@@ -4,10 +4,12 @@
 import { expect, type Page } from '@playwright/test';
 import { REWARDS_URL } from '../../tests/global.ts';
 
-/** The App Provider's Rewards page. */
+/** Opens the Rewards page and checks what it lists, as the App Provider who is logged in on `page`. */
 export default class Rewards {
+  /** The browser page the checks run in. */
   page: Page;
 
+  /** Works in `page`, which must already be logged in. */
   constructor(page: Page) {
     this.page = page;
   }
@@ -28,6 +30,7 @@ export default class Rewards {
     step: string,
     role: 'Submitted' | 'Confirmed' | 'Observed',
   ): Promise<void> {
+    /** The first table row that names both the step and the role. */
     const row = this.page
       .getByRole('row')
       .filter({ hasText: step })

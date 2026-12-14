@@ -6,15 +6,18 @@ import Rewards from './sections/rewards.tab.ts';
 import Tenants from './sections/tenants.tab';
 import Wallet from './wallet.page.ts';
 
+/** The App Provider frontend's sections. Every section works in the same browser page. */
 export default class QS {
   loginPage: Login;
   installs: AppInstalls;
   licenses: Licenses;
+  /** The Rewards page, which only the App Provider can open. */
   rewards: Rewards;
   tenants: Tenants;
   wallet: Wallet;
   private page: Page;
 
+  /** Builds every section on `page`. */
   constructor(page: Page) {
     this.page = page;
     this.loginPage = new Login(page);
