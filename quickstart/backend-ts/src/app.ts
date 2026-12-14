@@ -5,10 +5,12 @@ import type { ApplicationConfig } from './config/application.ts';
 import { AuthMode } from './config/auth-mode.ts';
 import { type Config, loadConfig } from './config/env.ts';
 import { createApiDocumentation } from './http/plugins/openapi.ts';
+import { appInstallationRoutes } from './http/routes/app-installations.ts';
 import { featureFlagRoutes } from './http/routes/feature-flags.ts';
 import { healthRoutes } from './http/routes/health.ts';
-import { oidcRoutes } from './http/routes/oidc.ts';
-import { sharedSecretRoutes } from './http/routes/shared-secret.ts';
+import { licenseRoutes } from './http/routes/licenses.ts';
+import { createOidcAuth } from './http/routes/oidc.ts';
+import { createSharedSecretAuth } from './http/routes/shared-secret.ts';
 import type { LedgerConnection } from './integrations/ledger/connect.ts';
 import type { RenewalRegistry } from './modules/licenses/index.ts';
 
@@ -31,10 +33,15 @@ export function createApp(dependencies: AppDependencies, config: Config = loadCo
     .decorate('pqs', dependencies.pqs);
   if (config.apiDocsEnabled) app.use(createApiDocumentation());
   const { application, pqs, ledger, registry } = dependencies;
-  if (application.authMode === AuthMode.SharedSecret) {
-    app.use(sharedSecretRoutes(application.appProvider, pqs, ledger, registry));
-  } else {
-    app.use(oidcRoutes(application.appProvider, application.oidc, pqs, ledger, registry));
-  }
-  return app.use(healthRoutes).use(featureFlagRoutes(dependencies.application.authMode));
+  const { appProvider, authMode } = application;
+  const { routes, resolveCaller } =
+    authMode === AuthMode.SharedSecret
+      ? createSharedSecretAuth(appProvider)
+      : createOidcAuth(appProvider, application.oidc);
+  return app
+    .use(routes)
+    .use(appInstallationRoutes(pqs, ledger, appProvider.partyId, resolveCaller))
+    .use(licenseRoutes(pqs, ledger, appProvider.partyId, resolveCaller, registry))
+    .use(healthRoutes)
+    .use(featureFlagRoutes(authMode));
 }

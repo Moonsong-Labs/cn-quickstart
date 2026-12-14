@@ -1,16 +1,11 @@
 import { Elysia, t } from 'elysia';
 import * as oidc from 'openid-client';
-import type { Pool } from 'pg';
 import { createAdminBearerVerifier } from '../../auth/admin-bearer.ts';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import { Sessions } from '../../auth/sessions.ts';
 import type { ApplicationConfig } from '../../config/application.ts';
-import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
-import type { RenewalRegistry } from '../../modules/licenses/index.ts';
 
 import { redirectTo } from '../redirect.ts';
-import { appInstallationRoutes } from './app-installations.ts';
-import { licenseRoutes } from './licenses.ts';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants.ts';
 
 const loginLifetimeSeconds = 300;
@@ -45,12 +40,9 @@ function isLoginRejection(error: unknown): boolean {
 }
 
 /** Registers tenant login, callback, and session-backed user endpoints. */
-export function oidcRoutes(
+export function createOidcAuth(
   provider: ApplicationConfig['appProvider'],
   options: NonNullable<ApplicationConfig['oidc']>,
-  pqs: Pool,
-  ledger: LedgerConnection,
-  registry?: RenewalRegistry,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -149,12 +141,10 @@ export function oidcRoutes(
     return { kind: 'party', party: session.party, isAdmin: isAppProviderAdmin(session) };
   };
 
-  return new Elysia({ name: 'oidc' })
+  const routes = new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
-    .use(appInstallationRoutes(pqs, ledger, provider.partyId, resolveCaller))
-    .use(licenseRoutes(pqs, ledger, provider.partyId, resolveCaller, registry))
     .use(
       oidcTenantRoutes(
         registrations,
@@ -360,4 +350,6 @@ export function oidcRoutes(
       },
       { parse: 'none' },
     );
+
+  return { routes, resolveCaller };
 }

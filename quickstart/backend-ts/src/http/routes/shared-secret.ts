@@ -1,24 +1,14 @@
 import { Elysia } from 'elysia';
-import type { Pool } from 'pg';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import { Sessions } from '../../auth/sessions.ts';
 import { resolveSharedSecretUser } from '../../auth/shared-secret-user.ts';
-import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
-import type { RenewalRegistry } from '../../modules/licenses/index.ts';
 import type { SharedSecretTenant } from '../../modules/tenants/index.ts';
 
 import { redirectTo } from '../redirect.ts';
-import { appInstallationRoutes } from './app-installations.ts';
-import { licenseRoutes } from './licenses.ts';
 import { tenantRegistrationRoutes } from './tenant-registration.ts';
 
 /** Registers shared-secret login, session, and tenant administration endpoints. */
-export function sharedSecretRoutes(
-  provider: SharedSecretTenant,
-  pqs: Pool,
-  ledger: LedgerConnection,
-  registry?: RenewalRegistry,
-) {
+export function createSharedSecretAuth(provider: SharedSecretTenant) {
   /** Holds the provider and the tenants registered through the admin API. */
   const tenants = [provider];
   const sessions = new Sessions<string>();
@@ -54,7 +44,7 @@ export function sharedSecretRoutes(
     };
   };
 
-  return new Elysia({ name: 'shared-secret' })
+  const routes = new Elysia({ name: 'shared-secret' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
@@ -94,12 +84,12 @@ export function sharedSecretRoutes(
       },
       { detail: { operationId: 'getAuthenticatedUser', tags: ['Auth'] } },
     )
-    .use(appInstallationRoutes(pqs, ledger, provider.partyId, resolveCaller))
-    .use(licenseRoutes(pqs, ledger, provider.partyId, resolveCaller, registry))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID } }) => {
       sessions.invalidate(JSESSIONID.value);
       JSESSIONID.set({ value: '', path: '/', httpOnly: true, maxAge: 0 });
       return redirectTo('/');
     });
+
+  return { routes, resolveCaller };
 }
