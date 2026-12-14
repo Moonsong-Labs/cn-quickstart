@@ -55,6 +55,7 @@ function formatRoundLength(seconds: number): string {
  * no rewards endpoint, it explains how to switch instead. The explanation of how earning works shows in every state.
  */
 const RewardsView: React.FC = () => {
+  /** Decides whether the page shows a notice or the loaded rewards. Refreshes every 10 seconds. */
   const state = useRewards();
 
   return (

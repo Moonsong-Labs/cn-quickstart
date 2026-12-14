@@ -42,14 +42,14 @@ Start Quickstart and wait about 5 minutes. A new network pays nothing for its fi
 Log in to the app as `app-provider` and open **Rewards**. The page needs the TypeScript backend (`BACKEND=ts`). It shows:
 
 - whether the App Provider is featured, and how long a round lasts;
-- each licensing transaction of the last 30 minutes, with the App Provider's part in it (submitted, confirmed or observed) and the traffic it counted;
+- each licensing transaction of the last 30 minutes that the backend recognizes (the Quickstart licensing choices), with the App Provider's part in it (submitted, confirmed or observed) and the traffic it counted;
 - each round with traffic, and its coupon: waiting, issued, minted or expired.
 
 The page reads at most 5,000 Scan events. On a busy network that covers only the oldest part of the 30 minutes, and later transactions and rounds are left out.
 
 Your transactions are private, so Scan sees their traffic but not their contents. The backend matches Scan's records to the App Provider's own ledger to name each step, and reads the coupons from PQS. See [`modules/rewards`](../../../quickstart/backend-ts/src/modules/rewards/index.ts).
 
-To check the same things from a terminal, first confirm that the App Provider is featured:
+To check featured status and recent traffic from a terminal, first confirm that the App Provider is featured:
 
 ```bash
 curl -s http://scan.localhost:4000/api/scan/v0/featured-apps | jq -r '.featured_apps[].payload.provider'
