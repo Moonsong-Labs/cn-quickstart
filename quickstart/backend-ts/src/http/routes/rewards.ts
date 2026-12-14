@@ -52,7 +52,7 @@ const rewardsResponse = t.Object({
 /**
  * Serves `GET /rewards` to the App Provider. Other users get 403, and a request without a session or bearer
  * gets 401. Without `sources`, because Scan is not configured, it answers 503. A Scan, ledger or PQS failure
- * is logged by name and answers 500. Names of updates are cached for the life of the process.
+ * is logged by name and answers 500. Names of updates are cached while they stay in the window.
  */
 export function rewardRoutes(
   provider: string,
@@ -63,13 +63,14 @@ export function rewardRoutes(
     csrfCookie: unknown,
   ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
 ) {
-  /** The licensing step of each update already read. An update never changes, so entries stay. */
+  /** The licensing step of each update already read in the window. `loadRewards` drops older ones. */
   const stepCache = new Map<string, string | null>();
 
   return new Elysia({ name: 'rewards' }).get(
     rewardsPath,
     async ({ request, cookie: { JSESSIONID, 'XSRF-TOKEN': csrf }, set, status }) => {
       set.headers['cache-control'] = 'no-store';
+      /** 200 for the App Provider, otherwise the status to answer with. */
       const access = await authorizeAppProvider(request, JSESSIONID.value, csrf?.value);
       if (access !== 200) {
         set.headers['content-type'] = problemMediaType;

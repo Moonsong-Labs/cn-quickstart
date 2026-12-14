@@ -7,15 +7,18 @@
  * `SCAN_ALLOW_HTTP=true`, as on LocalNet.
  */
 export function readScanUrl(env: NodeJS.ProcessEnv = process.env): URL {
+  /** `SCAN_URL` without surrounding spaces. Empty or missing is refused. */
   const endpoint = env.SCAN_URL?.trim();
   if (!endpoint) throw new Error('SCAN_URL is required for the rewards page');
 
+  /** The parsed URL, or null when `SCAN_URL` is not a URL. */
   const url = URL.parse(endpoint);
   if (!url || !/^https?:\/\//i.test(endpoint))
     throw new Error('SCAN_URL must be an absolute HTTP or HTTPS URL');
   if (url.username || url.password || endpoint.includes('?') || endpoint.includes('#'))
     throw new Error('SCAN_URL must not contain credentials, a query, or a fragment');
 
+  /** `'true'` allows plain HTTP. Defaults to `'false'`; any other value is refused. */
   const allowHttp = env.SCAN_ALLOW_HTTP ?? 'false';
   if (allowHttp !== 'true' && allowHttp !== 'false')
     throw new Error('SCAN_ALLOW_HTTP must be true or false');

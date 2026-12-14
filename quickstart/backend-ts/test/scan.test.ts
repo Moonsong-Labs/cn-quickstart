@@ -56,6 +56,12 @@ test('getRewardConfig reads the tick and the minting version', async () => {
                 tickDuration: { microseconds: '60000000' },
                 ...(rewardConfig !== undefined && { rewardConfig }),
               },
+              futureValues: [
+                {
+                  _1: '2026-12-14T12:00:00Z',
+                  _2: { tickDuration: { microseconds: '120000000' } },
+                },
+              ],
             },
           },
         },
@@ -68,21 +74,35 @@ test('getRewardConfig reads the tick and the minting version', async () => {
   ]);
   const scan = createScanClient(env, fetchRequest);
 
-  expect(await scan.getRewardConfig()).toEqual({ roundSeconds: 60, trafficBased: true });
-  expect(await scan.getRewardConfig()).toEqual({ roundSeconds: 60, trafficBased: false });
+  /** Before the scheduled change starts. */
+  const before = new Date('2026-12-14T11:00:00Z');
+  expect(await scan.getRewardConfig(before)).toEqual({ roundSeconds: 60, trafficBased: true });
+  expect(await scan.getRewardConfig(new Date('2026-12-14T13:00:00Z'))).toEqual({
+    roundSeconds: 120,
+    trafficBased: false,
+  });
 });
 
-test('listEventsSince pages from the last record time until a short page', async () => {
-  /** An event recorded at `time`. */
-  const event = (time: string) => ({
-    verdict: { update_id: time, record_time: time, submitting_parties: [] },
+test('listEventsSince pages from the last event until a short page', async () => {
+  /** An event with a verdict, recorded at `time` in `migration`. */
+  const event = (time: string, migration = 0) => ({
+    verdict: {
+      update_id: time,
+      migration_id: migration,
+      record_time: time,
+      submitting_parties: [],
+    },
   });
-  const full = Array.from({ length: 500 }, (_, index) =>
-    event(`2026-12-14T16:00:${String(index % 60).padStart(2, '0')}Z`),
-  );
+  /** A full page that ends with an update that has no verdict, in migration 1. */
+  const full = [
+    ...Array.from({ length: 499 }, (_, index) =>
+      event(`2026-12-14T16:00:${String(index % 60).padStart(2, '0')}Z`),
+    ),
+    { update: { migration_id: 1, record_time: '2026-12-14T16:01:00Z' }, verdict: null },
+  ];
   const { requests, fetchRequest } = fakeFetch([
     { body: { events: full } },
-    { body: { events: [event('2026-12-14T16:05:00Z')] } },
+    { body: { events: [event('2026-12-14T16:05:00Z', 1)] } },
   ]);
   const scan = createScanClient(env, fetchRequest);
 
@@ -96,7 +116,7 @@ test('listEventsSince pages from the last record time until a short page', async
     },
     {
       page_size: 500,
-      after: { after_migration_id: 0, after_record_time: full[499].verdict.record_time },
+      after: { after_migration_id: 1, after_record_time: '2026-12-14T16:01:00Z' },
     },
   ]);
 });

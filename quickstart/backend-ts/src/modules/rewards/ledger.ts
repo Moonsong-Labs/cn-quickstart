@@ -21,6 +21,7 @@ function templateName(templateId: string): string {
 export function summarizeEvents(
   events: readonly LedgerCommonSchemas['Event'][],
 ): LedgerEventSummary[] {
+  /** Each summary with its node ID, to sort by. */
   const summaries: { nodeId: number; summary: LedgerEventSummary }[] = [];
   for (const event of events) {
     if ('ExercisedEvent' in event) {
@@ -50,7 +51,9 @@ export function summarizeEvents(
  * `LedgerApiError`.
  */
 export function createUpdateReader(ledger: LedgerConnection, party: string) {
+  /** Reads `updateId`. A missing update gives null; any other failure rejects. */
   return async (updateId: string): Promise<LedgerEventSummary[] | null> => {
+    /** The ledger's answer, or null when it has no such update. */
     const response = await ledger.client
       .post(
         '/v2/updates/update-by-id',
@@ -70,6 +73,7 @@ export function createUpdateReader(ledger: LedgerConnection, party: string) {
         if (isJsCantonError(cause) && cause.code === 'UPDATE_NOT_FOUND') return null;
         throw new LedgerApiError('Ledger API update lookup failed', { cause, updateId });
       });
+    /** A transaction, or another kind of update that names no step. */
     const update = response?.update;
     if (!update || !('Transaction' in update)) return null;
     return summarizeEvents(update.Transaction.value.events ?? []);

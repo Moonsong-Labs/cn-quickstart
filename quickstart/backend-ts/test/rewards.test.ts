@@ -32,7 +32,9 @@ function event(options: {
   time?: string;
 }): ScanEvent {
   return {
+    update: undefined,
     verdict: {
+      migration_id: 0,
       update_id: options.updateId,
       record_time: options.time ?? '2026-12-14T16:00:00Z',
       submitting_parties: options.submitters,
@@ -82,6 +84,14 @@ describe('nameLicensingStep', () => {
     expect(nameLicensingStep([{ template: 'Licensing.AppInstall:AppInstallRequest' }])).toBe(
       'Request app install',
     );
+  });
+
+  test('does not name a plain archive of an install request', () => {
+    expect(
+      nameLicensingStep([
+        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'Archive' },
+      ]),
+    ).toBeNull();
   });
 
   test('returns null for a transaction outside the licensing flow', () => {
@@ -256,6 +266,25 @@ test('loadRewards reads each update once and keeps the name', async () => {
 
   expect(first.activity.map((activity) => activity.action)).toEqual(['Accept install request']);
   expect(reads).toEqual(['accept']);
+});
+
+test('loadRewards drops names of updates that left the window', async () => {
+  const scan = {
+    isFeatured: async () => true,
+    getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
+    getOpenRounds: async () => new Set<number>(),
+    listEventsSince: async () => [event({ updateId: 'recent', submitters: [provider] })],
+  } as unknown as ScanClient;
+  /** Holds a name from a window that has passed. */
+  const cache = new Map<string, string | null>([['old', 'Create license']]);
+
+  await loadRewards(
+    { scan, readUpdate: async () => [], listCoupons: async () => [] },
+    provider,
+    cache,
+  );
+
+  expect([...cache.keys()]).toEqual(['recent']);
 });
 
 describe('GET /rewards', () => {

@@ -19,7 +19,9 @@ interface CouponRow {
  * no rows, not an error, before the first coupon exists. A failed query throws a `PqsContractError`.
  */
 export function createCouponReader(pqs: Pool, provider: string) {
+  /** Lists the coupons created at or after `since`. */
   return async (since: Date): Promise<RewardCoupon[]> => {
+    /** One row per coupon contract, archived or not. */
     const { rows } = await pqs
       .query<CouponRow>(
         `SELECT payload, archived_effective_at FROM creates($1)

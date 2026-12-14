@@ -81,7 +81,8 @@ const CHOICE_NAMES: Record<string, string> = {
 
 /**
  * Names the licensing step a transaction performed, from its events in order. The first exercise with a known
- * name wins. A transaction that only creates an `AppInstallRequest` is the App User's install request.
+ * name wins. A transaction that creates an `AppInstallRequest` is the App User's install request. Any other
+ * exercise on one, such as a plain archive, is not a step.
  * Returns null for anything else, such as the validator's own background transactions.
  */
 export function nameLicensingStep(events: readonly LedgerEventSummary[]): string | null {
@@ -91,7 +92,12 @@ export function nameLicensingStep(events: readonly LedgerEventSummary[]): string
     const name = CHOICE_NAMES[`${event.template}/${event.choice}`];
     if (name) return name;
   }
-  if (events.some((event) => event.template === 'Licensing.AppInstall:AppInstallRequest'))
+  if (
+    events.some(
+      (event) =>
+        event.template === 'Licensing.AppInstall:AppInstallRequest' && event.choice === undefined,
+    )
+  )
     return 'Request app install';
   return null;
 }
@@ -245,7 +251,8 @@ export interface RewardSources {
 
 /**
  * Reads the App Provider's rewards for the last `WINDOW_MINUTES`. Each update is named once and the name is kept
- * in `stepCache`, because an update never changes. Scan, ledger and coupon failures reject the promise.
+ * in `stepCache`, because an update never changes. Names of updates that left the window are dropped from it,
+ * so the cache holds one window at most. Scan, ledger and coupon failures reject the promise.
  */
 export async function loadRewards(
   sources: RewardSources,
@@ -261,6 +268,10 @@ export async function loadRewards(
     sources.scan.listEventsSince(since),
     sources.listCoupons(since),
   ]);
+
+  /** Every update in the window. */
+  const inWindow = new Set(events.flatMap((event) => event.verdict?.update_id ?? []));
+  for (const updateId of stepCache.keys()) if (!inWindow.has(updateId)) stepCache.delete(updateId);
 
   /** Updates the App Provider saw and has not named yet. */
   const unnamed = events

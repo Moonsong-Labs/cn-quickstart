@@ -35,12 +35,19 @@ function maybe<T>(decoder: Decoder<T>): Decoder<T | undefined> {
 /** One party's share of a transaction's traffic, in bytes. */
 const activityRecord = object({ party: string(), weight: integer });
 
-/** A Scan event: the mediator's verdict on a transaction, and the traffic it counted for featured apps. */
+/** Where an event sits in Scan's order: by migration, then by record time. */
+const position = { migration_id: integer, record_time: string() };
+
+/**
+ * A Scan event: the update, the mediator's verdict on a transaction, and the traffic it counted for featured
+ * apps. Only the update's position is read. Either the update or the verdict can be absent.
+ */
 const scanEvent = object({
+  update: maybe(object(position)),
   verdict: maybe(
     object({
+      ...position,
       update_id: string(),
-      record_time: string(),
       submitting_parties: array(string()),
       transaction_views: maybe(
         object({
@@ -67,20 +74,24 @@ const roundContract = object({
 });
 
 /**
- * The parts of the DSO's `AmuletRules` that the rewards page needs: the round length and whether rewards are
+ * The parts of an Amulet configuration that the rewards page needs: the round length and whether rewards are
  * paid by traffic. A network without a reward configuration has no `mintingVersion`.
  */
+const amuletConfig = object({
+  tickDuration: object({ microseconds: integer }),
+  rewardConfig: maybe(
+    oneOf<{ mintingVersion?: string }>(object({ mintingVersion: string() }), succeed({})),
+  ),
+});
+
+/** The DSO's `AmuletRules` configuration schedule: the first value, and later ones from the time they start. */
 const amuletRules = object({
   amulet_rules: object({
     contract: object({
       payload: object({
         configSchedule: object({
-          initialValue: object({
-            tickDuration: object({ microseconds: integer }),
-            rewardConfig: maybe(
-              oneOf<{ mintingVersion?: string }>(object({ mintingVersion: string() }), succeed({})),
-            ),
-          }),
+          initialValue: amuletConfig,
+          futureValues: maybe(array(object({ _1: string(), _2: amuletConfig }))),
         }),
       }),
     }),
@@ -95,6 +106,7 @@ export function createScanClient(
   env: NodeJS.ProcessEnv = process.env,
   fetchRequest: (url: URL, init: RequestInit) => Promise<Response> = fetch,
 ) {
+  /** The validated `SCAN_URL`, ending in a slash so that paths resolve below it. */
   const baseUrl = readScanUrl(env);
 
   /** Sends one request to `api/scan/<path>` and decodes the JSON answer. Any status but 200 is an error. */
@@ -131,10 +143,20 @@ export function createScanClient(
       return featured_app_right !== undefined && featured_app_right !== null;
     },
 
-    /** The round length in seconds, and whether the network pays app rewards by traffic. */
-    async getRewardConfig(): Promise<{ roundSeconds: number; trafficBased: boolean }> {
+    /**
+     * The round length in seconds, and whether the network pays app rewards by traffic, from the configuration
+     * in effect at `now`: the latest scheduled value that has started, or the initial value when none has.
+     */
+    async getRewardConfig(
+      now: Date = new Date(),
+    ): Promise<{ roundSeconds: number; trafficBased: boolean }> {
       const rules = await request('v0/dso', amuletRules);
-      const config = rules.amulet_rules.contract.payload.configSchedule.initialValue;
+      const schedule = rules.amulet_rules.contract.payload.configSchedule;
+      /** The configuration in effect. Scheduled values are listed in the order they start. */
+      const config =
+        (schedule.futureValues ?? [])
+          .filter((entry) => Date.parse(entry._1) <= now.getTime())
+          .at(-1)?._2 ?? schedule.initialValue;
       return {
         roundSeconds: Math.round(config.tickDuration.microseconds / 1_000_000),
         trafficBased:
@@ -155,8 +177,10 @@ export function createScanClient(
     },
 
     /**
-     * Every event recorded after `since`, oldest first. Reads at most `maxPages` pages, so a busy network
-     * returns the oldest events of the window and leaves out the rest.
+     * Every event recorded after `since`, oldest first. Starts at migration 0, because every later migration
+     * comes after it. Each page continues from the migration and record time of the last event it returned.
+     * Reads at most `maxPages` pages, so a busy network returns the oldest events of the window and leaves out
+     * the rest.
      */
     async listEventsSince(since: Date, maxPages = 10): Promise<ScanEvent[]> {
       const events: ScanEvent[] = [];
@@ -173,10 +197,14 @@ export function createScanClient(
           { page_size: PAGE_SIZE, after },
         );
         events.push(...result.events);
-        /** The last event with a verdict. Events without one cannot move the cursor. */
-        const last = result.events.findLast((event) => event.verdict !== undefined)?.verdict;
-        if (result.events.length < PAGE_SIZE || !last) break;
-        after = { ...after, after_record_time: last.record_time };
+        /** The position of the page's last event, from its verdict or, without one, its update. */
+        const last = result.events.findLast((event) => event.verdict ?? event.update);
+        const lastPosition = last?.verdict ?? last?.update;
+        if (result.events.length < PAGE_SIZE || !lastPosition) break;
+        after = {
+          after_migration_id: lastPosition.migration_id,
+          after_record_time: lastPosition.record_time,
+        };
       }
       return events;
     },

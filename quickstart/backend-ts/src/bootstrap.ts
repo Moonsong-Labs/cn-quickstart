@@ -39,7 +39,9 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
       .catch((cause: unknown) => {
         throw new Error('Failed to verify PQS database', { cause });
       });
+    /** The App Provider's party, whose ledger and coupons the rewards page reads. */
     const provider = application.appProvider.partyId;
+    /** What the rewards page reads from. Undefined without `SCAN_URL`, so the page answers 503. */
     const rewards =
       env.SCAN_URL === undefined
         ? undefined
