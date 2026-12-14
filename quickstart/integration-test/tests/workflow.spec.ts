@@ -260,5 +260,20 @@ test.describe('AppInstall and Licensing workflow', () => {
         })
         .toEqual([{ id: replacementId, extended: true, pending: false }]);
     });
+
+    await test.step('AppProvider sees each licensing step on the Rewards page', async () => {
+      const rewards = provider.rewards;
+      await rewards.goto();
+      // Only the TypeScript backend serves rewards. CI sets BACKEND for each backend's job.
+      if (process.env.BACKEND !== 'ts') {
+        await rewards.assertNeedsTypeScriptBackend();
+        return;
+      }
+      await rewards.assertStep('Accept install request', 'Submitted');
+      await rewards.assertStep('Create license', 'Submitted');
+      await rewards.assertStep('Request license renewal', 'Submitted');
+      await rewards.assertStep('Pay for license renewal', 'Observed');
+      await rewards.assertStep('Complete license renewal', 'Submitted');
+    });
   });
 });

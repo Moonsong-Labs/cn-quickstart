@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import AppInstalls from './sections/appInstalls.tab';
 import Licenses from './sections/licenses/licenses.tab.ts';
 import Login from './sections/login.ts';
+import Rewards from './sections/rewards.tab.ts';
 import Tenants from './sections/tenants.tab';
 import Wallet from './wallet.page.ts';
 
@@ -9,6 +10,7 @@ export default class QS {
   loginPage: Login;
   installs: AppInstalls;
   licenses: Licenses;
+  rewards: Rewards;
   tenants: Tenants;
   wallet: Wallet;
   private page: Page;
@@ -18,6 +20,7 @@ export default class QS {
     this.loginPage = new Login(page);
     this.installs = new AppInstalls(page);
     this.licenses = new Licenses(page);
+    this.rewards = new Rewards(page);
     this.tenants = new Tenants(page);
     this.wallet = new Wallet(page);
   }
