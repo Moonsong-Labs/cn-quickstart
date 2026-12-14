@@ -14,13 +14,10 @@ import {
 } from '../plugins/errors.ts';
 import { requireAdmin } from '../require-admin.ts';
 import { commandIdQuery } from '../schemas.ts';
-
-const renewalRequestsPath = '/license-renewal-requests';
-const withdrawSuffix = ':withdraw';
-export const withdrawRenewalPath = `${renewalRequestsPath}/{contractId}${withdrawSuffix}`;
+import { contractActions } from './contract-actions.ts';
 
 /** OpenAPI entry for withdrawal. The route is hidden because its path parameter includes the action. */
-export const withdrawRenewalOperation = {
+const withdrawRenewalOperation = {
   operationId: 'withdrawLicenseRenewalRequest',
   tags: ['Licenses'],
   parameters: [
@@ -39,6 +36,10 @@ export const withdrawRenewalOperation = {
   },
 };
 
+export const renewals = contractActions('/license-renewal-requests', {
+  withdraw: withdrawRenewalOperation,
+});
+
 /** Mounts the provider-only withdrawal endpoint in either authentication mode. */
 export function licenseRenewalRequestRoutes(
   pqs: Pool,
@@ -48,9 +49,9 @@ export function licenseRenewalRequestRoutes(
 ) {
   const notFound = 'Allocation request not found';
   return new Elysia({ name: 'license-renewal-requests' }).post(
-    `${renewalRequestsPath}/:contractAction`,
+    renewals.route,
     async ({ params, query }) => {
-      const contractId = params.contractAction.slice(0, -withdrawSuffix.length);
+      const { contractId } = renewals.requireAction(params);
       if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
       const result = await withdrawLicenseRenewalRequest(
         pqs,
@@ -69,7 +70,7 @@ export function licenseRenewalRequestRoutes(
       query: commandIdQuery,
       async transform({ request, cookie, params, set }) {
         set.headers['cache-control'] = 'no-store';
-        if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
+        renewals.requireAction(params);
         await requireAdmin(resolveCaller, request, cookie);
       },
       error: (context) =>
