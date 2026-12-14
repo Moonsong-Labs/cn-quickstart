@@ -19,6 +19,7 @@ import {
   errorResponse,
   problemResponse,
 } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
 
@@ -278,13 +279,7 @@ export function licenseRoutes(
         async transform({ request, cookie, params, set, body }) {
           set.headers['cache-control'] = 'no-store';
           if (isRenewalAction(params.contractAction)) {
-            const caller = await resolveCaller(
-              request,
-              cookie.JSESSIONID.value,
-              cookie['XSRF-TOKEN'].value,
-            );
-            if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
-            if (!caller.isAdmin) throw actionProblem(403, 'Forbidden');
+            await requireAdmin(resolveCaller, request, cookie);
             const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim() ?? '';
             if (!/^application\/(?:json|[^/;+]+\+json)$/i.test(mediaType))
               throw actionProblem(400, 'Invalid request');

@@ -20,6 +20,7 @@ import {
   problemMediaType,
   problemResponse,
 } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 
 /** Paths shared by the HTTP routes and their OpenAPI operations. */
@@ -207,12 +208,6 @@ export function appInstallationRoutes(
   providerParty: string,
   resolveCaller: ResolveCaller,
 ) {
-  async function requireAppProvider(request: Request, sessionId: unknown, csrfCookie: unknown) {
-    const caller = await resolveCaller(request, sessionId, csrfCookie);
-    if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
-    if (!caller.isAdmin) throw actionProblem(403, 'Forbidden');
-  }
-
   /** Authenticates before querying PQS and keeps party-specific results out of caches. */
   function listForParty<T>(list: (pqs: Pool, party: string) => Promise<T>, failureMessage: string) {
     return async ({
@@ -304,7 +299,7 @@ export function appInstallationRoutes(
           if (!isAccept && !params.contractAction.endsWith(rejectSuffix))
             throw actionProblem(404, 'Not found');
           /** Uses the same provider authentication and CSRF rules as tenant administration. */
-          await requireAppProvider(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
+          await requireAdmin(resolveCaller, request, cookie);
           if (!hasMetadataShape(body?.meta) || (isAccept && !hasMetadataShape(body?.installMeta)))
             throw actionProblem(400, 'Invalid metadata');
           if (!isAccept) delete body.installMeta;
@@ -370,7 +365,7 @@ export function appInstallationRoutes(
         async transform({ request, params, set, body, cookie }) {
           set.headers['cache-control'] = 'no-store';
           if (params.contractAction.endsWith(createLicenseSuffix)) {
-            await requireAppProvider(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
+            await requireAdmin(resolveCaller, request, cookie);
             const licenseParams = body?.params;
             if (!isJsonObject(licenseParams))
               throw actionProblem(400, 'Invalid license parameters');

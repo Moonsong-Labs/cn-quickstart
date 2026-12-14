@@ -7,12 +7,12 @@ import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { withdrawLicenseRenewalRequest } from '../../modules/licenses/index.ts';
 import {
-  actionAuthorizationProblem,
   actionError,
   actionProblem,
   commandOutcomeProblem,
   problemResponse,
 } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 import { commandIdQuery } from '../schemas.ts';
 
 const renewalRequestsPath = '/license-renewal-requests';
@@ -70,13 +70,7 @@ export function licenseRenewalRequestRoutes(
       async transform({ request, cookie, params, set }) {
         set.headers['cache-control'] = 'no-store';
         if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
-        const caller = await resolveCaller(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
-        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
-        if (!caller.isAdmin) throw actionProblem(403, 'Forbidden');
+        await requireAdmin(resolveCaller, request, cookie);
       },
       error: (context) =>
         commandOutcomeProblem(context.error) ??
