@@ -22,15 +22,9 @@ export interface AppDependencies {
   registry?: RenewalRegistry;
 }
 
-/**
- * Accepts dependencies first and decorates the app with ledger and application settings.
- * Registers HTTP routes and includes API documentation when configuration enables it.
- */
+/** Mounts the selected authentication routes and shares their caller resolver with each feature. */
 export function createApp(dependencies: AppDependencies, config: Config = loadConfig()) {
-  const app = new Elysia({ adapter: node() })
-    .decorate('ledger', dependencies.ledger)
-    .decorate('application', dependencies.application)
-    .decorate('pqs', dependencies.pqs);
+  const app = new Elysia({ adapter: node() });
   if (config.apiDocsEnabled) app.use(createApiDocumentation());
   const { application, pqs, ledger, registry } = dependencies;
   const { appProvider, authMode } = application;
