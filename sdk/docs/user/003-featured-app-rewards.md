@@ -45,6 +45,8 @@ Log in to the app as `app-provider` and open **Rewards**. The page needs the Typ
 - each licensing transaction of the last 30 minutes, with the App Provider's part in it (submitted, confirmed or observed) and the traffic it counted;
 - each round with traffic, and its coupon: waiting, issued, minted or expired.
 
+The page reads at most 5,000 Scan events. On a busy network that covers only the oldest part of the 30 minutes, and later transactions and rounds are left out.
+
 Your transactions are private, so Scan sees their traffic but not their contents. The backend matches Scan's records to the App Provider's own ledger to name each step, and reads the coupons from PQS. See [`modules/rewards`](../../../quickstart/backend-ts/src/modules/rewards/index.ts).
 
 To check the same things from a terminal, first confirm that the App Provider is featured:
