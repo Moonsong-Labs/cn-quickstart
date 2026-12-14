@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia';
 import * as oidc from 'openid-client';
 import type { Pool } from 'pg';
 import { createAdminBearerVerifier } from '../../auth/admin-bearer.ts';
+import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import { Sessions } from '../../auth/sessions.ts';
 import type { ApplicationConfig } from '../../config/application.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
@@ -133,66 +134,33 @@ export function oidcRoutes(
     );
   }
 
-  /** Authorizes a trusted AppProvider bearer or a provider session with CSRF on mutations. */
-  async function authorizeAppProvider(request: Request, sessionId: unknown, csrfCookie: unknown) {
-    /** An explicit bearer takes precedence over a session cookie. */
-    const authorization = request.headers.get('authorization');
-    if (authorization !== null) return (await authenticateBearer(authorization)) ? 200 : 401;
-    /** The session must belong to the trusted issuer and configured provider party. */
+  /** Resolves the caller using the same session state as login and logout. */
+  const resolveCaller: ResolveCaller = async (request, sessionId, csrfCookie) => {
+    const header = request.headers.get('authorization');
+    if (header !== null) {
+      const bearer = await authenticateBearer(header);
+      return bearer
+        ? { kind: 'party', party: bearer.partyId, isAdmin: bearer.isAdmin }
+        : { kind: 'unauthenticated' };
+    }
     const session = sessions.read(sessionId);
-    if (!session) return 401;
-    if (!isAppProviderAdmin(session)) return 403;
-    if (!hasValidCsrf(request, csrfCookie, session.csrf)) return 403;
-    return 200;
-  }
-
-  /** Resolves a trusted bearer or an OIDC browser session, checking CSRF on mutations. */
-  async function authenticatedParty(request: Request, sessionId: unknown, csrfCookie?: unknown) {
-    const authorization = request.headers.get('authorization');
-    if (authorization !== null) return (await authenticateBearer(authorization))?.partyId ?? null;
-    const session = sessions.read(sessionId);
-    if (!session) return null;
-    return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
-  }
+    if (!session) return { kind: 'unauthenticated' };
+    if (!hasValidCsrf(request, csrfCookie, session.csrf)) return { kind: 'forbidden' };
+    return { kind: 'party', party: session.party, isAdmin: isAppProviderAdmin(session) };
+  };
 
   return new Elysia({ name: 'oidc' })
     .onTransform(({ set }) => {
       set.headers['cache-control'] = 'no-store';
     })
-    .use(
-      appInstallationRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        async (request, sessionId, csrfCookie) => {
-          /** Explicit bearer credentials take precedence over a browser session. */
-          const authorization = request.headers.get('authorization');
-          if (authorization !== null)
-            return (await authenticateBearer(authorization))?.partyId ?? null;
-          /** Browser sessions require CSRF for writes, including customer cancellations. */
-          const session = sessions.read(sessionId);
-          if (!session) return null;
-          return hasValidCsrf(request, csrfCookie, session.csrf) ? session.party : 403;
-        },
-        authorizeAppProvider,
-      ),
-    )
-    .use(
-      licenseRoutes(
-        pqs,
-        ledger,
-        provider.partyId,
-        authenticatedParty,
-        authorizeAppProvider,
-        registry,
-      ),
-    )
+    .use(appInstallationRoutes(pqs, ledger, provider.partyId, resolveCaller))
+    .use(licenseRoutes(pqs, ledger, provider.partyId, resolveCaller, registry))
     .use(
       oidcTenantRoutes(
         registrations,
         options.allowHttp,
         discoverClient,
-        authorizeAppProvider,
+        resolveCaller,
         /** Revokes sessions and unfinished browser logins belonging to this registration. */
         (registration) => {
           sessions.revokeWhere((session) => session.registration === registration);
