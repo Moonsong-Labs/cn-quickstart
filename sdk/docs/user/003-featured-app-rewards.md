@@ -39,7 +39,15 @@ In the licensing workflow:
 
 Start Quickstart and wait about 5 minutes. A new network pays nothing for its first three rounds (0, 1 and 2).
 
-Check that the App Provider is featured:
+Log in to the app as `app-provider` and open **Rewards**. The page needs the TypeScript backend (`BACKEND=ts`). It shows:
+
+- whether the App Provider is featured, and how long a round lasts;
+- each licensing transaction of the last 30 minutes, with the App Provider's part in it (submitted, confirmed or observed) and the traffic it counted;
+- each round with traffic, and its coupon: waiting, issued, minted or expired.
+
+Your transactions are private, so Scan sees their traffic but not their contents. The backend matches Scan's records to the App Provider's own ledger to name each step, and reads the coupons from PQS. See [`modules/rewards`](../../../quickstart/backend-ts/src/modules/rewards/index.ts).
+
+To check the same things from a terminal, first confirm that the App Provider is featured:
 
 ```bash
 curl -s http://scan.localhost:4000/api/scan/v0/featured-apps | jq -r '.featured_apps[].payload.provider'
@@ -54,7 +62,7 @@ curl -s http://scan.localhost:4000/api/scan/v0/events -H 'Content-Type: applicat
     | .round_number as $round | .records[] | "\($time)  round \($round)  \(.weight) bytes  \(.party | split("::")[0])"'
 ```
 
-Your transactions are private, so Scan shows their traffic but not their contents. About two minutes after a round's last transaction, the provider gets its coupon. The CC then appears in the [provider's wallet](http://wallet.localhost:3000) within about 8 minutes of that.
+About two minutes after a round's last transaction, the provider gets its coupon. The CC then appears in the [provider's wallet](http://wallet.localhost:3000) within about 8 minutes of that.
 
 ### If nothing shows up
 

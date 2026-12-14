@@ -156,6 +156,8 @@ To switch, run `make stop`, change `BACKEND`, then `make start`. `make stop` kee
 
 The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
 
+With the TypeScript backend (`BACKEND=ts`), the App Provider's **Rewards** page shows which licensing steps earned and what each round paid.
+
 [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
 ## LocalNet only
