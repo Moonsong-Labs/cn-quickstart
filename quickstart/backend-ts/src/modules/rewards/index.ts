@@ -161,12 +161,15 @@ export interface RewardInputs {
   /** The licensing step of each update the App Provider saw, or null when it is not a licensing step. */
   steps: ReadonlyMap<string, string | null>;
   coupons: readonly RewardCoupon[];
+  /** When the response is made. A coupon not minted by then and past its expiry counts as expired. */
+  now: Date;
 }
 
 /**
  * Combines Scan's events, the App Provider's names for them and its coupons into the page's response.
  * Activity lists only licensing steps, newest first. Rounds list every round with traffic for the App Provider,
- * newest first. A coupon archived before it expired counts as minted. One archived later expired. `mintedCc`
+ * newest first. A coupon archived before it expired counts as minted. One archived later, or still active
+ * after its expiry, expired. `mintedCc`
  * adds up the minted coupons of the listed rounds.
  */
 export function buildRewards(inputs: RewardInputs): AppRewards {
@@ -210,6 +213,8 @@ export function buildRewards(inputs: RewardInputs): AppRewards {
       const coupon = couponByRound.get(round);
       if (inputs.openRounds.has(round)) return { round, status: 'open', ...totals };
       if (!coupon) return { round, status: 'closed', ...totals };
+      if (coupon.archivedAt === undefined && Date.parse(coupon.expiresAt) <= inputs.now.getTime())
+        return { round, status: 'expired', ...totals, amountCc: coupon.amount };
       if (coupon.archivedAt === undefined)
         return {
           round,
@@ -272,16 +277,25 @@ export async function loadRewards(
   /** Every update in the window. */
   const inWindow = new Set(events.flatMap((event) => event.verdict?.update_id ?? []));
   for (const updateId of stepCache.keys()) if (!inWindow.has(updateId)) stepCache.delete(updateId);
+  /**
+   * This request's names, copied from the cache now. A concurrent request that prunes the cache cannot take a
+   * name this one needs.
+   */
+  const steps = new Map(stepCache);
 
   /** Updates the App Provider saw and has not named yet. */
   const unnamed = events
     .filter((event) => event.verdict && providerSaw(event, provider))
     .map((event) => event.verdict?.update_id as string)
-    .filter((updateId) => !stepCache.has(updateId));
+    .filter((updateId) => !steps.has(updateId));
   await Promise.all(
     unnamed.map(async (updateId) => {
+      /** The update's events, or null when the App Provider's ledger has no such update. */
       const updateEvents = await sources.readUpdate(updateId);
-      stepCache.set(updateId, updateEvents === null ? null : nameLicensingStep(updateEvents));
+      /** The step's name, or null when it is not a licensing step. */
+      const name = updateEvents === null ? null : nameLicensingStep(updateEvents);
+      steps.set(updateId, name);
+      stepCache.set(updateId, name);
     }),
   );
 
@@ -292,7 +306,8 @@ export async function loadRewards(
     roundSeconds: config.roundSeconds,
     openRounds,
     events,
-    steps: stepCache,
+    steps,
     coupons,
+    now,
   });
 }

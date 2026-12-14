@@ -83,7 +83,7 @@ test('getRewardConfig reads the tick and the minting version', async () => {
   });
 });
 
-test('listEventsSince pages from the last event until a short page', async () => {
+test('listEventsSince pages from the last event until a short page, keeping the window', async () => {
   /** An event with a verdict, recorded at `time` in `migration`. */
   const event = (time: string, migration = 0) => ({
     verdict: {
@@ -93,16 +93,20 @@ test('listEventsSince pages from the last event until a short page', async () =>
       submitting_parties: [],
     },
   });
-  /** A full page that ends with an update that has no verdict, in migration 1. */
+  /** A full page that ends with a reassignment, which has no verdict, in migration 1. */
   const full = [
     ...Array.from({ length: 499 }, (_, index) =>
       event(`2026-12-14T16:00:${String(index % 60).padStart(2, '0')}Z`),
     ),
-    { update: { migration_id: 1, record_time: '2026-12-14T16:01:00Z' }, verdict: null },
+    {
+      update: { record_time: '2026-12-14T16:01:00Z', event: { migration_id: 1 } },
+      verdict: null,
+    },
   ];
   const { requests, fetchRequest } = fakeFetch([
     { body: { events: full } },
-    { body: { events: [event('2026-12-14T16:05:00Z', 1)] } },
+    // The older event of migration 1 comes after migration 0 in Scan's order, but before the window.
+    { body: { events: [event('2026-12-14T15:00:00Z', 1), event('2026-12-14T16:05:00Z', 1)] } },
   ]);
   const scan = createScanClient(env, fetchRequest);
 

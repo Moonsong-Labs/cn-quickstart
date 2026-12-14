@@ -39,11 +39,22 @@ const activityRecord = object({ party: string(), weight: integer });
 const position = { migration_id: integer, record_time: string() };
 
 /**
+ * Where an update sits. A transaction has its migration ID at the top. A reassignment has it inside `event`,
+ * and is read as if it were at the top.
+ */
+const updatePosition: Decoder<{ migration_id: number; record_time: string }> = oneOf(
+  object(position),
+  object({ record_time: string(), event: object({ migration_id: integer }) }).map(
+    ({ record_time, event }) => ({ migration_id: event.migration_id, record_time }),
+  ),
+);
+
+/**
  * A Scan event: the update, the mediator's verdict on a transaction, and the traffic it counted for featured
  * apps. Only the update's position is read. Either the update or the verdict can be absent.
  */
 const scanEvent = object({
-  update: maybe(object(position)),
+  update: maybe(updatePosition),
   verdict: maybe(
     object({
       ...position,
@@ -151,6 +162,7 @@ export function createScanClient(
       now: Date = new Date(),
     ): Promise<{ roundSeconds: number; trafficBased: boolean }> {
       const rules = await request('v0/dso', amuletRules);
+      /** The initial configuration and the scheduled ones, in the order they start. */
       const schedule = rules.amulet_rules.contract.payload.configSchedule;
       /** The configuration in effect. Scheduled values are listed in the order they start. */
       const config =
@@ -178,9 +190,9 @@ export function createScanClient(
 
     /**
      * Every event recorded after `since`, oldest first. Starts at migration 0, because every later migration
-     * comes after it. Each page continues from the migration and record time of the last event it returned.
-     * Reads at most `maxPages` pages, so a busy network returns the oldest events of the window and leaves out
-     * the rest.
+     * comes after it, and leaves out events of a later migration recorded before `since`. Each page continues
+     * from the migration and record time of the last event it returned. Reads at most `maxPages` pages, so a
+     * busy network returns the oldest events of the window and leaves out the rest.
      */
     async listEventsSince(since: Date, maxPages = 10): Promise<ScanEvent[]> {
       const events: ScanEvent[] = [];
@@ -196,9 +208,16 @@ export function createScanClient(
           }),
           { page_size: PAGE_SIZE, after },
         );
-        events.push(...result.events);
+        events.push(
+          ...result.events.filter((event) => {
+            /** The event's record time. An event without a position is kept. */
+            const time = (event.verdict ?? event.update)?.record_time;
+            return time === undefined || Date.parse(time) > since.getTime();
+          }),
+        );
         /** The position of the page's last event, from its verdict or, without one, its update. */
         const last = result.events.findLast((event) => event.verdict ?? event.update);
+        /** The verdict's position, or the update's when the event has no verdict. */
         const lastPosition = last?.verdict ?? last?.update;
         if (result.events.length < PAGE_SIZE || !lastPosition) break;
         after = {

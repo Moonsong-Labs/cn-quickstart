@@ -68,6 +68,7 @@ const base: RewardInputs = {
   events: [],
   steps: new Map(),
   coupons: [],
+  now: new Date('2026-12-14T16:30:00Z'),
 };
 
 describe('nameLicensingStep', () => {
@@ -205,7 +206,7 @@ describe('buildRewards', () => {
     const rewards = buildRewards({
       ...base,
       openRounds: new Set([14]),
-      events: [10, 11, 12, 13, 14].map((round) =>
+      events: [9, 10, 11, 12, 13, 14].map((round) =>
         event({ updateId: `u${round}`, submitters: [provider], weight: 100, round }),
       ),
       coupons: [
@@ -222,6 +223,7 @@ describe('buildRewards', () => {
           archivedAt: '2026-12-14T01:00:00Z',
         },
         { round: 12, amount: '3', expiresAt: '2026-12-15T00:00:00Z' },
+        { round: 9, amount: '4', expiresAt: '2026-12-14T16:00:00Z' },
       ],
     });
     expect(
@@ -232,6 +234,7 @@ describe('buildRewards', () => {
       { round: 12, status: 'coupon', amountCc: '3' },
       { round: 11, status: 'expired', amountCc: '2' },
       { round: 10, status: 'minted', amountCc: '1.25' },
+      { round: 9, status: 'expired', amountCc: '4' },
     ]);
     expect(rewards.mintedCc).toBe('1.2500000000');
   });
