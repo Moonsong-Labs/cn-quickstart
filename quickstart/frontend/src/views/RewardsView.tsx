@@ -97,17 +97,31 @@ const Notice: React.FC<{ children: ReactNode }> = ({ children }) => (
   </p>
 );
 
-/** Three tiles: whether the App Provider is featured, how long a round lasts, and the CC minted so far. */
+/**
+ * The Status tile's text. A network that doesn't pay by traffic needs recreating, which deletes its data. A
+ * missing featured app right needs only a restart with rewards on.
+ */
+function rewardStatus({ featured, trafficBased }: AppRewards): { value: string; detail: string } {
+  if (!trafficBased)
+    return {
+      value: 'Rewards not paid',
+      detail:
+        'This network does not pay by traffic. On LocalNet, recreate it, which deletes its data.',
+    };
+  if (!featured)
+    return {
+      value: 'Not featured',
+      detail: 'Set APP_REWARDS=on, then stop and start Quickstart. Your data stays.',
+    };
+  return { value: 'Featured app', detail: 'Onboarding granted the featured app right.' };
+}
+
+/** Three tiles: whether the App Provider can earn, how long a round lasts, and the CC minted so far. */
 const Summary: React.FC<{ rewards: AppRewards }> = ({ rewards }) => (
   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
     <Tile
       label="Status"
-      value={rewards.featured ? 'Featured app' : 'Not featured'}
-      detail={
-        rewards.featured
-          ? 'Onboarding granted the featured app right.'
-          : 'Set APP_REWARDS=on and recreate the network.'
-      }
+      {...rewardStatus(rewards)}
     />
     <Tile
       label="Round length"
