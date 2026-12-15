@@ -18,7 +18,7 @@ import { buyLicense, renewLicense } from './purchase';
 import { useWalletParty } from './useWalletParty';
 import { isOnSynchronizer, type License, readHoldings, readLicenses, type Wallet } from './wallet';
 
-const wallet = sdk as Wallet;
+const wallet: Wallet = sdk;
 const MICROSECONDS_PER_DAY = 86_400_000_000;
 
 interface Account {

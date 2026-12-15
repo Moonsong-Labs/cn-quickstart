@@ -1,23 +1,13 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import type { PrepareExecuteParams } from '@canton-network/dapp-sdk';
+import type { DappSDK } from '@canton-network/dapp-sdk';
 import { type InstrumentId, LICENSE_TEMPLATE, type OfferTerms } from './offer.ts';
 
 const HOLDING_INTERFACE = '#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding';
 
-interface LedgerRequest {
-  requestMethod: 'get' | 'post';
-  resource: string;
-  body?: Record<string, unknown>;
-  query?: Record<string, unknown>;
-}
-
 /** The CIP-0103 methods this page needs. The dApp SDK implements them for every wallet. */
-export interface Wallet {
-  ledgerApi(request: LedgerRequest): Promise<unknown>;
-  prepareExecuteAndWait(request: PrepareExecuteParams): Promise<unknown>;
-}
+export type Wallet = Pick<DappSDK, 'ledgerApi' | 'prepareExecuteAndWait'>;
 
 export interface Holding {
   contractId: string;
@@ -39,16 +29,15 @@ interface HoldingView {
 
 interface LicenseArguments {
   provider: string;
+  user: string;
   params: OfferTerms['params'];
   uuid: string;
   expiresAt: string;
 }
 
-interface CreatedEvent {
-  contractId: string;
-  createArgument: unknown;
-  interfaceViews?: { viewValue?: unknown }[];
-}
+type ContractFilter =
+  | { InterfaceFilter: { value: { interfaceId: string; includeInterfaceView: boolean } } }
+  | { TemplateFilter: { value: { templateId: string } } };
 
 /** Returns the party's unlocked holdings of the instrument. */
 export async function readHoldings(
@@ -81,8 +70,10 @@ export async function readLicenses(
   });
   return events
     .flatMap(({ contractId, createArgument }) => {
-      const { provider, params, uuid, expiresAt } = createArgument as LicenseArguments;
-      const isRenewable = provider === terms.provider && hasSameParams(params, terms.params);
+      const { provider, user, params, uuid, expiresAt } = createArgument as LicenseArguments;
+      // The provider's own node also holds the licenses of every user.
+      const isRenewable =
+        user === party && provider === terms.provider && hasSameParams(params, terms.params);
       return isRenewable ? [{ contractId, uuid, expiresAt }] : [];
     })
     .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
@@ -94,11 +85,11 @@ export async function isOnSynchronizer(
   party: string,
   synchronizerId: string,
 ): Promise<boolean> {
-  const { connectedSynchronizers } = (await wallet.ledgerApi({
+  const { connectedSynchronizers } = await wallet.ledgerApi({
     requestMethod: 'get',
     resource: '/v2/state/connected-synchronizers',
     query: { party },
-  })) as { connectedSynchronizers?: { synchronizerId: string }[] };
+  });
   return (connectedSynchronizers ?? []).some((it) => it.synchronizerId === synchronizerId);
 }
 
@@ -113,13 +104,13 @@ function hasSameParams(a: OfferTerms['params'], b: OfferTerms['params']): boolea
 async function readActiveContracts(
   wallet: Wallet,
   party: string,
-  identifierFilter: Record<string, unknown>,
-): Promise<CreatedEvent[]> {
-  const { offset } = (await wallet.ledgerApi({
+  identifierFilter: ContractFilter,
+) {
+  const { offset = 0 } = await wallet.ledgerApi({
     requestMethod: 'get',
     resource: '/v2/state/ledger-end',
-  })) as { offset: number };
-  const entries = (await wallet.ledgerApi({
+  });
+  const entries = await wallet.ledgerApi({
     requestMethod: 'post',
     resource: '/v2/state/active-contracts',
     body: {
@@ -129,6 +120,10 @@ async function readActiveContracts(
         verbose: false,
       },
     },
-  })) as { contractEntry: { JsActiveContract?: { createdEvent: CreatedEvent } } }[];
-  return entries.flatMap(({ contractEntry }) => contractEntry.JsActiveContract?.createdEvent ?? []);
+  });
+  return entries.flatMap(({ contractEntry }) =>
+    contractEntry && 'JsActiveContract' in contractEntry
+      ? contractEntry.JsActiveContract.createdEvent
+      : [],
+  );
 }

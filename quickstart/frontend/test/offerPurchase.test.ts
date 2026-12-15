@@ -3,7 +3,7 @@
 
 import { afterEach, expect, test, vi } from 'vitest';
 import { selectHoldings } from '../src/offer/amount';
-import { LICENSE_TEMPLATE, type PublishedOffer } from '../src/offer/offer';
+import type { PublishedOffer } from '../src/offer/offer';
 import { buyLicense } from '../src/offer/purchase';
 import { readLicenses, type Wallet } from '../src/offer/wallet';
 
@@ -25,16 +25,14 @@ const offer: PublishedOffer = {
 
 /** A wallet whose ledger holds these contracts. It records what it is asked to submit. */
 function walletWith(createdEvents: unknown[]) {
-  const prepareExecuteAndWait = vi.fn(async () => undefined);
-  const wallet: Wallet = {
-    ledgerApi: async ({ resource }) =>
-      resource === '/v2/state/ledger-end'
-        ? { offset: 1 }
-        : createdEvents.map((createdEvent) => ({
-            contractEntry: { JsActiveContract: { createdEvent } },
-          })),
-    prepareExecuteAndWait,
-  };
+  const prepareExecuteAndWait = vi.fn();
+  const ledgerApi = async ({ resource }: { resource: string }) =>
+    resource === '/v2/state/ledger-end'
+      ? { offset: 1 }
+      : createdEvents.map((createdEvent) => ({
+          contractEntry: { JsActiveContract: { createdEvent } },
+        }));
+  const wallet = { ledgerApi, prepareExecuteAndWait } as unknown as Wallet;
   return { wallet, prepareExecuteAndWait };
 }
 
@@ -77,15 +75,15 @@ test('does not ask the wallet when the registry replaced the factory in the offe
 });
 
 test('lists only the licenses that this offer can renew', async () => {
-  const license = (contractId: string, provider: string, plan: string) => ({
+  const license = (contractId: string, provider: string, user: string, plan: string) => ({
     contractId,
-    templateId: LICENSE_TEMPLATE,
-    createArgument: { provider, params: { meta: { values: { plan } } }, uuid: 'u', expiresAt: 'e' },
+    createArgument: { provider, user, params: { meta: { values: { plan } } } },
   });
   const { wallet } = walletWith([
-    license('same', 'provider::1', 'basic'),
-    license('other-plan', 'provider::1', 'premium'),
-    license('other-provider', 'provider::2', 'basic'),
+    license('same', 'provider::1', USER, 'basic'),
+    license('other-plan', 'provider::1', USER, 'premium'),
+    license('other-provider', 'provider::2', USER, 'basic'),
+    license('other-user', 'provider::1', 'user::2', 'basic'),
   ]);
   const licenses = await readLicenses(wallet, USER, offer.terms);
   expect(licenses.map((it) => it.contractId)).toEqual(['same']);
