@@ -33,6 +33,7 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
   const { party, connect, disconnect } = useWalletParty();
   const { displayError, displaySuccess } = useToast();
   const [account, setAccount] = useState<Account>();
+  const [accountError, setAccountError] = useState<string>();
   const [pending, setPending] = useState<string>();
   const [purchaseId, setPurchaseId] = useState(generateCommandId);
 
@@ -40,6 +41,7 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
     async (owner: string) => {
       const next = await readAccount(offer, owner);
       setAccount(next);
+      setAccountError(undefined);
       // A wallet can finish a purchase after this page stopped waiting for it.
       setPurchaseId((id) =>
         next.licenses.some((license) => license.uuid === id) ? generateCommandId() : id,
@@ -50,8 +52,9 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
 
   useEffect(() => {
     setAccount(undefined);
-    if (party) loadAccount(party).catch((error) => displayError(describeError(error)));
-  }, [party, loadAccount, displayError]);
+    setAccountError(undefined);
+    if (party) loadAccount(party).catch((error) => setAccountError(describeError(error)));
+  }, [party, loadAccount]);
 
   async function run(action: string, work: () => Promise<unknown>) {
     setPending(action);
@@ -125,7 +128,8 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
                   {party}
                 </DescriptionItem>
                 <DescriptionItem term="Balance">
-                  {account ? `${account.balance} ${terms.feeInstrumentId.id}` : 'Loading…'}
+                  {account && `${account.balance} ${terms.feeInstrumentId.id}`}
+                  {!account && (accountError ? 'Not available' : 'Loading…')}
                 </DescriptionItem>
               </DescriptionList>
               <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -156,6 +160,7 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
                 role="status"
                 className="mt-4 min-h-6 text-muted-foreground"
               >
+                {accountError}
                 {isPaying && 'Approve the payment in your wallet.'}
                 {account?.isOnOfferNetwork === false &&
                   'Your wallet is on a different network from this offer. Change the network in the wallet.'}
