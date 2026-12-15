@@ -14,7 +14,8 @@ import {
   plainVersion,
 } from '../lib/docker.ts';
 import { dpmExecutable } from '../lib/dpm.ts';
-import { type Captured, isMissing } from '../lib/exec.ts';
+import type { Captured } from '../lib/exec.ts';
+import { isMissing } from '../lib/fs.ts';
 import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { type Project, readProject } from '../lib/project.ts';

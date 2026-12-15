@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { expandEnvValue, parseDotEnv } from './env.ts';
-import { isMissing } from './exec.ts';
+import { isMissing } from './fs.ts';
 import { localnetCacheDir } from './localnet.ts';
 import { resolveProjectRoot } from './paths.ts';
 

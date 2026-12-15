@@ -7,6 +7,7 @@ import { closeSync, openSync } from 'node:fs';
 import { constants } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+import { isMissing } from './fs.ts';
 import type { PromptIo } from './prompts.ts';
 import { paint } from './style.ts';
 
@@ -85,11 +86,6 @@ export function definedEnv(env: Record<string, string | undefined>): Record<stri
     if (value !== undefined) copy[key] = value;
   }
   return copy;
-}
-
-/** True when `error` is an ENOENT, a missing path or executable. */
-export function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
 /**

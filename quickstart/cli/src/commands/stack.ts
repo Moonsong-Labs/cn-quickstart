@@ -15,7 +15,8 @@ import {
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import type { Captured } from '../lib/exec.ts';
-import { definedEnv, formatCommand, isMissing, loggedRun } from '../lib/exec.ts';
+import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
+import { isMissing } from '../lib/fs.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
 import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';

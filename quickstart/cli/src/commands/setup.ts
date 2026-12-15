@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Command, Option } from 'commander';
 import { upsertEnvFile } from '../lib/env.ts';
-import { isMissing } from '../lib/exec.ts';
+import { isMissing } from '../lib/fs.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { askText, askYesNo, type PromptIo } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';

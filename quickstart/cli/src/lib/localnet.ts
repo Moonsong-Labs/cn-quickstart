@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, isMissing, loggedRun } from './exec.ts';
+import { definedEnv, loggedRun } from './exec.ts';
+import { isMissing } from './fs.ts';
 import type { Project } from './project.ts';
 
 /** One row of `links.csv` after trimming and dropping comments. */
