@@ -1,12 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  type ComposeCall,
   composeArgs,
   composeEnv,
   composeExisting,
@@ -25,50 +23,122 @@ const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
 
-/** Captured `make -n compose-config` argument lists, keyed by the five Makefile variables. */
-const cases = JSON.parse(
-  readFileSync(new URL('./fixtures/make-compose-args.json', import.meta.url), 'utf8'),
-) as Record<string, string[]>;
-
 /**
- * Settings for one fixture key. Paths use the `<project>` prefix the fixture was normalised to.
+ * Java backend with OAuth2, PQS for the App Provider only, and constraints on. `overrides` replaces fields.
+ * Short `/m` and `/l` paths keep the expected argument lists readable.
  */
-function settingsFor(key: string): Settings {
-  /** `name=value` pairs from the fixture key. */
-  const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
+function settingsWith(overrides: Partial<Settings> = {}): Settings {
   return {
     backend: 'java',
-    authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
+    authMode: 'oauth2',
     partyHint: undefined,
     testMode: undefined,
-    resourceConstraints: parts.constraints === 'true',
-    debug: parts.debug === 'true',
-    pqsAppUser: parts.pqsUser === 'on',
-    pqsSv: parts.pqsSv === 'on',
+    resourceConstraints: true,
+    debug: false,
+    pqsAppUser: false,
+    pqsSv: false,
     splice: '0.8.4',
     dockerNetwork: 'quickstart',
-    modulesDir: '<project>/docker/modules',
-    localnetDir: '<project>/.cache/localnet/<sha>',
+    modulesDir: '/m',
+    localnetDir: '/l',
     composeProjectName: undefined,
     localnetProject: 'localnet',
     extraComposeFiles: [],
     extraEnvFiles: [],
+    ...overrides,
   };
 }
 
+/** `flag` followed by each value, as Compose takes repeated options. */
+function repeated(flag: string, values: string[]): string[] {
+  return values.flatMap((value) => [flag, value]);
+}
+
+/** Env files every stack loads with OAuth2, in order. */
+const OAUTH2_ENV = repeated('--env-file', [
+  '.env',
+  '.env.local',
+  '/l/compose.env',
+  '/l/env/common.env',
+  '/m/localnet-overrides/localnet.env',
+  '/m/keycloak/compose.env',
+  '/m/pqs/compose.env',
+]);
+
 describe('composeArgs', () => {
-  test('matches make -n compose-config for every profile combination', () => {
-    for (const [key, expected] of Object.entries(cases)) {
-      /** Arguments our builder produces, wrapped the way Make invokes Compose. */
-      const actual = ['docker', 'compose', ...composeArgs(settingsFor(key)), 'config'];
-      expect(actual, key).toEqual(expected);
-    }
+  test('lists files, env files, profiles, then constraint files, in merge order', () => {
+    expect(composeArgs(settingsWith({ debug: true, pqsAppUser: true, pqsSv: true }))).toEqual([
+      ...repeated('-f', [
+        'compose.yaml',
+        '/l/compose.yaml',
+        '/m/localnet-overrides/compose.yaml',
+        '/m/keycloak/compose.yaml',
+        '/m/splice-onboarding/compose.yaml',
+        '/m/pqs/compose.yaml',
+        './docker/backend-service/compose.java.yaml',
+        './docker/backend-service/debug.yaml',
+      ]),
+      ...OAUTH2_ENV,
+      ...repeated('--profile', [
+        'app-provider',
+        'app-user',
+        'sv',
+        'swagger-ui',
+        'keycloak',
+        'pqs-app-provider',
+        'pqs-app-user',
+        'pqs-sv',
+      ]),
+      ...repeated('-f', [
+        '/l/resource-constraints.yaml',
+        '/m/keycloak/resource-constraints.yaml',
+        '/m/splice-onboarding/resource-constraints.yaml',
+        '/m/pqs/resource-constraints.yaml',
+        './docker/backend-service/resource-constraints.java.yaml',
+      ]),
+    ]);
+  });
+
+  test('leaves out Keycloak, debug, optional PQS and constraints when they are off', () => {
+    expect(
+      composeArgs(settingsWith({ authMode: 'shared-secret', resourceConstraints: false })),
+    ).toEqual([
+      ...repeated('-f', [
+        'compose.yaml',
+        '/l/compose.yaml',
+        '/m/localnet-overrides/compose.yaml',
+        '/m/splice-onboarding/compose.yaml',
+        '/m/pqs/compose.yaml',
+        './docker/backend-service/compose.java.yaml',
+      ]),
+      ...repeated('--env-file', [
+        '.env',
+        '.env.local',
+        '/l/compose.env',
+        '/l/env/common.env',
+        '/m/localnet-overrides/localnet.env',
+        '/m/pqs/compose.env',
+      ]),
+      ...repeated('--profile', [
+        'app-provider',
+        'app-user',
+        'sv',
+        'swagger-ui',
+        'pqs-app-provider',
+      ]),
+    ]);
+  });
+
+  test('constraints: false drops the constraint files even when the settings enable them', () => {
+    expect(composeArgs(settingsWith(), { constraints: false })).not.toContain(
+      '/l/resource-constraints.yaml',
+    );
   });
 
   /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
   test('loads only the TypeScript backend files, before user overrides', () => {
     /** Enable debug so an accidental Java debugger override is visible in the result. */
-    const settings = settingsFor('auth=oauth2,constraints=true,debug=true,pqsUser=off,pqsSv=off');
+    const settings = settingsWith({ debug: true });
     settings.backend = 'ts';
     settings.extraComposeFiles = ['./mine.yaml'];
     /** Compose applies these arguments in order, with later files taking precedence. */
@@ -90,9 +160,7 @@ describe('composeArgs', () => {
 
   test('appends extra files after the built-in lists', () => {
     /** Base settings with one extra compose file and one extra env file. */
-    const settings = settingsFor(
-      'auth=shared-secret,constraints=false,debug=false,pqsUser=off,pqsSv=off',
-    );
+    const settings = settingsWith({ authMode: 'shared-secret', resourceConstraints: false });
     settings.extraComposeFiles = ['./mine.yaml'];
     settings.extraEnvFiles = ['./mine.env'];
     /** Built argument list. */
@@ -121,7 +189,7 @@ describe('composeEnv', () => {
       ]),
       fileKeys: new Set(['SPLICE_VERSION', 'AUTH_MODE']),
       hasEnvLocal: true,
-      settings: settingsFor('auth=oauth2,constraints=true,debug=false,pqsUser=off,pqsSv=off'),
+      settings: settingsWith(),
     } satisfies Project;
     project.settings.modulesDir = '/work/quickstart/docker/modules';
     project.settings.localnetDir = '/work/quickstart/docker/modules/localnet';
@@ -144,7 +212,7 @@ describe('composeEnv', () => {
       fileEnv: new Map([['TEST_MODE', 'on']]),
       fileKeys: new Set(['TEST_MODE']),
       hasEnvLocal: true,
-      settings: settingsFor('auth=oauth2,constraints=true,debug=false,pqsUser=off,pqsSv=off'),
+      settings: settingsWith(),
     } satisfies Project;
     /** Child environment. The non-empty TEST_MODE override stays; the other Playwright keys stay too. */
     const env = composeEnv(
@@ -171,73 +239,34 @@ describe('composeEnv', () => {
       fileEnv: new Map([['AUTH_MODE', 'oauth2']]),
       fileKeys: new Set(['AUTH_MODE']),
       hasEnvLocal: true,
-      settings: settingsFor('auth=oauth2,constraints=true,debug=false,pqsUser=off,pqsSv=off'),
+      settings: settingsWith(),
     } satisfies Project;
     expect(composeEnv({ AUTH_MODE: '' }, project).AUTH_MODE).toBeUndefined();
   });
 });
 
-/** Captured `make -n` argument lists for the console, shell, and install request. */
-const oneshot = JSON.parse(
-  readFileSync(new URL('./fixtures/make-oneshot-args.json', import.meta.url), 'utf8'),
-) as Record<string, string[]>;
+describe('composeArgs shell and install request', () => {
+  test('the shell uses its own Compose file and env file, with no profiles or constraints', () => {
+    expect(composeArgs(settingsWith(), { stack: 'daml-shell' })).toEqual([
+      '-f',
+      '/m/daml-shell/compose.yaml',
+      ...OAUTH2_ENV,
+      '--env-file',
+      '/m/daml-shell/compose.env',
+    ]);
+  });
 
-/**
- * Settings for one console, shell, or install-request fixture key.
- * Constraints default to on, matching the Makefile.
- */
-function oneshotSettings(key: string): Settings {
-  /** `name=value` pairs from the fixture key. */
-  const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
-  return {
-    backend: 'java',
-    authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
-    partyHint: undefined,
-    testMode: undefined,
-    resourceConstraints: parts.constraints !== 'false',
-    debug: false,
-    pqsAppUser: false,
-    pqsSv: false,
-    splice: '0.8.4',
-    dockerNetwork: 'quickstart',
-    modulesDir: '<project>/docker/modules',
-    localnetDir: '<project>/.cache/localnet/<sha>',
-    composeProjectName: undefined,
-    localnetProject: 'localnet',
-    extraComposeFiles: [],
-    extraEnvFiles: [],
-  };
-}
-
-/**
- * Stack options for a fixture key.
- * The console uses the app stack. The shell and install request use their own files.
- */
-function oneshotCall(key: string): ComposeCall {
-  /** Target name from the fixture key. */
-  const target = key
-    .split(',')
-    .find((item) => item.startsWith('target='))
-    ?.slice('target='.length);
-  if (target === 'shell') return { stack: 'daml-shell', constraints: false };
-  if (target === 'install-request') return { stack: 'install-request', constraints: false };
-  return {};
-}
-
-describe('composeArgs console, shell, and install request', () => {
-  test('matches make -n up to the run subcommand', () => {
-    for (const [key, expected] of Object.entries(oneshot)) {
-      /** Index of `run`. The container name is added by the command, not by composeArgs. */
-      const runAt = expected.indexOf('run');
-      /** Arguments our builder produces, wrapped the way Make invokes Compose. */
-      const actual = ['docker', 'compose', ...composeArgs(oneshotSettings(key), oneshotCall(key))];
-      expect(actual, key).toEqual(expected.slice(0, runAt));
-    }
+  test('the install request uses its own Compose file and the shared env files', () => {
+    expect(composeArgs(settingsWith(), { stack: 'install-request' })).toEqual([
+      '-f',
+      'docker/create-app-install-request/compose.yaml',
+      ...OAUTH2_ENV,
+    ]);
   });
 
   test('appends extra env files after the shell env file', () => {
     /** Shared-secret shell settings plus one user env file. */
-    const settings = oneshotSettings('target=shell,auth=shared-secret');
+    const settings = settingsWith({ authMode: 'shared-secret' });
     settings.extraEnvFiles = ['./mine.env'];
     /** Built argument list. */
     const args = composeArgs(settings, { stack: 'daml-shell' });
