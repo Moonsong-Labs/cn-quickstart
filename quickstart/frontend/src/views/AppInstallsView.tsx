@@ -61,10 +61,10 @@ const AppInstallsView: React.FC = () => {
   const [picked, setPicked] = useState<AppInstallUnified | null>(null);
 
   useEffect(() => {
-    fetchUser();
-    fetchAll();
+    void fetchUser();
+    void fetchAll();
     const intervalId = setInterval(() => {
-      fetchAll();
+      void fetchAll();
     }, 5000);
     return () => clearInterval(intervalId);
   }, [fetchUser, fetchAll]);
