@@ -45,14 +45,14 @@ describe('runCli', () => {
   test('an unknown command exits 2', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['nope'], io.io)).toBe(2);
-    expect(io.noted()).toContain('Unknown command: nope');
+    expect(io.noted()).toContain("unknown command 'nope'");
     expect(io.output()).toContain('setup');
   });
 
   test('a setup flag without the setup command exits 2', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--auth-mode', 'oauth2'], io.io)).toBe(2);
-    expect(io.noted()).toContain('--auth-mode is only valid with setup.');
+    expect(io.noted()).toContain("unknown option '--auth-mode'");
     expect(io.output()).toBe('');
   });
 
