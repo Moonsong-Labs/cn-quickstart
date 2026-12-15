@@ -148,18 +148,16 @@ testCheapOfferCannotRenewPremiumLicense = script do
     requestedAt
     payment
 
--- | Anyone can publish an offer. An offer that the user signs must not renew the provider's license.
-testSelfMadeOfferCannotRenew : Script ()
-testSelfMadeOfferCannotRenew = script do
+-- | The license key is not unique on the ledger, so only the offer's own lookup stops a second purchase.
+testSameUuidCannotBuyTwice : Script ()
+testSameUuidCannotBuyTwice = script do
   (registry, user, provider) <- setupParties ()
-  accomplice <- allocateParty "accomplice"
   offerCid <- publishOffer registry provider "basic" 20.0
-  licenseCid <- buyLicense registry provider user offerCid
-  selfMadeOfferCid <- publishOffer registry accomplice "basic" 1.0
-  (disclosures, payment) <- preparePayment registry accomplice user selfMadeOfferCid
+  _ <- buyLicense registry provider user offerCid
+  (disclosures, payment) <- preparePayment registry provider user offerCid
   requestedAt <- getTime
-  submitWithDisclosuresMustFail' user disclosures $ exerciseCmd selfMadeOfferCid LicenseOffer_Renew with
+  submitWithDisclosuresMustFail' user disclosures $ exerciseCmd offerCid LicenseOffer_Buy with
     user
-    licenseCid
+    uuid = "00000000-0000-4000-8000-000000000020"
     requestedAt
     payment

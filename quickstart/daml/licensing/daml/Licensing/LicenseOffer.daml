@@ -11,6 +11,7 @@ import DA.Assert (assertDeadlineExceeded, (===))
 import DA.Time
 
 import Licensing.License
+import Licensing.Util (require)
 import Splice.Api.Token.AllocationInstructionV2
 import Splice.Api.Token.AllocationV2
 import Splice.Api.Token.HoldingV2
@@ -44,14 +45,17 @@ template LicenseOffer
     ensure fee > 0.0 && licenseDuration > seconds 0
 
     -- | Pays the fee and issues a license for one period.
+    -- The lookup detects an active license but does not reserve the key for concurrent purchases.
     nonconsuming choice LicenseOffer_Buy : ContractId License
       with
         user : Party
-        uuid : Text -- ^ Stable license identity, unique among the user's licenses.
+        uuid : Text -- ^ Stable license identity generated off-ledger.
         requestedAt : Time -- ^ Start of the license period. Must not be in the future.
         payment : FeePayment
       controller user
       do
+        existing <- lookupByKey @License (LicenseKey with provider; user; uuid)
+        require "No active license with this key" (existing == None)
         payFee this user requestedAt payment
         create License with
           provider
