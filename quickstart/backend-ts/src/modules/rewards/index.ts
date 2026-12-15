@@ -74,7 +74,8 @@ const CHOICE_NAMES: Record<string, string> = {
   'Licensing.License:License/License_Expire': 'Expire license',
   'Licensing.License:LicenseRenewalRequest/LicenseRenewalRequest_CompleteRenewal':
     'Complete license renewal',
-  'Licensing.License:LicenseRenewalRequest/Archive': 'Withdraw license renewal',
+  'Splice.Api.Token.AllocationRequestV2:AllocationRequest/AllocationRequest_Withdraw':
+    'Withdraw license renewal',
   'Splice.Api.Token.AllocationInstructionV2:AllocationFactory/AllocationFactory_Allocate':
     'Pay for license renewal',
 };

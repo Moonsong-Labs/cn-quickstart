@@ -87,6 +87,18 @@ describe('nameLicensingStep', () => {
     );
   });
 
+  test('names a renewal withdrawn through the allocation request interface', () => {
+    expect(
+      nameLicensingStep([
+        {
+          template: 'Splice.Api.Token.AllocationRequestV2:AllocationRequest',
+          choice: 'AllocationRequest_Withdraw',
+        },
+        { template: 'Splice.Api.Token.AllocationRequestV2:AllocationRequest', choice: 'Archive' },
+      ]),
+    ).toBe('Withdraw license renewal');
+  });
+
   test('does not name a plain archive of an install request', () => {
     expect(
       nameLicensingStep([
