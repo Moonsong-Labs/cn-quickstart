@@ -14,7 +14,7 @@ import {
   plainVersion,
 } from '../lib/docker.ts';
 import { damlSdkVersion, dpmExecutable } from '../lib/dpm.ts';
-import type { Captured } from '../lib/exec.ts';
+import { type Captured, isMissing } from '../lib/exec.ts';
 import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { type Project, readProject } from '../lib/project.ts';
@@ -70,7 +70,7 @@ function readRootFile(projectDir: string, file: string): string | null {
   try {
     return readFileSync(join(projectDir, '..', file), 'utf8');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    if (isMissing(error)) return null;
     throw error;
   }
 }
@@ -309,7 +309,7 @@ function pinnedSdk(projectDir: string): PinnedSdk {
     ) {
       return { ok: false, detail: 'sdk-version not found in daml/licensing/daml.yaml' };
     }
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    if (isMissing(error)) {
       return { ok: false, detail: 'sdk-version not found in daml/licensing/daml.yaml' };
     }
     /** `code` from a Node `fs` error, such as `EACCES`. Empty for any other throw. */

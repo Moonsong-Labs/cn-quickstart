@@ -60,7 +60,7 @@ async function setup(allowHttp: boolean) {
       publishKeys = true;
     },
     /** Submits the default registration with any fields overridden by the scenario. */
-    register(overrides: { walletUrl?: string } = {}) {
+    register(overrides: { tenantId?: string; partyId?: string; walletUrl?: string } = {}) {
       return app.handle(
         new Request(endpoint, {
           method: 'POST',
@@ -77,6 +77,22 @@ async function setup(allowHttp: boolean) {
     },
   };
 }
+
+test('OIDC rejects padded IDs before discovery and accepts corrected IDs', async () => {
+  const fixture = await setup(true);
+  try {
+    fixture.publishKeys();
+    const before = await fixture.list();
+    for (const invalid of [{ tenantId: 'AppUser ' }, { partyId: ' user' }]) {
+      expect((await fixture.register(invalid)).status).toBe(400);
+      expect(await fixture.list()).toEqual(before);
+    }
+    expect(fixture.requests).toBe(0);
+    expect((await fixture.register()).status).toBe(201);
+  } finally {
+    await fixture.server.stop();
+  }
+});
 
 /** Verifies malformed wallets cannot trigger discovery or publish a tenant. */
 test('OIDC registration rejects invalid wallet URLs before discovery', async () => {

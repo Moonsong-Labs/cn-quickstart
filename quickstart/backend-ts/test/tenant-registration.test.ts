@@ -162,6 +162,22 @@ test('Deleting an external tenant revokes every session even after re-registrati
   expect((await user(await login('alice'))).status).toBe(200);
 });
 
+test.each([
+  { tenantId: ' AppUser' },
+  { tenantId: 'AppUser ' },
+  { partyId: '\tcustomer::123' },
+  { partyId: 'customer::123 ' },
+])('Rejects surrounding whitespace in %j without registering the tenant', async (invalid) => {
+  const { login, register, list } = setup();
+  const admin = await login('app-provider');
+  const tenant = { tenantId: 'AppUser', partyId: 'customer::123', users: ['Alice'] };
+  const before = await (await list(admin)).json();
+
+  expect((await register(admin, { ...tenant, ...invalid })).status).toBe(400);
+  expect(await (await list(admin)).json()).toEqual(before);
+  expect((await register(admin, tenant)).status).toBe(201);
+});
+
 test.each([' Bob', 'Bob ', ' Bob '])(
   'Rejects surrounding whitespace in username "%s"',
   async (username) => {

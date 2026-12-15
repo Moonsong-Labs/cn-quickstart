@@ -5,11 +5,9 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
-import { fetchVendorRow, parseLinks, type VendorRow } from '../lib/localnet.ts';
+import { fetchVendorRow, parseLinks } from '../lib/localnet.ts';
 import { projectFromContext } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
-
-export { parseLinks, type VendorRow };
 
 /**
  * Fetch vendored directories listed in `links.csv` into their commit-keyed cache directories

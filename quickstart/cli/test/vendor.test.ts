@@ -4,10 +4,10 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { parseLinks, runVendor } from '../src/commands/vendor.ts';
+import { runVendor } from '../src/commands/vendor.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
-import { rewriteLinksSha } from '../src/lib/localnet.ts';
+import { parseLinks, rewriteLinksSha } from '../src/lib/localnet.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';

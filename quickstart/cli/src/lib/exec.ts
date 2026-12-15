@@ -87,8 +87,8 @@ export function definedEnv(env: Record<string, string | undefined>): Record<stri
   return copy;
 }
 
-/** True when `error` is a missing executable rather than a crash inside it. */
-function isMissingExecutable(error: unknown): boolean {
+/** True when `error` is an ENOENT, a missing path or executable. */
+export function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
@@ -157,7 +157,8 @@ async function spawn(cmd: string[], opts: SpawnOptions, pipe: boolean): Promise<
     ]);
     return { code, stdout, stderr };
   } catch (error) {
-    if (isMissingExecutable(error)) return { code: 127, stdout: '', stderr: '' };
+    /** Spawn ENOENT means the executable is missing, which is reported as status 127. */
+    if (isMissing(error)) return { code: 127, stdout: '', stderr: '' };
     throw error;
   } finally {
     process.off('SIGINT', ignore);
