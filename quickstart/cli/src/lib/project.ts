@@ -25,7 +25,6 @@ export type Settings = {
   authMode: 'oauth2' | 'shared-secret' | undefined;
   /** Party hint from the files or the environment. Empty when setup has not been run. */
   partyHint: string | undefined;
-  /** `on` or `off` when the files say so. Otherwise unset. */
   testMode: 'on' | 'off' | undefined;
   /** True unless the resolved value is present and is not the string `true`. The default is on. */
   resourceConstraints: boolean;
@@ -74,7 +73,6 @@ export type Project = {
   fileKeys: Set<string>;
   /** True when `.env.local` exists. Compose is given that path even when the file is empty. */
   hasEnvLocal: boolean;
-  /** Resolved decisions for this checkout. */
   settings: Settings;
 };
 
@@ -124,7 +122,6 @@ function fromEnvThenFiles(
   env: Record<string, string | undefined>,
   key: string,
 ): string | undefined {
-  /** Shell value. Blank does not override a file the way an explicit value does. */
   const fromEnv = env[key];
   if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv;
   if (fileEnv.has(key)) return fileEnv.get(key);
@@ -154,17 +151,14 @@ export function readProject(
   env: Record<string, string | undefined>,
   localEnvFile = '.env.local',
 ): Project {
-  /** Parsed `.env`. The project marker guarantees the file exists. */
+  /** The project marker guarantees `.env` exists. */
   const fileEnv = parseDotEnv(readOptional(join(dir, '.env')) ?? '');
-  /** Local overrides, or null if the selected file does not exist. */
   const localText = readOptional(resolve(dir, localEnvFile));
   if (localText !== null) {
     for (const [key, value] of parseDotEnv(localText)) fileEnv.set(key, value);
   }
 
-  /** `<checkout>/docker/modules`. Used when nothing sets `MODULES_DIR`. */
   const defaultModules = join(dir, 'docker', 'modules');
-  /** Names currently being expanded. A repeat is a cycle. */
   const expanding: string[] = [];
   /**
    * Expanded value of `name`.
@@ -176,7 +170,6 @@ export function readProject(
     if (expanding.includes(name)) {
       throw new Error(`Cyclic environment reference: ${[...expanding, name].join(' -> ')}`);
     }
-    /** Unexpanded value. Empty does not count, so a blank assignment uses the default. */
     const raw = fromEnvThenFiles(fileEnv, env, name);
     if (raw !== undefined && raw.length > 0) {
       expanding.push(name);
@@ -203,7 +196,6 @@ export function readProject(
    * looking `MODULES_DIR` up again, so a reference from that default cannot cycle.
    */
   const resolvedModules = (): string => {
-    /** File or environment value, before the checkout default. */
     const raw = fromEnvThenFiles(fileEnv, env, 'MODULES_DIR');
     if (raw !== undefined && raw.length > 0) return lookup('MODULES_DIR');
     return defaultModules;
@@ -214,32 +206,23 @@ export function readProject(
    * so the caller can apply its own default.
    */
   const pick = (key: string): string | undefined => {
-    /** Chosen value, still containing any `${NAME}` references. */
     const raw = fromEnvThenFiles(fileEnv, env, key);
     if (raw === undefined || raw.length === 0) return raw;
     return lookup(key);
   };
-  /** Use the first nonempty backend setting from the shell or env files, defaulting to Java. */
   const backend = firstNonEmpty(pick('BACKEND')) ?? 'java';
   if (backend !== 'java' && backend !== 'ts') {
     throw new Error('BACKEND must be java or ts.');
   }
 
-  /** `MODULES_DIR`, or `<checkout>/docker/modules`. Relative values are resolved from the checkout. */
   const modulesDir = resolve(dir, firstNonEmpty(pick('MODULES_DIR')) ?? join('docker', 'modules'));
-  /** Explicit `LOCALNET_DIR` from the environment or env files, when set. */
   const explicitLocalnet = firstNonEmpty(pick('LOCALNET_DIR'));
-  /** True when `LOCALNET_DIR` came from the environment or env files rather than the default. */
   const localnetDirExplicit = explicitLocalnet !== undefined;
-  /** `LOCALNET_DIR`, or the pinned cache directory from `links.csv`. */
   const localnetDir = resolve(dir, explicitLocalnet ?? defaultLocalnet());
-  /** Auth mode. Only the two Makefile values are kept. */
   const authRaw = pick('AUTH_MODE');
-  /** Test mode. Only `on` and `off` are kept. */
   const testRaw = pick('TEST_MODE');
-  /** Resource constraints. Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
+  /** Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
   const constraintsRaw = pick('RESOURCE_CONSTRAINTS_ENABLED');
-  /** Project name from the environment or env files. Empty counts as unset. */
   const composeProjectName = firstNonEmpty(pick('COMPOSE_PROJECT_NAME'));
 
   return {
@@ -275,9 +258,7 @@ export function readProject(
  * because an empty `IMAGE_TAG` would make Compose pull `:latest`.
  */
 export function loadProject(input: ProjectInput): Project {
-  /** Checkout directory. Throws when the markers cannot be found. */
   const dir = resolveProjectRoot(input.cwd, input.cliDir, input.project);
-  /** Settings for that checkout. */
   const project = readProject(dir, input.env);
   if (project.settings.splice.length === 0) {
     throw new Error('SPLICE_VERSION is not set in .env.');
@@ -311,7 +292,6 @@ export function projectFromContext(ctx: CommandContext): Project {
  * A real run requires `.env.local`. `--dry-run` still returns the checkout so the command line can be printed.
  */
 export function composeProject(ctx: CommandContext): Project {
-  /** Checkout, including the Splice version check. */
   const project = projectFromContext(ctx);
   if (!ctx.dryRun) requireEnvLocal(project);
   return project;

@@ -49,7 +49,6 @@ function baseEnvFiles(settings: Settings): string[] {
 
 /** `QS_EXTRA_ENV_FILES`, each prefixed so Compose treats it as an env file. */
 function extraEnvArgs(settings: Settings): string[] {
-  /** Extra env files in listed order. */
   const args: string[] = [];
   for (const extra of settings.extraEnvFiles) args.push('--env-file', extra);
   return args;
@@ -62,7 +61,6 @@ function extraEnvArgs(settings: Settings): string[] {
  * Leaves out `.env`, `.env.local`, the application modules and `QS_EXTRA_*`, as the stack has no application.
  */
 function localnetArgs(settings: Settings, constraints: boolean): string[] {
-  /** Files and env files in merge order. Overrides come after LocalNet's own. */
   const args = [
     '-p',
     settings.localnetProject,
@@ -92,7 +90,6 @@ function localnetArgs(settings: Settings, constraints: boolean): string[] {
  * Extra files from `QS_EXTRA_*` are appended to their own list. Extra Compose files apply to `app` only.
  */
 export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
-  /** Project this command runs. The shell and install request do not use the app files. */
   const stack = opts?.stack ?? 'app';
   if (stack === 'localnet') return localnetArgs(settings, opts?.constraints ?? true);
   if (stack === 'daml-shell') {
@@ -137,17 +134,14 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
   }
   for (const extra of settings.extraComposeFiles) files.push('-f', extra);
 
-  /** Env files shared with the other stacks, then any extras from `.env.local`. */
   const envFiles = [...baseEnvFiles(settings), ...extraEnvArgs(settings)];
 
-  /** Profiles that are always on, then the optional ones. */
   const profiles = ['app-provider', 'app-user', 'sv', 'swagger-ui'];
   if (settings.authMode === 'oauth2') profiles.push('keycloak');
   profiles.push('pqs-app-provider');
   if (settings.pqsAppUser) profiles.push('pqs-app-user');
   if (settings.pqsSv) profiles.push('pqs-sv');
 
-  /** Full argument list before the subcommand. */
   const args = [...files, ...envFiles];
   for (const profile of profiles) args.push('--profile', profile);
 
@@ -180,10 +174,8 @@ export function composeEnv(
   env: Record<string, string | undefined>,
   project: Project,
 ): Record<string, string> {
-  /** Child environment. Overrides stay; other file keys are left to the env files. */
   const child = definedEnv(env);
   for (const key of project.fileKeys) {
-    /** Parent value. Empty or absent means Compose should read the env file. */
     const fromParent = env[key];
     if (fromParent === undefined || fromParent.length === 0) delete child[key];
   }
@@ -213,13 +205,10 @@ function normalizeProjectName(name: string): string {
  * resolved from the checkout: `quickstart` for the app stack, for example.
  */
 export function composeProjectName(project: Project, opts?: ComposeCall): string {
-  /** Arguments for this stack. A `-p` value, or else the first `-f` value, decides the name. */
   const args = composeArgs(project.settings, opts);
-  /** Position of an explicit project name, or -1. */
   const pinned = args.indexOf('-p');
   if (pinned !== -1 && args[pinned + 1] !== undefined) return args[pinned + 1] as string;
   if (project.settings.composeProjectName !== undefined) return project.settings.composeProjectName;
-  /** First Compose file, as written in the arguments. */
   const first = args[args.indexOf('-f') + 1] ?? 'compose.yaml';
   return normalizeProjectName(basename(dirname(resolve(project.dir, first))));
 }
@@ -235,7 +224,6 @@ export async function composeFetched(
   args: string[],
   opts?: ComposeCall,
 ): Promise<number> {
-  /** Fetch status. Zero when the cache is current, was fetched, or this is a dry run. */
   const fetched = await ensureLocalnet(ctx, project);
   if (fetched !== 0) return fetched;
   return compose(ctx, project, args, opts);
@@ -255,7 +243,6 @@ export async function composeExisting(
   opts?: ComposeCall,
 ): Promise<number> {
   if (await localnetPresent(project)) return compose(ctx, project, args, opts);
-  /** Project the containers were created under. */
   const name = composeProjectName(project, opts);
   ctx.io.note(`LocalNet files are missing; running Compose by project name '${name}'.\n`);
   return loggedRun(ctx.io, ctx.runner, ['docker', 'compose', '-p', name, ...args], {
@@ -276,7 +263,6 @@ export async function compose(
   args: string[],
   opts?: ComposeCall,
 ): Promise<number> {
-  /** Full command, including the files and profiles for this checkout. */
   const cmd = ['docker', 'compose', ...composeArgs(project.settings, opts), ...args];
   return loggedRun(ctx.io, ctx.runner, cmd, {
     cwd: project.dir,

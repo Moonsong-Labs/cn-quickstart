@@ -12,10 +12,8 @@ import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. `afterEach` deletes every entry. */
 const cleaner = projectCleaner();
 
-/** Delete every temp checkout from this file, including ones a failed test left behind. */
 afterEach(() => cleaner.cleanup());
 
 describe('runCli', () => {

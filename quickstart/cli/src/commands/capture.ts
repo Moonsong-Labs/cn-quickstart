@@ -28,7 +28,6 @@ const EVENT_FILTERS = [
 
 /** One container event from `docker events`. `action` keeps spaces, so health events stay intact. */
 export type ContainerEvent = {
-  /** Container id. Passed to `docker logs`. */
   id: string;
   /** Unix seconds from the event. */
   time: number;
@@ -76,7 +75,6 @@ export function logFileFor(name: string): '.clog' | '.log' {
  * `--dry-run` prints the events command and does not touch `logs/`.
  */
 export async function runCapture(ctx: CommandContext): Promise<number> {
-  /** Checkout whose network name selects which events are kept. */
   const project = composeProject(ctx);
   /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
@@ -91,12 +89,9 @@ export async function runCapture(ctx: CommandContext): Promise<number> {
   ];
   ctx.io.note(`${paint('dim', `$ ${formatCommand(cmd)}`)}\n`);
   if (ctx.dryRun) return 0;
-  /** Directory the Makefile wrote. Existing files are removed; the directory stays. */
   const logsDir = join(project.dir, 'logs');
   await emptyLogs(logsDir);
-  /** Log followers started for `start` events. Stopped when the stream ends. */
   const children: BackgroundChild[] = [];
-  /** Set when Ctrl-C arrives, so the command exits 130 rather than 0. */
   let interrupted = false;
   /** Mark the run as interrupted. The events child also receives the signal and closes. */
   const onSigint = () => {
@@ -124,7 +119,6 @@ export async function runCapture(ctx: CommandContext): Promise<number> {
  */
 async function emptyLogs(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
-  /** Names currently in the directory. Each is removed, including nested directories. */
   const names = await readdir(dir);
   await Promise.all(names.map((name) => rm(join(dir, name), { recursive: true, force: true })));
 }
@@ -140,13 +134,10 @@ async function recordEvent(
   line: string,
   children: BackgroundChild[],
 ): Promise<void> {
-  /** Parsed event. A line Docker did not format is ignored. */
   const event = parseEvent(line);
   if (event === undefined) return;
-  /** True when one of the container's networks contains the project network name. */
   const attached = await containerOnNetwork(ctx, project, event.id);
   if (!attached) return;
-  /** The Makefile's timestamped line, also appended to `logs/compose.log`. */
   const text = `${formatEventTime(event.time)} ${event.name} ${event.action}\n`;
   await writeBoth(ctx, logsDir, text);
   if (event.action !== 'start') return;

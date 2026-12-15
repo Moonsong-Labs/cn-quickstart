@@ -23,9 +23,8 @@ const SHARED_SECRET = 'Integration tests supported only for AUTH_MODE=oauth2.';
  * A failed build does not run the tests. Both steps print a heading.
  */
 export async function runDamlTest(ctx: CommandContext): Promise<number> {
-  /** Checkout whose `daml/` tree is built and tested. `.env.local` is not required. */
+  /** `.env.local` is not required. */
   const project = projectFromContext(ctx);
-  /** Build status. The tests need the DARs this produces. */
   const built = await step(ctx.io, 'Building Daml', 'Daml built', () => dpmBuild(ctx, project.dir));
   if (built !== 0) return built;
   return step(ctx.io, 'Testing Daml', 'Daml tests passed', () => dpmTest(ctx, project.dir));
@@ -42,7 +41,6 @@ export async function runIntegration(
   args: string[],
   install: boolean,
 ): Promise<number> {
-  /** Checkout whose auth and test mode gate the suite. */
   const project = projectFromContext(ctx);
   if (project.settings.testMode === 'off') throw new Error(TEST_MODE_OFF);
   if (project.settings.authMode === 'shared-secret') throw new Error(SHARED_SECRET);
@@ -76,7 +74,6 @@ export async function runIntegration(
  * `withDeps` adds Playwright's `--with-deps`, which CI uses for the system libraries.
  */
 export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promise<number> {
-  /** Checkout that contains `integration-test/`. */
   const project = projectFromContext(ctx);
   /** Install arguments. Chromium only; the suite does not launch the other browsers. */
   const args = [
@@ -98,7 +95,6 @@ export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promi
  * The report is the one `integration-test` wrote. A missing report is Playwright's own error.
  */
 export async function runReport(ctx: CommandContext): Promise<number> {
-  /** Checkout that contains `integration-test/`. */
   const project = projectFromContext(ctx);
   return loggedRun(
     ctx.io,
@@ -114,7 +110,6 @@ export async function runReport(ctx: CommandContext): Promise<number> {
  * Playwright flags go after `--` so they are not read as qs flags.
  */
 export function registerTest(program: Command, deps: CommandDeps): void {
-  /** Test group. The default action is the Daml suite. */
   const tests = deps
     .addSharedOptions(program.command('test'))
     .description('Run Daml or Playwright tests');
@@ -135,7 +130,6 @@ export function registerTest(program: Command, deps: CommandDeps): void {
     .option('--install', 'Install Chromium before the suite')
     .argument('[args...]', 'Arguments after -- are passed to playwright test')
     .action(async (args: string[], _local: unknown, command: Command) => {
-      /** True when Chromium should be installed first. */
       const install = command.opts<{ install?: boolean }>().install === true;
       await deps.run(command, (ctx) => runIntegration(ctx, args, install));
     });
@@ -144,7 +138,6 @@ export function registerTest(program: Command, deps: CommandDeps): void {
     .description('Install the Chromium build the integration tests use')
     .option('--with-deps', 'Also install the system libraries Playwright needs')
     .action(async (_local: unknown, command: Command) => {
-      /** True when Playwright should install system libraries as well. */
       const withDeps = command.opts<{ withDeps?: boolean }>().withDeps === true;
       await deps.run(command, (ctx) => runBrowsers(ctx, withDeps));
     });

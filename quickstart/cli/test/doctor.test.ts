@@ -17,7 +17,6 @@ import {
 } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 /** `dpm version -o json` listing one active, installed SDK. */
@@ -46,7 +45,6 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
 }> {
   const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
   await writePins(dir);
-  /** Scripted terminal and runner. */
   const io = scriptedIo([]);
   const { runner } = fakeRunner(script);
   return {
@@ -290,7 +288,6 @@ describe('runDoctor', () => {
       { stdout: '[{"version":"9.9.9","installed":true}]\n' },
     ];
     for (const listing of listings) {
-      /** One unusable listing. */
       const { context, noted } = await ctx([
         { code: 0 },
         { stdout: '29.8.2\n' },

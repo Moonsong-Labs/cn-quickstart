@@ -37,9 +37,7 @@ type Check = {
  * Print one aligned check. The mark and the name are coloured. The detail stays plain.
  */
 function report(ctx: CommandContext, check: Check) {
-  /** Name padded so the detail column lines up across the list. */
   const label = check.name.padEnd(14);
-  /** Coloured mark and name. The tick, bang, and cross match the other commands. */
   const painted =
     check.kind === 'ok'
       ? paint('green', `✓ ${label}`)
@@ -54,7 +52,6 @@ function report(ctx: CommandContext, check: Check) {
  * Returns null when the text has no `version "N"` field.
  */
 export function javaMajor(text: string): number | null {
-  /** First `version "N"` field. The rest of the version is ignored. */
   const match = /version "(\d+)/.exec(text);
   if (!match?.[1]) return null;
   return Number.parseInt(match[1], 10);
@@ -117,19 +114,17 @@ export async function runDoctor(ctx: CommandContext): Promise<number> {
  * Warnings are printed and still return 0. The step heading is printed by `runDoctor`.
  */
 async function collectChecks(ctx: CommandContext): Promise<number> {
-  /** Checkout. A missing project still throws, because there is nothing to check. */
+  /** A missing project still throws, because there is nothing to check. */
   const dir = resolveProjectRoot(ctx.cwd, ctx.cliDir, ctx.project);
-  /** Settings. An empty Splice version is reported below instead of thrown. */
+  /** An empty Splice version is reported below instead of thrown. */
   const project = readProject(dir, ctx.env);
   /** Lines to print after the probes finish, so a slow Docker call does not split the list. */
   const checks: Check[] = [];
 
-  /** Docker daemon probe. The same sentences are printed by `ensureDocker`. */
   const docker = await dockerStatus(ctx);
   if (!docker.ok) {
     checks.push({ kind: 'bad', name: 'Docker', detail: docker.detail });
   } else {
-    /** Client and Compose versions. Only queried once the daemon has answered. */
     const versions = await dockerVersions(ctx);
     checks.push(versionCheck('Docker', versions.docker, MIN_DOCKER));
     checks.push(versionCheck('Compose', versions.compose, MIN_COMPOSE));
@@ -171,7 +166,6 @@ function localnetCheck(project: Project): Check {
   if (project.settings.localnetDirExplicit) {
     return { kind: 'ok', name: 'LocalNet', detail: `LOCALNET_DIR ${project.settings.localnetDir}` };
   }
-  /** Reason the pin cannot be fetched, or null. */
   const problem = localnetPinProblem(project.dir);
   if (problem !== null) {
     return {
@@ -182,7 +176,6 @@ function localnetCheck(project: Project): Check {
   }
   /** Pinned commit, which is the cache directory's name. */
   const sha = basename(project.settings.localnetDir).slice(0, 12);
-  /** True when the cache already holds the pinned commit. */
   const cached = existsSync(project.settings.localnetDir);
   return {
     kind: 'ok',
@@ -199,7 +192,6 @@ function versionCheck(name: string, captured: Captured, minimum: string): Check 
   if (captured.code !== 0) {
     return { kind: 'bad', name, detail: `could not read the version (exit ${captured.code})` };
   }
-  /** Version number, without a newline or pre-release suffix. */
   const have = plainVersion(captured.stdout);
   if (compareVersions(have, minimum) < 0) {
     return { kind: 'bad', name, detail: `${have} is older than ${minimum}` };
@@ -217,7 +209,7 @@ async function toolVersion(
   cmd: string[],
   pin: Pin | null,
 ): Promise<Check> {
-  /** Probe result. Status 127 means the executable is not on `PATH`. */
+  /** Status 127 means the executable is not on `PATH`. */
   const result = await ctx.runner.capture(cmd, { cwd: ctx.cwd });
   if (result.code === 127) {
     return { kind: 'warn', name, detail: 'not found on PATH' };
@@ -225,7 +217,7 @@ async function toolVersion(
   if (result.code !== 0) {
     return { kind: 'warn', name, detail: failureReason(result, 'version') };
   }
-  /** First line of the version output. Node.js and pnpm print the number alone. */
+  /** Node.js and pnpm print the number alone. */
   const have = (result.stdout || result.stderr).trim().split(/\r?\n/)[0] ?? '';
   if (pin !== null && !matchesPin(have, pin.version)) {
     return { kind: 'warn', name, detail: `${have} (pinned ${pin.version} in ${pin.file})` };
@@ -329,9 +321,8 @@ async function dpmCliCheck(ctx: CommandContext): Promise<Check> {
  * The first line is `version:` followed by the number. A line without that prefix is unchanged.
  */
 function dpmCliVersion(text: string): string {
-  /** First line. Later lines are the build id and the build date. */
+  /** Later lines are the build id and the build date. */
   const line = text.trim().split(/\r?\n/)[0] ?? '';
-  /** Number after `version:`. Absent when the line is already just the number. */
   const match = /^version:\s*(\S+)/.exec(line);
   return match?.[1] ?? line;
 }
@@ -344,7 +335,6 @@ async function javaCheck(ctx: CommandContext): Promise<Check> {
   /** `java -version` writes to stderr and usually exits 0. */
   const result = await ctx.runner.capture(['java', '-version'], { cwd: ctx.cwd });
   if (result.code !== 0) return { kind: 'warn', name: 'JDK', detail: 'not found on PATH' };
-  /** Major version, or null when the banner was not recognised. */
   const major = javaMajor(`${result.stderr}\n${result.stdout}`);
   if (major === null) return { kind: 'warn', name: 'JDK', detail: 'could not read the version' };
   if (major < 21 || major > 22) {

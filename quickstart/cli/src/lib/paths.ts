@@ -17,11 +17,10 @@ export function isProjectRoot(dir: string): boolean {
  * that passes `isProjectRoot`. Returns null at the root without throwing.
  */
 export function findProjectRoot(start: string): string | null {
-  /** Absolute directory currently being tested. Moves to its parent each miss. */
   let dir = resolve(start);
   for (;;) {
     if (isProjectRoot(dir)) return dir;
-    /** Parent of `dir`. Equal to `dir` only at the filesystem root, which ends the walk. */
+    /** Equal to `dir` only at the filesystem root. */
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -36,14 +35,12 @@ export function findProjectRoot(start: string): string | null {
  */
 export function resolveProjectRoot(cwd: string, cliDir: string, override?: string): string {
   if (override !== undefined) {
-    /** `--project` resolved against the working directory, including relative paths. */
     const dir = resolve(cwd, override);
     if (!isProjectRoot(dir)) {
       throw new Error(`Not a quickstart project: ${dir}`);
     }
     return dir;
   }
-  /** First match from the working directory, otherwise the first match from the CLI source tree. */
   const found = findProjectRoot(cwd) ?? findProjectRoot(cliDir);
   if (found === null) {
     throw new Error(

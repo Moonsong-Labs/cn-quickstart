@@ -52,9 +52,7 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
  * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  /** Shared environment for both pnpm invocations. */
   const env = definedEnv(ctx.env);
-  /** Frozen install. A failure stops the build before Vite runs. */
   const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
     env,
@@ -86,7 +84,6 @@ async function buildBackend(
     return composeFetched(ctx, project, ['build', 'backend-service']);
   }
 
-  /** Gradle command. The exclusion is only used after `dpmBuild` has already produced the DARs. */
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
   return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
@@ -102,13 +99,11 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
   let project = projectFromContext(ctx);
   if (target === undefined) project = await ensurePartyHint(ctx, project);
 
-  /** Steps still to run. A single target is a one-element list. */
   const targets: BuildTarget[] =
     target === undefined ? ['frontend', 'daml', 'backend', 'images'] : [target];
 
   for (const piece of targets) {
     if (piece === 'frontend') {
-      /** Frontend status. Non-zero skips the later pieces. */
       const status = await step(ctx.io, 'Building frontend', 'Frontend built', () =>
         buildFrontend(ctx, project.dir),
       );
