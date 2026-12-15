@@ -67,6 +67,12 @@ export default defineConfig(({ mode }: ConfigEnv) => {
   const backendPort = env.VITE_BACKEND_PORT || 8080;
   return {
     plugins: [react(), tailwindcss(), ViteYaml(), printWelcomeMessage()],
+    build: {
+      // The dApp SDK copies its wallet picker class into a popup as source text. An older target
+      // moves class fields into a helper outside the class, which the popup does not have.
+      target: 'es2022',
+      rollupOptions: { input: ['index.html', 'offer.html'] },
+    },
     server: {
       host: 'localhost',
       strictPort: true,
