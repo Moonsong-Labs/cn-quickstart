@@ -15,7 +15,7 @@ import {
   succeed,
   unknownJson,
 } from '@mojotech/json-type-validation';
-import { readScanUrl } from '../../config/scan.ts';
+import { readServiceUrl } from '../../config/service-url.ts';
 import { ScanError } from './error.ts';
 
 /** The most events Scan returns in one page. */
@@ -118,7 +118,7 @@ export function createScanClient(
   fetchRequest: (url: URL, init: RequestInit) => Promise<Response> = fetch,
 ) {
   /** The validated `SCAN_URL`, ending in a slash so that paths resolve below it. */
-  const baseUrl = readScanUrl(env);
+  const baseUrl = readServiceUrl('SCAN', env);
 
   /** Sends one request to `api/scan/<path>` and decodes the JSON answer. Any status but 200 is an error. */
   async function request<T>(path: string, decoder: Decoder<T>, body?: unknown): Promise<T> {

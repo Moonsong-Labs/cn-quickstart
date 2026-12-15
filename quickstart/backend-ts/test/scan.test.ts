@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import { expect, test } from 'vitest';
-import { readScanUrl } from '../src/config/scan.ts';
+import { readServiceUrl } from '../src/config/service-url.ts';
 import { createScanClient } from '../src/integrations/scan/client.ts';
 import { ScanError } from '../src/integrations/scan/error.ts';
 
@@ -23,11 +23,13 @@ function fakeFetch(answers: { status?: number; body: unknown }[]) {
   return { requests, fetchRequest };
 }
 
-test('readScanUrl keeps the path prefix and refuses unsafe URLs', () => {
-  expect(readScanUrl(env).href).toBe('http://splice:5012/prefix/');
-  expect(() => readScanUrl({})).toThrow('SCAN_URL is required');
-  expect(() => readScanUrl({ SCAN_URL: 'http://splice:5012' })).toThrow('SCAN_ALLOW_HTTP=true');
-  expect(() => readScanUrl({ SCAN_URL: 'https://user:pw@scan' })).toThrow('credentials');
+test('readServiceUrl keeps the path prefix and refuses unsafe URLs', () => {
+  expect(readServiceUrl('SCAN', env).href).toBe('http://splice:5012/prefix/');
+  expect(() => readServiceUrl('SCAN', {})).toThrow('SCAN_URL is required');
+  expect(() => readServiceUrl('SCAN', { SCAN_URL: 'http://splice:5012' })).toThrow(
+    'SCAN_ALLOW_HTTP=true',
+  );
+  expect(() => readServiceUrl('SCAN', { SCAN_URL: 'https://user:pw@scan' })).toThrow('credentials');
 });
 
 test('isFeatured reads the featured app right of the party', async () => {
