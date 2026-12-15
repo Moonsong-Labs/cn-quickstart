@@ -12,7 +12,7 @@ import { registerDev } from './commands/dev.ts';
 import { registerDoctor } from './commands/doctor.ts';
 import { registerLocalnet } from './commands/localnet.ts';
 import { registerOpen } from './commands/open.ts';
-import { registerSetup, runSetup } from './commands/setup.ts';
+import { registerSetup } from './commands/setup.ts';
 import { registerStack } from './commands/stack.ts';
 import { registerTest } from './commands/testing.ts';
 import { registerVendor } from './commands/vendor.ts';
@@ -20,7 +20,6 @@ import { registerVersions } from './commands/versions.ts';
 import type { CommandContext, FetchLike } from './lib/context.ts';
 import { type Runner, selectRunner } from './lib/exec.ts';
 import { ExitError, exitUnless } from './lib/exit.ts';
-import { resolveProjectRoot } from './lib/paths.ts';
 import type { PromptIo } from './lib/prompts.ts';
 import type { CommandDeps } from './lib/register.ts';
 import { bad, paint } from './lib/style.ts';
@@ -40,17 +39,6 @@ type SharedFlags = {
   dryRun?: boolean;
   /** `--project` path, relative to the working directory when not absolute. */
   project?: string;
-};
-
-/** `setup` flags. A missing string, except `appRewards`, means the command should prompt, unless `--yes` accepts the default. */
-type SetupFlags = SharedFlags & {
-  authMode?: string;
-  partyHint?: string;
-  testMode?: string;
-  /** Never prompted for. Absent leaves `APP_REWARDS` unchanged. */
-  appRewards?: string;
-  /** True when `--yes` was set. False when the flag was absent. */
-  yes?: boolean;
 };
 
 /** Overrides tests pass into `runCli`. Omitted fields use the real process. */
@@ -141,7 +129,6 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
   const deps: CommandDeps = {
     addSharedOptions,
     run,
-    executeSetup: (command) => executeSetup(command, io, options),
   };
   registerSetup(program, deps);
   registerDoctor(program, deps);
@@ -207,9 +194,9 @@ function addSharedOptions(command: Command): Command {
  * Combine parent and subcommand copies of the shared flags.
  * A value on the subcommand wins. An unset subcommand flag keeps the parent value.
  */
-function mergedFlags(command: Command): SetupFlags {
+function mergedFlags(command: Command): SharedFlags {
   /** Flags parsed on this command. */
-  const local = command.opts<SetupFlags>();
+  const local = command.opts<SharedFlags>();
   /**
    * Flags from every ancestor, nearest first.
    * A nested command such as `test integration` has the group and the root above it.
@@ -222,38 +209,9 @@ function mergedFlags(command: Command): SetupFlags {
     parent = parent.parent;
   }
   return {
-    authMode: local.authMode,
-    partyHint: local.partyHint,
-    testMode: local.testMode,
-    appRewards: local.appRewards,
-    yes: local.yes === true,
     dryRun: local.dryRun === true || ancestors.some((flags) => flags.dryRun === true),
     project: local.project ?? ancestors.find((flags) => flags.project !== undefined)?.project,
   };
-}
-
-/**
- * Resolve the project directory and run setup.
- * Throws when the directory cannot be found or a flag value is rejected. Help does not reach here.
- */
-async function executeSetup(command: Command, io: PromptIo, options?: RunOptions): Promise<void> {
-  /** Flags from both sides of the command name. */
-  const flags = mergedFlags(command);
-  /** Directory the project search starts from. */
-  const cwd = options?.cwd ?? process.cwd();
-  /** Quickstart directory, or a thrown error when it cannot be found. */
-  const projectDir = resolveProjectRoot(cwd, options?.cliDir ?? cliDir, flags.project);
-  await runSetup({
-    projectDir,
-    io,
-    env: options?.env ?? process.env,
-    dryRun: flags.dryRun === true,
-    yes: flags.yes === true,
-    ...(flags.authMode !== undefined ? { authMode: flags.authMode } : {}),
-    ...(flags.partyHint !== undefined ? { partyHint: flags.partyHint } : {}),
-    ...(flags.testMode !== undefined ? { testMode: flags.testMode } : {}),
-    ...(flags.appRewards !== undefined ? { appRewards: flags.appRewards } : {}),
-  });
 }
 
 /**

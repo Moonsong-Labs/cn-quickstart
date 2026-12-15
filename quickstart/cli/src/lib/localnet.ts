@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, loggedRun } from './exec.ts';
+import { definedEnv, isMissing, loggedRun } from './exec.ts';
 import type { Project } from './project.ts';
 
 /** One row of `links.csv` after trimming and dropping comments. */
@@ -132,11 +132,6 @@ export function assertInside(root: string, target: string): void {
   const dest = resolve(target);
   if (dest === base || dest.startsWith(base + sep)) return;
   throw new Error(`Vendor path '${target}' escapes the checkout.`);
-}
-
-/** True when `error` is a missing path. Other failures propagate. */
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
 /**
@@ -391,16 +386,12 @@ export async function fetchVendorRow(
   ctx: CommandContext,
   projectDir: string,
   row: VendorRow,
-  modulesDir?: string,
+  modulesDir: string,
 ): Promise<number> {
   /** Validated cache parent and commit-keyed destination directory. */
   const { destParent, dest } = vendorDest(projectDir, row);
   /** Directory holding optional escape-hatch patches applied after checkout. */
-  const patchesDir = join(
-    modulesDir ?? join(projectDir, 'docker', 'modules'),
-    `${row.name}-overrides`,
-    'patches',
-  );
+  const patchesDir = join(modulesDir, `${row.name}-overrides`, 'patches');
   ctx.io.note(`Fetching ${row.source} from ${row.repo} at ${row.sha} to ${dest}\n`);
   if (ctx.dryRun) return 0;
   await mkdir(destParent, { recursive: true });

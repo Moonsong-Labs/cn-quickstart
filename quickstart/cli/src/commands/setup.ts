@@ -5,6 +5,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Command, Option } from 'commander';
 import { upsertEnvFile } from '../lib/env.ts';
+import { isMissing } from '../lib/exec.ts';
+import { resolveProjectRoot } from '../lib/paths.ts';
 import { askText, askYesNo, type PromptIo } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { aside, ok, paint, warn } from '../lib/style.ts';
@@ -153,7 +155,7 @@ async function readExisting(path: string): Promise<string> {
   try {
     return await readFile(path, 'utf8');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return '';
+    if (isMissing(error)) return '';
     throw error;
   }
 }
@@ -295,6 +297,27 @@ export function registerSetup(program: Command, deps: CommandDeps): void {
     )
     .option('--yes', 'Accept the default for every prompt you omit')
     .action(async (_local: unknown, command: Command) => {
-      await deps.executeSetup(command);
+      /** Flags defined on `setup`. `--project` and `--dry-run` come from the shared context. */
+      const opts = command.opts<{
+        authMode?: string;
+        partyHint?: string;
+        testMode?: string;
+        appRewards?: string;
+        yes?: boolean;
+      }>();
+      await deps.run(command, async (ctx) => {
+        await runSetup({
+          projectDir: resolveProjectRoot(ctx.cwd, ctx.cliDir, ctx.project),
+          io: ctx.io,
+          env: ctx.env,
+          dryRun: ctx.dryRun,
+          yes: opts.yes === true,
+          ...(opts.authMode !== undefined ? { authMode: opts.authMode } : {}),
+          ...(opts.partyHint !== undefined ? { partyHint: opts.partyHint } : {}),
+          ...(opts.testMode !== undefined ? { testMode: opts.testMode } : {}),
+          ...(opts.appRewards !== undefined ? { appRewards: opts.appRewards } : {}),
+        });
+        return 0;
+      });
     });
 }

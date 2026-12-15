@@ -15,7 +15,7 @@ import {
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import type { Captured } from '../lib/exec.ts';
-import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
+import { definedEnv, formatCommand, isMissing, loggedRun } from '../lib/exec.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
 import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
@@ -388,7 +388,7 @@ async function buildOutputDirs(projectDir: string): Promise<string[]> {
   try {
     entries = await readdir(join(projectDir, 'daml'), { withFileTypes: true });
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return paths;
+    if (isMissing(error)) return paths;
     throw error;
   }
   for (const entry of entries) {
