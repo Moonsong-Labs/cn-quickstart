@@ -52,6 +52,15 @@ export function externalTenantFields({
 }) {
   if (!tenantId?.trim()) throw new TenantRegistrationError(400, 'Tenant Id is required');
   if (!partyId?.trim()) throw new TenantRegistrationError(400, 'Party Id is required');
+  if (tenantId !== tenantId.trim()) {
+    throw new TenantRegistrationError(
+      400,
+      'Tenant Id must not have leading or trailing whitespace',
+    );
+  }
+  if (partyId !== partyId.trim()) {
+    throw new TenantRegistrationError(400, 'Party Id must not have leading or trailing whitespace');
+  }
   return { tenantId, partyId, walletUrl: optionalTenantUrl(walletUrl, 'wallet'), internal: false };
 }
 
