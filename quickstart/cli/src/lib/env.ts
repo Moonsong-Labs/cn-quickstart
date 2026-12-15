@@ -8,18 +8,14 @@
  * Lines with no `=` are ignored. A later line for the same key replaces the earlier value.
  */
 export function parseDotEnv(text: string): Map<string, string> {
-  /** Keys in file order, with duplicates collapsed to the last value. */
   const values = new Map<string, string>();
   for (const raw of text.split(/\r?\n/)) {
-    /** Trimmed line. Leading spaces do not stop a `#` from counting as a comment. */
     const line = raw.trim();
     if (line.length === 0 || line.startsWith('#')) continue;
-    /** Index of the first `=`. Absence means the line is not an assignment. */
     const index = line.indexOf('=');
     if (index === -1) continue;
-    /** Key with surrounding whitespace removed. An empty key is stored as-is. */
     const key = line.slice(0, index).trim();
-    /** Value after the first `=`, trimmed. Quotes are kept as literal characters. */
+    /** Quotes are kept as literal characters. */
     const value = line.slice(index + 1).trim();
     values.set(key, value);
   }
@@ -57,7 +53,6 @@ export function upsertEnvFile(
   entries: ReadonlyArray<readonly [string, string]>,
 ): string {
   /**
-   * Existing lines, or an empty list for an empty file.
    * A terminating newline becomes one extra empty element and is removed below.
    */
   let lines = existing.length === 0 ? [] : existing.split(/\r?\n/);
@@ -65,7 +60,6 @@ export function upsertEnvFile(
     lines = lines.slice(0, -1);
   }
 
-  /** Keys that already had at least one `KEY=` line, so they must not also be appended. */
   const found = new Set<string>();
   lines = lines.map((line) => {
     for (const [key, value] of entries) {

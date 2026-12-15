@@ -19,7 +19,7 @@ For a blocker or a should-fix, show how the bug happens when that is clearer tha
 ## Whole repository
 
 - American English in prose, comments, and user-facing strings.
-- Every added or edited function, method, class, type, or variable has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript and Java, `#` in shell. Flag a comment that restates the name or describes old behavior.
+- Every added or edited exported function, method, class, type, or constant has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript and Java, `#` in shell. So does a private one whose behavior is not clear from its name and signature. Local variables need a comment only when they hide something a reader needs, such as a reason, a unit, or an ordering constraint. Flag a comment that restates the code or describes old behavior.
 - No credentials, tokens, or private keys in the tree. The LocalNet defaults in `quickstart/.env` are intended.
 
 ## Daml: `quickstart/daml/licensing/**`

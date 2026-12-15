@@ -7,14 +7,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { dryRunRunner, formatCommand, realRunner } from '../src/lib/exec.ts';
 
-/** Temp directories from this file. `afterEach` deletes them. */
 const dirs: string[] = [];
 
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-/** New temp directory that `afterEach` deletes. */
 async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'qs-exec-'));
   dirs.push(dir);
@@ -32,7 +30,6 @@ describe('formatCommand', () => {
 
 describe('dryRunRunner', () => {
   test('does not spawn run, and still captures', async () => {
-    /** Stand-in for the real runner. `run` would fail the test if dry-run called it. */
     let captured = false;
     const real = {
       run() {
@@ -43,7 +40,6 @@ describe('dryRunRunner', () => {
         return Promise.resolve({ code: 0, stdout: 'ok', stderr: '' });
       },
     };
-    /** Dry-run wrapper. `run` returns success without calling `real.run`. */
     const runner = dryRunRunner(real);
     expect(await runner.run(['docker'], { cwd: '/' })).toBe(0);
     expect(await runner.capture(['docker', 'version'], { cwd: '/' })).toEqual({

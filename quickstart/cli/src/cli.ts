@@ -24,18 +24,11 @@ import type { PromptIo } from './lib/prompts.ts';
 import type { CommandDeps } from './lib/register.ts';
 import { bad, paint } from './lib/style.ts';
 
-/** Directory of this source file. Project discovery walks up from here when the working directory is not a project. */
+/** Project discovery walks up from here when the working directory is not a project. */
 const cliDir = dirname(fileURLToPath(import.meta.url));
-
-/**
- * Flags that belong to `setup`. Using one of them with no command is a usage error,
- * so a typo does not fall through to top-level help and exit 0.
- */
-const SETUP_ONLY = new Set(['auth-mode', 'party-hint', 'test-mode', 'app-rewards', 'yes']);
 
 /** Flags shared by every command. Accepted before the command name and after it. */
 type SharedFlags = {
-  /** True when `--dry-run` was set. Commands must not write files. */
   dryRun?: boolean;
   /** `--project` path, relative to the working directory when not absolute. */
   project?: string;
@@ -73,7 +66,6 @@ export async function runCli(argv: string[], io: PromptIo, options?: RunOptions)
       return error.status;
     }
     if (error instanceof CommanderError) return writeUsageError(program, error, io);
-    /** Message shown to the user. The stack is added only when `QS_DEBUG=1`. */
     const message = error instanceof Error ? error.message : String(error);
     io.note(`${bad(message)}\n`);
     if ((options?.env ?? process.env).QS_DEBUG === '1' && error instanceof Error) {
@@ -90,7 +82,6 @@ export async function runCli(argv: string[], io: PromptIo, options?: RunOptions)
  * Each command module registers itself. The helpers it calls are defined below.
  */
 function createProgram(io: PromptIo, options?: RunOptions): Command {
-  /** Root command. The name is `qs` even when the file is launched through `node`. */
   const program = new Command();
   program
     .name('qs')
@@ -160,9 +151,7 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
    * Context for one action. `--dry-run` and `--project` are read from both sides of the command name.
    */
   function commandContext(command: Command): CommandContext {
-    /** Shared flags, with the subcommand winning when both sides set one. */
     const flags = mergedFlags(command);
-    /** True when this invocation must not spawn builds or Compose. */
     const dryRun = flags.dryRun === true;
     return {
       io,
@@ -195,14 +184,12 @@ function addSharedOptions(command: Command): Command {
  * A value on the subcommand wins. An unset subcommand flag keeps the parent value.
  */
 function mergedFlags(command: Command): SharedFlags {
-  /** Flags parsed on this command. */
   const local = command.opts<SharedFlags>();
   /**
    * Flags from every ancestor, nearest first.
    * A nested command such as `test integration` has the group and the root above it.
    */
   const ancestors: SharedFlags[] = [];
-  /** Next ancestor. Null when this command is the root. */
   let parent = command.parent;
   while (parent) {
     ancestors.push(parent.opts<SharedFlags>());
@@ -215,9 +202,8 @@ function mergedFlags(command: Command): SharedFlags {
 }
 
 /**
- * Write a Commander usage error and return 2.
- * Help and version have already been written by Commander and return 0.
- * A setup-only flag with no command keeps the message from the previous parser.
+ * Write a Commander usage error and return 2. Commander has already written help and version,
+ * which return 0. An unknown command also prints the top-level help.
  */
 function writeUsageError(program: Command, error: CommanderError, io: PromptIo): number {
   if (
@@ -227,25 +213,10 @@ function writeUsageError(program: Command, error: CommanderError, io: PromptIo):
   ) {
     return 0;
   }
-  if (error.code === 'commander.unknownCommand') {
-    /** Command name taken from Commander's message `unknown command 'name'`. */
-    const name = /unknown command '([^']+)'/.exec(error.message)?.[1] ?? 'unknown';
-    io.note(`${bad(`Unknown command: ${name}`)}\n\n`);
-    program.outputHelp();
-    return 2;
-  }
-  if (error.code === 'commander.unknownOption') {
-    /** Long flag name without the leading dashes, when the message names one. */
-    const flag = /unknown option '--([^']+)'/.exec(error.message)?.[1];
-    if (flag !== undefined && SETUP_ONLY.has(flag)) {
-      const message =
-        flag === 'yes'
-          ? '--yes needs a command (setup or clean).'
-          : `--${flag} is only valid with setup.`;
-      io.note(`${bad(message)}\n`);
-      return 2;
-    }
-  }
   io.note(`${bad(error.message)}\n`);
+  if (error.code === 'commander.unknownCommand') {
+    io.note('\n');
+    program.outputHelp();
+  }
   return 2;
 }

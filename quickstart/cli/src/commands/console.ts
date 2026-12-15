@@ -15,9 +15,7 @@ import type { CommandDeps } from '../lib/register.ts';
  * The console's own status is returned. A stopped daemon returns 1 before Compose runs.
  */
 export async function runConsole(ctx: CommandContext): Promise<number> {
-  /** Checkout whose participants the console connects to. */
   const project = composeProject(ctx);
-  /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
   return composeFetched(ctx, project, ['run', '--rm', '--name', 'canton-console', 'console']);
@@ -30,9 +28,7 @@ export async function runConsole(ctx: CommandContext): Promise<number> {
  * Fetches LocalNet first when it is missing or stale.
  */
 export async function runShell(ctx: CommandContext): Promise<number> {
-  /** Checkout whose PQS settings the shell reads. */
   const project = composeProject(ctx);
-  /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
   return composeFetched(

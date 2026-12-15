@@ -3,7 +3,6 @@
 
 import { styleText } from 'node:util';
 
-/** A style, or a list of styles, accepted by `node:util` `styleText`. */
 type Style = Parameters<typeof styleText>[0];
 
 /**
