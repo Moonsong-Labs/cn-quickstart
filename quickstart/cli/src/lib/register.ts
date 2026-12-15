@@ -16,9 +16,4 @@ export type CommandDeps = {
    * The context uses the flags parsed for `command`.
    */
   run(command: Command, fn: (ctx: CommandContext) => Promise<number>): Promise<void>;
-  /**
-   * Resolve the project and run setup.
-   * Setup does not use `run`, because it prompts before a Compose context exists.
-   */
-  executeSetup(command: Command): Promise<void>;
 };
