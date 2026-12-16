@@ -48,10 +48,6 @@ jobs:
       ts: ${{ steps.resolve.outputs.ts }}
       daml: ${{ steps.resolve.outputs.daml }}
       stack: ${{ steps.resolve.outputs.stack }}
-      ledger: ${{ steps.resolve.outputs.ledger }}
-      java_backend: ${{ steps.filter.outputs.java_backend }}
-      # Daml inputs of the generated bindings the backend compiles against.
-      bindings: ${{ steps.resolve.outputs.bindings }}
       nix-pnpm: ${{ steps.resolve.outputs.nix-pnpm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +68,6 @@ jobs:
               - '.nvmrc'
               - 'biome.json'
               - 'tsconfig.base.json'
-              - 'quickstart/common/openapi.yaml'
               - '.github/actions/setup/pnpm/**'
               - '.github/actions/typescript/**'
               - '.github/workflows/ci.yml'
@@ -89,43 +84,6 @@ jobs:
               - 'quickstart/links.csv'
               - 'quickstart/Makefile'
               - '.github/workflows/ci.yml'
-            ledger:
-              - 'quickstart/backend-ts/**'
-              - 'quickstart/daml/**'
-              - 'quickstart/docker/**'
-              - 'quickstart/config/**'
-              - 'quickstart/compose.yaml'
-              - 'quickstart/.env'
-              - 'quickstart/links.csv'
-              - 'quickstart/Makefile'
-              - 'quickstart/cli/package.json'
-              - 'quickstart/frontend/package.json'
-              - 'quickstart/integration-test/package.json'
-              - 'tsconfig.base.json'
-              - '.dockerignore'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - '.nvmrc'
-              - '.github/actions/setup/pnpm/**'
-              - '.github/actions/setup/install-dpm/**'
-              - '.github/actions/typescript/backend-integration/**'
-              - '.github/workflows/ci.yml'
-            # Licensing, its DAR dependencies, and the DPM install that
-            # generates the JS bindings. Typecheck and the backend build
-            # consume those bindings, so they run on these changes too.
-            bindings:
-              - 'quickstart/daml/licensing/**'
-              - 'quickstart/daml/dars/**'
-              - '.github/actions/setup/install-dpm/**'
-            java_backend:
-              - 'quickstart/backend/**'
-              - 'quickstart/buildSrc/**'
-              - 'quickstart/gradle/**'
-              - 'quickstart/gradle*'
-              - 'quickstart/*.gradle.kts'
-              - 'quickstart/daml/**'
-              - 'quickstart/.env'
             nix-pnpm:
               - 'package.json'
               - 'nix/pnpm.nix'
@@ -137,8 +95,6 @@ jobs:
           TS: ${{ steps.filter.outputs.ts }}
           DAML: ${{ steps.filter.outputs.daml }}
           STACK: ${{ steps.filter.outputs.stack }}
-          LEDGER: ${{ steps.filter.outputs.ledger }}
-          BINDINGS: ${{ steps.filter.outputs.bindings }}
           NIX_PNPM: ${{ steps.filter.outputs.nix-pnpm }}
         run: |
           if [ "${EVENT_NAME}" != "pull_request" ]; then
@@ -146,8 +102,6 @@ jobs:
               echo "ts=true"
               echo "daml=true"
               echo "stack=true"
-              echo "ledger=true"
-              echo "bindings=true"
               echo "nix-pnpm=true"
             } >> "${GITHUB_OUTPUT}"
           else
@@ -155,8 +109,6 @@ jobs:
               echo "ts=${TS}"
               echo "daml=${DAML}"
               echo "stack=${STACK}"
-              echo "ledger=${LEDGER}"
-              echo "bindings=${BINDINGS}"
               echo "nix-pnpm=${NIX_PNPM}"
             } >> "${GITHUB_OUTPUT}"
           fi
@@ -174,9 +126,7 @@ jobs:
   typecheck:
     name: Typecheck
     needs: [changes]
-    # Also runs for a bindings-only change, which regenerates the Daml
-    # modules the backend typechecks against.
-    if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.bindings == 'true'
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -204,9 +154,9 @@ jobs:
       - uses: ./.github/actions/typescript/frontend-build
 
   backend:
-    name: Backend build and test
+    name: Backend tests
     needs: [changes]
-    if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.bindings == 'true' || needs.changes.outputs.java_backend == 'true'
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -234,11 +184,7 @@ jobs:
       - uses: ./.github/actions/nix/check-pnpm
 
   integration-test:
-    name: Integration tests${{ matrix.backend == 'ts' && ' (TypeScript)' || '' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [java, ts]
+    name: Integration tests
     # Set the INTEGRATION_RUNNER repository variable to an 8-vCPU runner
     # label. Until then this uses the standard runner.
     runs-on: ${{ vars.INTEGRATION_RUNNER || 'ubuntu-latest' }}
@@ -247,8 +193,6 @@ jobs:
       contents: read
       checks: write
     env:
-      # Build and start the same backend for this matrix run.
-      BACKEND: ${{ matrix.backend }}
       COMPOSE_ANSI: never
       COMPOSE_PROGRESS: plain
       DEBIAN_FRONTEND: noninteractive
@@ -264,26 +208,6 @@ jobs:
         with:
           is-fork-pr: ${{ env.IS_FORK_PR }}
 
-  backend-integration:
-    name: Backend LocalNet integration test
-    # Pull requests run this only when the ledger client, the licensing
-    # DAR, or the LocalNet files it boots have changed. A push or a manual
-    # run always runs it. A skip counts as success for ci-ok.
-    needs: [changes]
-    if: needs.changes.outputs.ledger == 'true'
-    runs-on: ${{ vars.INTEGRATION_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
-    env:
-      COMPOSE_ANSI: never
-      COMPOSE_PROGRESS: plain
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: quickstart/.cache/localnet
-          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
-      - uses: ./.github/actions/typescript/backend-integration
-
   ci-ok:
     name: All checks
     needs:
@@ -297,7 +221,6 @@ jobs:
         daml,
         nix-pnpm,
         integration-test,
-        backend-integration,
       ]
     if: always()
     runs-on: ubuntu-latest

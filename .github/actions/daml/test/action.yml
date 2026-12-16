@@ -4,7 +4,6 @@
 name: Daml test
 description: >-
   Installs dpm, then builds and tests the packages under quickstart/daml.
-  Does not run Gradle.
 
 runs:
   using: composite

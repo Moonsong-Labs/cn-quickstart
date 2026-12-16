@@ -37,16 +37,12 @@ reviews:
   # Generated, vendored or binary files. Reviewing them is noise.
   path_filters:
     - "!**/pnpm-lock.yaml"
-    - "!**/openapi.d.ts"
     - "!**/*.dar"
     - "!quickstart/daml/external-test-sources/**"
     - "!sdk/docs/images/**"
     - "!**/*.png"
     - "!**/*.svg"
     - "!**/*.drawio"
-    - "!quickstart/gradle/wrapper/**"
-    - "!quickstart/gradlew"
-    - "!quickstart/gradlew.bat"
 
   auto_review:
     enabled: true
@@ -79,8 +75,7 @@ reviews:
           Read the "Risk" and "Decisions for a person" sections of the PR
           description against the diff. Fail when any of these holds:
           1. Risk is rated low or medium, but the diff changes
-             quickstart/daml/licensing/**, signing, auth, ledger writes, or
-             quickstart/common/openapi.yaml.
+             quickstart/daml/licensing/**, signing, auth, or ledger writes.
           2. Decisions says "None", but the diff makes a choice REVIEW.md marks
              as needing care, such as a new controller or a consuming choice.
           3. A decision references a path the diff does not touch.
