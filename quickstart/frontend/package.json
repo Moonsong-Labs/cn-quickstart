@@ -13,6 +13,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@canton-network/dapp-sdk": "1.11.0",
     "@modyfi/vite-plugin-yaml": "^1.1.1",
     "axios": "^1.20.0",
     "openapi-client-axios": "^7.9.0",

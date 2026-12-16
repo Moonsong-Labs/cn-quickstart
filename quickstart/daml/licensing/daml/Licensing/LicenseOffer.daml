@@ -1,0 +1,143 @@
+-- Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+-- SPDX-License-Identifier: 0BSD
+
+-- | A standing offer that lets users buy and renew licenses without an action by the provider.
+--
+-- The provider signs the offer once and discloses it, for example as a file on its website.
+-- Each choice collects the fee and issues the license in one transaction, which the user submits.
+module Licensing.LicenseOffer where
+
+import DA.Assert (assertDeadlineExceeded, (===))
+import DA.Time
+
+import Licensing.License
+import Licensing.Util (require)
+import Splice.Api.Token.AllocationInstructionV2
+import Splice.Api.Token.AllocationV2
+import Splice.Api.Token.HoldingV2
+import Splice.Api.Token.MetadataV1
+
+-- | What the user's wallet supplies to pay the fee.
+data FeePayment = FeePayment with
+    inputHoldingCids : [ContractId Holding] -- ^ The user's holdings that fund the fee.
+    allocationExtraArgs : ExtraArgs -- ^ Registry context for `AllocationFactory_Allocate`.
+    settlementExtraArgs : ExtraArgs -- ^ Registry context for `SettlementFactory_SettleBatch`.
+  deriving (Eq, Show)
+
+template LicenseOffer
+  with
+    provider : Party -- ^ Party that sells the licenses and receives the fees.
+    params : LicenseParams -- ^ Parameters of every license sold through this offer.
+    fee : Decimal -- ^ Price of one license period.
+    feeInstrumentId : InstrumentId -- ^ The instrument used to pay the fee.
+    licenseDuration : RelTime -- ^ Length of one license period.
+    allocationFactory : ContractId AllocationFactory
+      -- ^ The fee registry's allocation factory. See `settlementFactory`.
+    settlementFactory : ContractId SettlementFactory
+      -- ^ The fee registry's settlement factory.
+      --
+      -- The provider MUST take both factories from the registry of `feeInstrumentId.admin`.
+      -- They are part of the offer, and not choice arguments, because a user could otherwise
+      -- pass a factory that reports a settlement without a transfer.
+      -- If the registry replaces a factory, the provider must replace the offer.
+  where
+    signatory provider
+    ensure fee > 0.0 && licenseDuration > seconds 0
+
+    -- | Pays the fee and issues a license for one period.
+    -- The lookup detects an active license but does not reserve the key for concurrent purchases.
+    nonconsuming choice LicenseOffer_Buy : ContractId License
+      with
+        user : Party
+        uuid : Text -- ^ Stable license identity generated off-ledger.
+        requestedAt : Time -- ^ Start of the license period. Must not be in the future.
+        payment : FeePayment
+      controller user
+      do
+        existing <- lookupByKey @License (LicenseKey with provider; user; uuid)
+        require "No active license with this key" (existing == None)
+        payFee this user requestedAt payment
+        create License with
+          provider
+          user
+          expiresAt = requestedAt `addRelTime` licenseDuration
+          uuid
+          licenseNum = 1
+          params
+
+    -- | Pays the fee and extends a license by one period.
+    nonconsuming choice LicenseOffer_Renew : ContractId License
+      with
+        user : Party
+        licenseCid : ContractId License
+        requestedAt : Time -- ^ Start of the new period for an expired license. Must not be in the future.
+        payment : FeePayment
+      controller user
+      do
+        oldLicense <- fetch licenseCid
+        -- A cheap offer must not renew a license that a more expensive offer sold.
+        oldLicense.params === params
+        payFee this user requestedAt payment
+        -- Only a license of this provider and this user has the authority to be archived here.
+        archive licenseCid
+        create oldLicense with
+          expiresAt = max requestedAt oldLicense.expiresAt `addRelTime` licenseDuration
+
+-- | Transfers the fee from the user to the provider, or aborts the transaction.
+payFee : LicenseOffer -> Party -> Time -> FeePayment -> Update ()
+payFee offer user requestedAt payment = do
+  -- The user supplies the time because `getTime` limits how long a wallet can wait for a signature.
+  -- An early time only shortens the license, so the check rejects a time in the future.
+  assertDeadlineExceeded "LicenseOffer.requestedAt" requestedAt
+
+  -- The settlement needs an identifier that no other settlement has.
+  reference <- create RenewalSettlementReference with provider = offer.provider
+  archive reference
+  let settlement = SettlementInfo with
+        executors = [offer.provider]
+        id = "license-fee"
+        cid = Some (coerceContractId reference)
+        meta = emptyMetadata
+      allocate party side otherParty inputHoldingCids = do
+        result <- exercise offer.allocationFactory AllocationFactory_Allocate with
+          actors = [party]
+          settlement
+          allocation = AllocationSpecification with
+            admin = offer.feeInstrumentId.admin
+            authorizer = basicAccount party
+            transferLegSides = [TransferLegSide with
+              transferLegId = licenseFeePaymentLegId
+              side
+              otherside = basicAccount otherParty
+              amount = offer.fee
+              instrumentId = offer.feeInstrumentId.id
+              meta = emptyMetadata]
+            settlementDeadline = None
+            nextIterationFunding = None
+            committed = False
+            meta = emptyMetadata
+          inputHoldingCids
+          requestedAt
+          extraArgs = payment.allocationExtraArgs
+        case result.output of
+          AllocationInstructionResult_Completed allocationCid -> pure allocationCid
+          _ -> abort "The fee allocation must complete immediately"
+
+  sent <- allocate user SenderSide offer.provider payment.inputHoldingCids
+  received <- allocate offer.provider ReceiverSide user []
+  result <- exercise offer.settlementFactory SettlementFactory_SettleBatch with
+    actors = [offer.provider]
+    settlement
+    transferLegs = [TransferLeg with
+      transferLegId = licenseFeePaymentLegId
+      sender = basicAccount user
+      receiver = basicAccount offer.provider
+      amount = offer.fee
+      instrumentId = offer.feeInstrumentId.id
+      meta = emptyMetadata]
+    allocations = [FinalizedAllocation cid [] None | cid <- [sent, received]]
+    extraArgs = payment.settlementExtraArgs
+  map (.output) result.allocationSettleResults === replicate 2 (AllocationResult_Settled None)
+
+basicAccount : Party -> Account
+basicAccount owner = Account with owner = Some owner; provider = None; id = ""

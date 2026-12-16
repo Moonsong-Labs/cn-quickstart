@@ -24,3 +24,4 @@ dist-ssr
 *.sln
 *.sw?
 /src/openapi.d.ts
+/public/offer.json
