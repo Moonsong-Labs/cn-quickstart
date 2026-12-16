@@ -283,9 +283,12 @@ Create a basic environment configuration.
    Launch with persistent volumes:
 
    # Add the environment and Compose files, relative to quickstart/,
-   # and launch with volume persistence
+   # and launch with volume persistence. Keep both variables exported
+   # in this shell, so later commands such as pnpm qs restart use them too.
 
-   QS_EXTRA_ENV_FILES=.env.scratchnet QS_EXTRA_COMPOSE_FILES=scratchnet.yaml pnpm qs start
+   export QS_EXTRA_ENV_FILES=.env.scratchnet
+   export QS_EXTRA_COMPOSE_FILES=scratchnet.yaml
+   pnpm qs start
 
 If your team is interested in setting up a ScratchNet environment,
 be sure to implement a regular, and preferably automated,
