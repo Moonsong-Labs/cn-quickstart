@@ -432,6 +432,20 @@ test.each([
   expect(submissions).toEqual([]);
 });
 
+test('Preserves colons inside a request contract ID', async () => {
+  /** Uses the exact ID in PQS and ledger output to verify only the final suffix is parsed. */
+  const id = `${contractId}:part`;
+  const { app, login, query } = setup(
+    [requestRow(id, providerParty, 'customer-party')],
+    acceptResponse(id),
+  );
+  expect((await accept(app, await login('app-provider'), id)).status).toBe(201);
+  expect(query).toHaveBeenCalledWith(
+    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
+    ['quickstart-licensing:Licensing.AppInstall:AppInstallRequest', id],
+  );
+});
+
 test('Returns 404 for an unsupported request action suffix', async () => {
   /** Provides an active request that would be accepted by the supported action. */
   const { app, login, query, submissions } = setup([

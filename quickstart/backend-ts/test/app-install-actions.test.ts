@@ -214,19 +214,33 @@ test('Returns not found for an absent installation without submitting', async ()
   expect(submissions).toEqual([]);
 });
 
-test('Requires authentication before querying PQS', async () => {
-  const { app, query, submissions } = setup([installRow(contractId, providerParty, customerParty)]);
-  const response = await app.handle(
-    new Request(`http://localhost/app-installs/${contractId}:cancel?commandId=${commandId}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ meta: operationMeta }),
-    }),
-  );
-  expect(response.status).toBe(401);
-  expect(query).not.toHaveBeenCalled();
-  expect(submissions).toEqual([]);
-});
+test.each([
+  ['app-installs/id:cancel', JSON.stringify({ meta: operationMeta }), 401],
+  ['app-installs/id:cancel', '{"meta":42}', 401],
+  ['app-install-requests/id:reject', '{"meta":42}', 401],
+  ['app-installs/id:cancel', '{', 401],
+  ['app-install-requests/id:reject', '{', 401],
+  ['licenses/id:expire', '{', 401],
+  ['app-installs/id:toString', '{', 404],
+  ['app-installs/id', '{}', 404],
+] as const)(
+  'Checks routing and authorization before validating %s with %s',
+  async (path, body, status) => {
+    const { app, query, submissions } = setup([
+      installRow(contractId, providerParty, customerParty),
+    ]);
+    const response = await app.handle(
+      new Request(`http://localhost/${path}?commandId=${commandId}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      }),
+    );
+    expect(response.status).toBe(status);
+    expect(query).not.toHaveBeenCalled();
+    expect(submissions).toEqual([]);
+  },
+);
 
 test.each([
   ['missing command ID', null, { meta: operationMeta }],
