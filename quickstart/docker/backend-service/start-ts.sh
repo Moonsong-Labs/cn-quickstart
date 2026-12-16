@@ -15,4 +15,6 @@ fi
 
 # Use the onboarding registry endpoint unless the operator supplied an override.
 export TOKEN_REGISTRY_URL="${TOKEN_REGISTRY_URL:-$REGISTRY_BASE_URI}"
+# Scan serves the registry, so the rewards page reads Scan at the same address unless overridden.
+export SCAN_URL="${SCAN_URL:-$REGISTRY_BASE_URI}"
 exec node src/server.ts

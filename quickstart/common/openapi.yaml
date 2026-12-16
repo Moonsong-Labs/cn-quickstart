@@ -12,6 +12,7 @@ tags:
   - name: App Installs Requests
   - name: Licenses
   - name: licenses Renewal Requests
+  - name: Rewards
 
 paths:
   /feature-flags:
@@ -453,6 +454,35 @@ paths:
         '504':
           $ref: '#/components/responses/OutcomeUnknown'
 
+  /rewards:
+    get:
+      tags: [Rewards]
+      summary: Get the App Provider's Featured App Rewards
+      description: >
+        Featured status, the licensing transactions of the last 30 minutes with the traffic each one
+        counted for the App Provider, and the rounds that traffic fell in. Only the App Provider can read it.
+        The TypeScript backend serves it. The Java backend does not, and answers 404.
+      operationId: getAppRewards
+      responses:
+        '200':
+          description: The App Provider's rewards
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppRewards'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The backend has no Scan URL, so it cannot read rewards
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   parameters:
     ContractId:
@@ -864,6 +894,93 @@ components:
           enum:
             - oauth2
             - shared-secret
+
+    AppRewards:
+      type: object
+      required: [featured, trafficBased, roundSeconds, windowMinutes, mintedCc, activity, rounds]
+      properties:
+        featured:
+          type: boolean
+          description: True when the App Provider holds a featured app right.
+        trafficBased:
+          type: boolean
+          description: True when the network pays app rewards by traffic (CIP-0104).
+        roundSeconds:
+          type: integer
+          description: Length of a mining round, in seconds.
+        windowMinutes:
+          type: integer
+          description: How far back activity and rounds go, in minutes.
+        mintedCc:
+          type: string
+          description: Canton Coin minted from the App Provider's coupons in the rounds listed, as a decimal.
+        activity:
+          type: array
+          description: Licensing transactions, newest first.
+          items:
+            $ref: '#/components/schemas/RewardActivity'
+        rounds:
+          type: array
+          description: Rounds in which the App Provider had traffic, newest first.
+          items:
+            $ref: '#/components/schemas/RewardRound'
+
+    RewardActivity:
+      type: object
+      required: [updateId, recordTime, action, submitter, role, providerBytes, totalBytes]
+      properties:
+        updateId:
+          type: string
+        recordTime:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: The licensing step, named from the App Provider's own ledger.
+        submitter:
+          type: string
+          enum: [App Provider, App User]
+        role:
+          type: string
+          enum: [submitted, confirmed, observed]
+          description: >
+            submitted: the App Provider earns for all the traffic. confirmed: it shares the traffic with the
+            other featured apps that confirm. observed: it earns nothing.
+        providerBytes:
+          type: integer
+          description: Bytes of traffic counted for the App Provider. Zero when it only observed.
+        totalBytes:
+          type: integer
+          description: Bytes of traffic the whole transaction used.
+        round:
+          type: integer
+          description: The mining round the traffic counted in. Absent when nothing counted.
+
+    RewardRound:
+      type: object
+      required: [round, status, providerBytes, licensingBytes]
+      properties:
+        round:
+          type: integer
+        status:
+          type: string
+          enum: [open, closed, coupon, minted, expired]
+          description: >
+            open: still counting traffic. closed: counting ended and no coupon exists yet. coupon: the coupon waits
+            to be minted. minted: the wallet turned it into Canton Coin. expired: the coupon expired unminted.
+        providerBytes:
+          type: integer
+          description: Bytes counted for the App Provider in this round, from every transaction.
+        licensingBytes:
+          type: integer
+          description: Bytes from licensing transactions. The rest is the validator's background traffic.
+        amountCc:
+          type: string
+          description: Canton Coin on the coupon, as a decimal. Absent until the coupon exists.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an unminted coupon expires.
 
     ErrorResponse:
       type: object

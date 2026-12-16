@@ -62,9 +62,10 @@ export async function runIntegration(
     const browsers = await runBrowsers(ctx, false);
     if (browsers !== 0) return browsers;
   }
+  // The suite checks backend-specific pages, so it gets the backend even when only `.env.local` sets it.
   return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'test', ...args], {
     cwd: join(project.dir, 'integration-test'),
-    env: definedEnv(ctx.env),
+    env: definedEnv({ ...ctx.env, BACKEND: project.settings.backend }),
   });
 }
 

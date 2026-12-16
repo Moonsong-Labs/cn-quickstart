@@ -4,11 +4,13 @@ import { Sessions } from '../../auth/sessions.ts';
 import { resolveSharedSecretUser } from '../../auth/shared-secret-user.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import type { RenewalRegistry } from '../../modules/licenses/index.ts';
+import type { RewardSources } from '../../modules/rewards/index.ts';
 import type { SharedSecretTenant } from '../../modules/tenants/index.ts';
 
 import { redirectTo } from '../redirect.ts';
 import { appInstallationRoutes } from './app-installations.ts';
 import { licenseRoutes } from './licenses.ts';
+import { rewardRoutes } from './rewards.ts';
 import { tenantRegistrationRoutes } from './tenant-registration.ts';
 
 /** Registers shared-secret login, session, and tenant administration endpoints. */
@@ -17,6 +19,7 @@ export function sharedSecretRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   registry?: RenewalRegistry,
+  rewards?: RewardSources,
 ) {
   /** Holds the provider and the tenants registered through the admin API. */
   const tenants = [provider];
@@ -112,6 +115,7 @@ export function sharedSecretRoutes(
         registry,
       ),
     )
+    .use(rewardRoutes(provider.partyId, rewards, authorizeAppProvider))
     .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID } }) => {
       sessions.invalidate(JSESSIONID.value);

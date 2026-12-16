@@ -8,7 +8,7 @@ import {
   Allocation,
   type SettlementFactory_SettleBatch,
 } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
-import { readTokenRegistryUrl } from '../src/config/token-registry.ts';
+import { readServiceUrl } from '../src/config/service-url.ts';
 import {
   createTokenRegistry,
   mergeDisclosedContracts,
@@ -79,22 +79,23 @@ function mockRegistry(handle: (request: Request) => Response | Promise<Response>
 }
 
 test('Validates and normalizes the registry endpoint without losing its path prefix', () => {
-  expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL: ' https://example.test/scan/// ' }).href).toBe(
-    'https://example.test/scan/',
-  );
+  expect(
+    readServiceUrl('TOKEN_REGISTRY', { TOKEN_REGISTRY_URL: ' https://example.test/scan/// ' }).href,
+  ).toBe('https://example.test/scan/');
   const TOKEN_REGISTRY_URL = 'http://splice:5012';
-  expect(readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'true' }).href).toBe(
-    'http://splice:5012/',
-  );
+  expect(
+    readServiceUrl('TOKEN_REGISTRY', { TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'true' })
+      .href,
+  ).toBe('http://splice:5012/');
   for (const TOKEN_REGISTRY_ALLOW_HTTP of [undefined, 'false']) {
-    expect(() => readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP })).toThrow(
-      'TOKEN_REGISTRY_URL must use HTTPS, or HTTP with TOKEN_REGISTRY_ALLOW_HTTP=true',
-    );
+    expect(() =>
+      readServiceUrl('TOKEN_REGISTRY', { TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP }),
+    ).toThrow('TOKEN_REGISTRY_URL must use HTTPS, or HTTP with TOKEN_REGISTRY_ALLOW_HTTP=true');
   }
   expect(() =>
-    readTokenRegistryUrl({ TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'yes' }),
+    readServiceUrl('TOKEN_REGISTRY', { TOKEN_REGISTRY_URL, TOKEN_REGISTRY_ALLOW_HTTP: 'yes' }),
   ).toThrow('TOKEN_REGISTRY_ALLOW_HTTP must be true or false');
-  expect(() => readTokenRegistryUrl({})).toThrow('TOKEN_REGISTRY_URL is required');
+  expect(() => readServiceUrl('TOKEN_REGISTRY', {})).toThrow('TOKEN_REGISTRY_URL is required');
   for (const endpoint of [
     '/scan',
     'ftp://example.test',
@@ -102,7 +103,7 @@ test('Validates and normalizes the registry endpoint without losing its path pre
     'https://example.test/?',
     'https://example.test/#',
   ]) {
-    expect(() => readTokenRegistryUrl({ TOKEN_REGISTRY_URL: endpoint })).toThrow(
+    expect(() => readServiceUrl('TOKEN_REGISTRY', { TOKEN_REGISTRY_URL: endpoint })).toThrow(
       'TOKEN_REGISTRY_URL',
     );
   }
