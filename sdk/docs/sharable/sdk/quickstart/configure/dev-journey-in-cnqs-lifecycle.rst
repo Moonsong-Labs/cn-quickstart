@@ -283,9 +283,12 @@ Create a basic environment configuration.
    Launch with persistent volumes:
 
    # Add the environment and Compose files, relative to quickstart/,
-   # and launch with volume persistence. Keep both variables exported
+   # and launch with volume persistence. Keep these variables exported
    # in this shell, so later commands such as pnpm qs restart use them too.
+   # qs reads DOCKER_NETWORK from the shell, not from .env.scratchnet, and
+   # pnpm qs clean sweep removes containers and volumes by that network.
 
+   export DOCKER_NETWORK=scratchnet
    export QS_EXTRA_ENV_FILES=.env.scratchnet
    export QS_EXTRA_COMPOSE_FILES=scratchnet.yaml
    pnpm qs start
