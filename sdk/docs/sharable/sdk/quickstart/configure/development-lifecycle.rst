@@ -52,9 +52,9 @@ your local copy of the CN Quickstart by making a git pull from the main branch.
 
    # Environment customization (only if needed)
 
-   echo 'export PARTY_HINT="company-name"' > .envrc.private
+   cd quickstart
 
-   direnv allow
+   make setup
 
 Experimentation phase
 ---------------------
@@ -143,15 +143,13 @@ Maintain separate build files for application components.
 Environment variables
 ~~~~~~~~~~~~~~~~~~~~~
 
-Use ``.envrc.private`` for local overrides.
+Use ``quickstart/.env.local`` for local overrides. ``make setup`` writes it, and git ignores it.
 
 ::
 
    # Override CN Quickstart defaults
 
-   export PARTY_HINT="your-company"
-
-   export DAML_SDK_VERSION="your-version"
+   PARTY_HINT="your-company-name-1"
 
    # Add your application-specific variables
 
