@@ -33,11 +33,11 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
 
 2. **Playwright**
    - Browser automation framework for end-to-end UI testing
-   - Interacts with AppProvider, AppUser frontends, and the wallet UI
+   - Interacts with the application page, as an App User
 
 3. **TypeScript Test Suite**
-   - Located in [``integration-test/tests/``](../../quickstart/integration-test/tests/).
-   - [``workflow.spec.ts``](../../quickstart/integration-test/tests/workflow.spec.ts) contains the main Licensing Workflow tests scenario, walking through login, wallet top-ups, AppInstallRequests, license creation and payments, etc.
+   - Located in [``integration-test/tests/``](../../../quickstart/integration-test/tests/).
+   - [``licensing.spec.ts``](../../../quickstart/integration-test/tests/licensing.spec.ts) connects a wallet, buys a license, and renews it.
 
 4. **Make Targets**
    - ``show-integration-test-report``: Serves the Playwright HTML report on port 9323 (``http://0.0.0.0:9323``)
@@ -46,55 +46,15 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
 
 ## Directory Structure
 
-1. **``tests/workflow.spec.ts``**
-   - The main test suite using [Playwright](https://playwright.dev/).
-   - Simulates user actions for both “AppUser” and “AppProvider” roles:
-     - Logging into the system
-     - Creating and viewing AppInstallRequests
-     - Accepting, rejecting, and canceling requests
-     - Issuing and renewing licenses
-     - Using the wallet UI for payments
+1. **``tests/licensing.spec.ts``**
+   - The test that buys and renews a license.
 
-2. **``tests/login.spec.ts``**
-   - Test suite to test:
-      -  Logging in to Quickstart as both AppUser and AppProvider (preserving storage state for the latter)
-      -  Logging in to Splice Wallet as AppUser
+2. **``utils/testWallet.ts``**
+   - A [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) wallet for tests. It announces itself to the page as a browser extension does, approves each request, and submits it to the App User's node.
+   - It shows that the page follows the standard. It does not replace a check with the wallet that your users have.
 
-3. **``fixtures``**
-   -  Custom fixtures for ``tests/workflow.spec.ts``:
-      - **``keycloak``**
-         Facade over Keycloak REST admin API
-         
-      - **``tagProvider``**
-         Generates a unique tag for each test run to ensure isolated test data.
-
-      - **``appUserSetup``**
-         Automates creation of an AppUser, including Keycloak and Ledger user provisioning, ledger party assignment, and wallet onboarding.
-
-      - **``requestTag``**
-         Executes ``make create-app-install-request`` with the generated tag, establishing an AppInstallRequest for workflow tests.
-
-      - **``provider``**
-         A session-scoped AppProvider fixture. Authenticates in the Quickstart UI as an app-provider, exposes page object methods for interacting with UI components, and provides state assertions.
-
-      - **``user``**
-         A session-scoped AppUser fixture. Authenticates a unique test app-user in the Quickstart UI, provides page object methods for user flows, and supports UI assertions.
-
-4. **``pages``**
-   - Contains Page Object Models that represent CN Quickstart ``qs.page.ts`` and Splice Wallet ``wallet.page.ts``.
-   - Quickstart Class has multiple sections:
-      - ``appInstalls.tab.ts``
-      - ``appInstalls.modal.ts``
-      - ``licenses.tab.ts``
-      - ``login.ts``
-   - That promotes code reuse help with test suite maintenance.
-
-4. **``utils``**
-   - TypeScript utilities for Keycloak, ledger and wallet REST API interactions.
-   - ``AppUserSetup`` class that allows you to 
-      - ``create`` - creates unique AppUserSetup for each test invocation
-      - ``createAppInstallRequest`` - creates AppInstallRequest with unique test tag for each test invocation. It runs the same shell script as in normal workflow
-   - ``RowOps`` helper class for row-level tests data manipulation
+3. **``utils/appUser.ts``**
+   - Logs in as the App User of LocalNet and gives it test coins.
 
 ---
 

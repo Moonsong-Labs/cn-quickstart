@@ -25,9 +25,9 @@ make status-localnet
 make clean-localnet   # stop and remove data when done
 ```
 
-Don't run `make setup`, `make build` or `make start` for this. `make start` always runs `make build`, which builds the Java backend, the React frontend and the Daml model.
+Don't run `make setup`, `make build` or `make start` for this. `make start` always runs `make build`, which builds the backend, the React frontend and the Daml model.
 
-**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Leave the Nix flake unused. Then, from `quickstart/`: `make setup`, `make build`, `make start`.
+**To study or extend the Quickstart application** (a page that sells a license, and a small read-only backend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, and dpm; JDK 21 for the Daml tests). Leave the Nix flake unused. Then, from `quickstart/`: `make setup`, `make build`, `make start`.
 
 ## LocalNet facts
 
@@ -50,7 +50,7 @@ Details: [LocalNet](https://docs.canton.network/sdks-tools/development-tools/loc
 
 ## Versions
 
-`quickstart/.env` pins Splice `0.10.3` (`SPLICE_VERSION`, the LocalNet images) and Canton ledger API `3.7.4` (`DAML_RUNTIME_VERSION`, the Daml libraries for the Java backend). Each `daml.yaml` and the dpm install pin Daml SDK `3.7.3`. The PQS image is `3.7.2` and the daml-shell image is `3.7.0`. These pins follow DevNet and can differ from TestNet and MainNet; check the Version Compatibility Dashboard before deploying there.
+`quickstart/.env` pins Splice `0.10.3` (`SPLICE_VERSION`, the LocalNet images). Each `daml.yaml` and the dpm install pin Daml SDK `3.7.3`. The PQS image is `3.7.2` and the daml-shell image is `3.7.0`. These pins follow DevNet and can differ from TestNet and MainNet; check the Version Compatibility Dashboard before deploying there.
 
 ## Changing this repository
 

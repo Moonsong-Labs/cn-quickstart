@@ -7,7 +7,7 @@ What reviewers of this repository should pay attention to, by area. CodeRabbit r
 Rate every finding, and lead the comment with it.
 
 - **Blocker**: wrong ledger behavior, broken authorization, leaked secrets or keys, a weakened test, or a change that breaks the quickstart flow on LocalNet.
-- **Should fix**: a bug with a narrow trigger, a missing test for new behavior, or a breaking change to `quickstart/common/openapi.yaml` that nothing in the PR handles.
+- **Should fix**: a bug with a narrow trigger, a missing test for new behavior, or a change to what `GET /offer` returns that the frontend does not handle.
 - **Nit**: naming, wording, or structure. Post at most three per review, and none on files the PR is deleting.
 
 Do not comment on formatting or import order. Biome enforces both in CI.
@@ -19,7 +19,7 @@ For a blocker or a should-fix, show how the bug happens when that is clearer tha
 ## Whole repository
 
 - American English in prose, comments, and user-facing strings.
-- Every added or edited exported function, method, class, type, or constant has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript and Java, `#` in shell. So does a private one whose behavior is not clear from its name and signature. Local variables need a comment only when they hide something a reader needs, such as a reason, a unit, or an ordering constraint. Flag a comment that restates the code or describes old behavior.
+- Every added or edited exported function, method, class, type, or constant has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript, `#` in shell. So does a private one whose behavior is not clear from its name and signature. Local variables need a comment only when they hide something a reader needs, such as a reason, a unit, or an ordering constraint. Flag a comment that restates the code or describes old behavior.
 - No credentials, tokens, or private keys in the tree. The LocalNet defaults in `quickstart/.env` are intended.
 
 ## Daml: `quickstart/daml/licensing/**`
@@ -49,20 +49,16 @@ Copied from upstream Splice. Only check that the versions match the Splice relea
 
 ## Frontend: `quickstart/frontend/**`
 
-- React 19 and Vite. API types come from `src/openapi.d.ts`, generated from `quickstart/common/openapi.yaml`. Flag hand-written types that duplicate it.
-- Once the browser extension holds the AppUser's keys, those keys never reach the frontend or the backend. The UI shows the estimated traffic cost before the user signs.
+- React 19 and Vite.
+- The connected wallet is the only login. The user's keys and tokens never reach the page's own code or the backend, and the user approves each payment in the wallet.
 
-## API contract: `quickstart/common/openapi.yaml`
+## Backend: `quickstart/backend-ts/**`
 
-The contract between the backend and the frontend. A removed field, a renamed path, or a narrowed type is a breaking change. The same PR must update both sides and the integration tests.
+Read-only. It returns the provider's offer from PQS, and nothing else. Flag a ledger command, a provider key or token, a login, or a session: the user's wallet submits every transaction.
 
 ## Integration tests: `quickstart/integration-test/**`
 
-The Playwright suite is the gate for the TypeScript backend and for deleting the Java one. Treat any loosened assertion, added `skip`, raised timeout, or deleted test as a blocker unless the description explains it.
-
-## Java backend: `quickstart/backend/**`, Gradle, `buildSrc`
-
-Scheduled for deletion once the TypeScript backend passes the Playwright suite. Flag real bugs only. No refactors, style, or test suggestions.
+The Playwright suite buys and renews a license on LocalNet. Treat any loosened assertion, added `skip`, raised timeout, or deleted test as a blocker unless the description explains it.
 
 ## LocalNet and Docker: `quickstart/docker/**`, `quickstart/compose.yaml`, `quickstart/config/**`
 

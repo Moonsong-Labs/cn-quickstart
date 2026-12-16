@@ -16,6 +16,7 @@ flowchart TD
 
   subgraph user [App User]
     user-browser(Browser)
+    user-wallet(Wallet)
     user-auth(Auth)
 
     subgraph user-host ["Self Hosted Option"]
@@ -28,7 +29,8 @@ flowchart TD
     class user-ui optional
     class user-backend optional
 
-    user-browser --> user-auth
+    user-browser --> user-wallet
+    user-wallet --> user-participant
     user-browser --> user-ui
     user-participant --> user-auth
     user-ui --> user-backend
@@ -48,9 +50,7 @@ flowchart TD
 
     provider-browser --> provider-auth
     provider-user_ui --> provider-user
-    provider-user --> provider-participant
-    provider-user --> provider-auth
-    provider-user --> user-auth
+    provider-user -- reads offer via PQS --> provider-participant
     provider-participant --> provider-auth
   end
 
@@ -70,19 +70,20 @@ flowchart TD
 This high-level diagram focuses on the relationships between three main entities: the **App User**, the **App Provider**, and the **Super Validator**.
 
 - **Key Definitions**
-  - **App Provider**: The entity that operates the backend and is responsible for providing the app interface, services, and infrastructure. Acts on the behalf of **App Users**.
+  - **App Provider**: The entity that operates the backend and is responsible for providing the app interface, services, and infrastructure. It does not act on behalf of **App Users**.
   - **App User**: An organization with its own Daml party that has subscribed to the App, allowing access for its own users (referred to as **End Users**).
-  - **End User**: The natural person(s) belonging to an App User, i.e. an organization member, who uses the app. End Users are represented by the App User's Daml party and do not have their own. They authenticate individually through the App User's **Auth** service.
+  - **End User**: The natural person(s) belonging to an App User, i.e. an organization member, who uses the app. End Users are represented by the App User's Daml party and do not have their own. They act through a **Wallet** that uses the App User's participant.
 
 - **App User:**
   - **Browser:** Used by the End Users to access the application interface.
-  - **Auth:** Service administered by the App User to authorize End Users to use the App.
+  - **Wallet:** A [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) wallet. It is the only login to the app, and the End User approves each transaction in it.
+  - **Auth:** Service administered by the App User to authorize access to the App User's **Participant**.
   - **Participant Node:** Represents the App User's node in the Canton Network.
   - **Self-Hosted Option:** An optional setup (not currently the default) where the User self-hosts their own **UI** and **Backend** services. This can provide additional trust properties, as well as the possibility of integrating with other services.
 
 - **App Provider:**
-  - **Auth:** Service used by the **Backend** and **PQS** to authorize access to the **Participant**.
-  - **UI and Backend:** The App Provider's application interface and logic. These components interact with the End User's Browser and are responsible for executing business logic, such as submitting transactions to the **Participant**.
+  - **Auth:** Service used by **PQS** to authorize access to the **Participant**.
+  - **UI and Backend:** The **UI** prepares each transaction for the End User's wallet. The **Backend** only gives the provider's license offer to the **UI**. It does not submit transactions.
   - **Participant Node:** The Provider's node in the Canton Network.
   - **Private Synchronizer:** A synchronization domain operated by the Provider for transactions that do not require the Global Synchronizer.
 
@@ -91,8 +92,7 @@ This high-level diagram focuses on the relationships between three main entities
 
 - **Interactions:**
     - End Users access the application via their Browser, which communicates with the Provider's UI.
-    - The Backend confirms that End Users are authorized to act on behalf of the App User via the App User's provided Auth service.
-    - The App Provider's Auth service is used for authentication of parties that represent App Users.
+    - The UI asks the End User's Wallet to sign and submit each transaction on the App User's Participant.
 
 ---
 
@@ -134,10 +134,7 @@ flowchart TD
   provider-participant --> provider-database
 
   provider-app_ui --> provider-app
-  provider-app_ui --> provider-auth
-  provider-app --> provider-auth
-  provider-app -- sends commands --> provider-participant
-  provider-app -- reads from --> provider-database
+  provider-app -- reads offer from --> provider-database
 
   provider-validator --> provider-database
   provider-participant --> provider-auth
@@ -148,7 +145,7 @@ flowchart TD
   provider-participant --> sv-global_synchronizer(Global Synchronizer)
   user-participant(App User<br>Participant) --> provider-private_synchronizer
   user-browser(App User<br>Browser) --> provider-app_ui
-  provider-app --> user-auth(App User<br>Auth)
+  user-browser -- wallet submits to --> user-participant
 ```
 
 ### Description
@@ -156,8 +153,8 @@ flowchart TD
 This diagram shows the **App Provider's** infrastructure within the Canton Network Quickstart environment.
 
 - **App Provider Components:**
-  - **Auth:** Authentication service used by the **Backend** and **PQS** to connect to the **Participant** as the Ledger API user (``"quickstart"``) to act on the App Users' behalf.
-  - **UI and Backend (Hosted Option #1):** The Provider hosts the application **UI** and **Backend** services, which handle user interactions and business logic. These are custom components specific to the application, which read ledger content from the PQS database and submit transactions to the **Participant**.
+  - **Auth:** Authentication service used by **PQS** to connect to the **Participant** as a Ledger API user that can only read.
+  - **UI and Backend (Hosted Option #1):** The Provider hosts the application **UI** and **Backend** services. These are custom components specific to the application. The **Backend** reads the license offer from the PQS database. It has no access to the **Participant**.
   - **PQS (Participant Query Store):** Writes ledger content related to the Provider's and all Users' parties to the **Database**, to be used and processed by the backend.
   - **Private Synchronizer:** A domain operated by the Provider to facilitate transactions with Users that do not require the Global Domain.
   - **Database (postgres-splice):** Stores application data, including transaction records and user information.
@@ -168,13 +165,12 @@ This diagram shows the **App Provider's** infrastructure within the Canton Netwo
 
 - **Interactions:**
   - **Internal:**
-    - The **App UI** communicates with the **Backend** and **Auth** services.
-    - The **Backend** interacts with the **Participant** node to execute transactions and reads from the **Database**.
+    - The **App UI** gets the license offer from the **Backend**, which reads it from the **Database**.
     - The **PQS** reads data from the **Participant** node and writes to the **Database** for query purposes.
     - The **Participant** node connects to the **Private Synchronizer** for transactions not requiring the Global Synchronizer.
     - The **Validator Node** components manage Canton Coin operations and connect to the **Database**.
   - **External:**
-    - **App User Interaction:** Users' Browsers access the Provider's **App UI**. The **App Provider Backend** interacts with the **App User's Auth** service for authentication of End Users connecting through the UI, and with the **App Provider's Auth** to authenticate the User's party with the participant.
+    - **App User Interaction:** Users' Browsers access the Provider's **App UI**. The user's **Wallet** submits each transaction to the **App User's Participant**.
     - **Super Validator Interaction:** The **App Provider's Validator** connects to the **Super Validator App**, integrating with the network's governance and operational processes. The **Participant** node connects to the **Global Synchronizer** for transactions on the global domain.
     - **App User Participants:** Users' Participant nodes connect to the Provider's **Private Synchronizer** for transactions that do not require the Global Synchronizer or Canton Coin.
 
@@ -239,7 +235,7 @@ This diagram presents a view of the **App User's** infrastructurem including the
     - The **Participant** node communicates with the **Auth** service to authenticate App User parties.
     - The **PQS** reads ledger content from the **Participant** node and writes it to the **Database**.
   - **External:**
-    - **App Provider Interaction:** It not chosing the self-hosted option, the **App User Browser** accesses the **App Provider's UI** for functionalities. The **App Provider's Backend** communicates with the **App User's Auth** service to authenticate End Users.
+    - **App Provider Interaction:** It not chosing the self-hosted option, the **App User Browser** accesses the **App Provider's UI** for functionalities, and connects a **Wallet** to it.
     - **Synchronizers:**
       - The **App User's Participant** node connects to the **App Provider's Private Synchronizer** for transactions between the User and Provider.
       - It also connects to the **Global Synchronizer** operated by the Super Validator for transactions on the Global Synchronizer, allowing interactions with other network participants.
