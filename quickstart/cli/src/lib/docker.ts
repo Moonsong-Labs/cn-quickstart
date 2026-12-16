@@ -42,9 +42,6 @@ export type DockerStatus = { ok: true } | { ok: false; detail: string };
 
 const DOCKER_CLI_MISSING = 'CLI not found. See https://docs.docker.com/engine/install/';
 
-const DOCKER_DAEMON_STOPPED =
-  'daemon is not running. See https://docs.docker.com/engine/daemon/start/';
-
 /**
  * Ask `docker info` whether the CLI and the daemon are available.
  * Does not print. Callers that want to skip the check, such as `--dry-run`, do so themselves.
@@ -57,7 +54,11 @@ export async function dockerStatus(ctx: CommandContext): Promise<DockerStatus> {
   });
   if (result.code === 0) return { ok: true };
   if (result.code === 127) return { ok: false, detail: DOCKER_CLI_MISSING };
-  return { ok: false, detail: DOCKER_DAEMON_STOPPED };
+  /**
+   * Docker's own error, such as a stopped daemon or a denied socket. Guessing the cause from its
+   * text gets it wrong, because Docker prints "permission denied" for other problems too.
+   */
+  return { ok: false, detail: result.stderr.trim() || `docker info failed (exit ${result.code})` };
 }
 
 /**

@@ -174,7 +174,34 @@ describe('runDoctor', () => {
       { code: 127 },
     ]);
     expect(await runDoctor(context)).toBe(1);
-    expect(noted()).toContain('daemon is not running');
+    expect(noted()).toContain('docker info failed (exit 1)');
+  });
+
+  test("shows Docker's own error when the daemon does not answer", async () => {
+    const stderr = [
+      'WARNING: Error loading config file: open /home/me/.docker/config.json: permission denied',
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+    ].join('\n');
+    const { context, noted } = await ctx([{ code: 1, stderr }]);
+    expect(await runDoctor(context)).toBe(1);
+    expect(noted()).toContain(stderr);
+  });
+
+  test('reports why an installed dpm or JDK failed instead of calling it missing', async () => {
+    const { context, noted } = await ctx([
+      { code: 0 },
+      { stdout: '29.8.2\n' },
+      { stdout: '5.5.0\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
+      installedJson('3.7.1'),
+      { code: 2, stderr: 'dpm: corrupt install\n' },
+      { code: 1, stderr: 'Error: could not find libjvm.so\n' },
+    ]);
+    expect(await runDoctor(context)).toBe(0);
+    expect(noted()).toContain('! dpm CLI       dpm: corrupt install');
+    expect(noted()).toContain('! JDK           could not find libjvm.so');
+    expect(noted()).not.toContain('not found on PATH');
   });
 
   test('warns for JDK 27 and off-pin Node.js and pnpm, and still succeeds', async () => {
