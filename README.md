@@ -217,7 +217,7 @@ If a container fails to start, there are a few things to try:
 
 **Note**: `pnpm qs build` runs Gradle on the host, so the host needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
 
-If you need assistance, please follow these directions to gather the log information needed for debugging:
+If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
 1. `pnpm qs setup`              # optional
 2. `pnpm qs clean all`          # remove data from prior runs
 3. `pnpm qs logs --capture`     # this needs to be done in a separate terminal because it will block and keep running.  Use `<ctrl-c>` to stop
