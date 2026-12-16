@@ -87,7 +87,7 @@ jobs:
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
               - 'quickstart/links.csv'
-              - 'quickstart/Makefile'
+              - 'quickstart/cli/src/**'
               - '.github/workflows/ci.yml'
             ledger:
               - 'quickstart/backend-ts/**'
@@ -97,7 +97,7 @@ jobs:
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
               - 'quickstart/links.csv'
-              - 'quickstart/Makefile'
+              - 'quickstart/cli/src/**'
               - 'quickstart/cli/package.json'
               - 'quickstart/frontend/package.json'
               - 'quickstart/integration-test/package.json'
