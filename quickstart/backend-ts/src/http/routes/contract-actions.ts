@@ -49,7 +49,7 @@ export function contractActions<Base extends string, Action extends string>(
   };
 }
 
-/** Let the authorization hook run before malformed JSON fails the action's metadata checks. */
+/** Reads JSON only. Any other body becomes null, so authorization runs before the body is rejected. */
 export function parseActionBody({ request }: { request: Request }, contentType: string) {
-  if (contentType === 'application/json') return request.json().catch(() => null);
+  return contentType === 'application/json' ? request.json().catch(() => null) : null;
 }

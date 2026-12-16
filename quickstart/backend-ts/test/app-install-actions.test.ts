@@ -220,6 +220,7 @@ test.each([
   ['app-install-requests/id:reject', '{"meta":42}', 401],
   ['app-installs/id:cancel', '{', 401],
   ['app-install-requests/id:reject', '{', 401],
+  ['licenses/id:expire', '{', 401],
   ['app-installs/id:toString', '{', 404],
   ['app-installs/id', '{}', 404],
 ] as const)(
