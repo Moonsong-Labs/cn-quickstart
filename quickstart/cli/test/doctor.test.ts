@@ -280,6 +280,41 @@ describe('runDoctor', () => {
     expect(io.noted()).toContain('✓ dpm CLI');
   });
 
+  test('fails a Docker probe that times out and still prints the other checks', async () => {
+    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
+    await writePins(dir);
+    const io = scriptedIo([]);
+    const fake = fakeRunner([
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
+      installedJson('3.7.1'),
+      { stdout: 'version: 1.0.21\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
+    ]);
+    const runner: Runner = {
+      ...fake.runner,
+      capture(cmd, opts) {
+        if (cmd[0] === 'docker') {
+          const error = new Error('docker timed out after 10s');
+          return Promise.reject(Object.assign(error, { code: 'ETIMEDOUT' }));
+        }
+        return fake.runner.capture(cmd, opts);
+      },
+    };
+    const context = {
+      io: io.io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner,
+    };
+    expect(await runDoctor(context)).toBe(1);
+    expect(io.noted()).toContain('✗ Docker        docker timed out after 10s');
+    expect(io.noted()).toContain('✓ JDK');
+  });
+
   test('warns when the SDK listing fails or has no active SDK', async () => {
     /** Failed command, malformed JSON, and a list with no active row. */
     const listings = [

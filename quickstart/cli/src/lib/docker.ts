@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import type { CommandContext } from './context.ts';
-import type { Captured } from './exec.ts';
+import { type Captured, PROBE_TIMEOUT_MS } from './exec.ts';
 import { bad } from './style.ts';
 
 /** Minimum Docker client version. Older clients are rejected by `doctor`. */
@@ -51,7 +51,10 @@ const DOCKER_DAEMON_STOPPED =
  */
 export async function dockerStatus(ctx: CommandContext): Promise<DockerStatus> {
   /** Status 127 means the CLI is not installed. */
-  const result = await ctx.runner.capture(['docker', 'info'], { cwd: ctx.cwd });
+  const result = await ctx.runner.capture(['docker', 'info'], {
+    cwd: ctx.cwd,
+    timeoutMs: PROBE_TIMEOUT_MS,
+  });
   if (result.code === 0) return { ok: true };
   if (result.code === 127) return { ok: false, detail: DOCKER_CLI_MISSING };
   return { ok: false, detail: DOCKER_DAEMON_STOPPED };
@@ -80,11 +83,12 @@ export async function dockerVersions(
   /** Docker client version, from the Go template the Makefile uses. */
   const docker = await ctx.runner.capture(
     ['docker', 'version', '--format', '{{.Client.Version}}'],
-    { cwd: ctx.cwd },
+    { cwd: ctx.cwd, timeoutMs: PROBE_TIMEOUT_MS },
   );
   /** `--short` prints the number only. */
   const compose = await ctx.runner.capture(['docker', 'compose', 'version', '--short'], {
     cwd: ctx.cwd,
+    timeoutMs: PROBE_TIMEOUT_MS,
   });
   return { docker, compose };
 }
