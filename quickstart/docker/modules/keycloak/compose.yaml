@@ -33,6 +33,11 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
+    # The discovery document of Keycloak names this host, and the validators get their tokens there.
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
     profiles:
       - keycloak
 
