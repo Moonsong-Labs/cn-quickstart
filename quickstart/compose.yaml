@@ -16,7 +16,7 @@ services:
     # Gate on health, as splice-onboarding does: --exit-on-finish never exits after a failed registration.
     entrypoint: [ "/entrypoint.sh", "--run-forever" ]
     healthcheck:
-      # The health check runs the registration, so a failure stops `make start` within minutes.
+      # The health check runs the registration, so a failure stops `qs start` within minutes.
       start_interval: 1s
       start_period: 120s
       retries: 3
