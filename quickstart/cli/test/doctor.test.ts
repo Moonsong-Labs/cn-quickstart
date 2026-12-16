@@ -174,15 +174,17 @@ describe('runDoctor', () => {
       { code: 127 },
     ]);
     expect(await runDoctor(context)).toBe(1);
-    expect(noted()).toContain('daemon is not running');
+    expect(noted()).toContain('docker info failed (exit 1)');
   });
 
-  test('names a denied Docker socket instead of a stopped daemon', async () => {
-    const denied = 'ERROR: permission denied while trying to connect to the Docker daemon socket\n';
-    const { context, noted } = await ctx([{ code: 1, stdout: `Server:\n${denied}` }]);
+  test("shows Docker's own error when the daemon does not answer", async () => {
+    const stderr = [
+      'WARNING: Error loading config file: open /home/me/.docker/config.json: permission denied',
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+    ].join('\n');
+    const { context, noted } = await ctx([{ code: 1, stderr }]);
     expect(await runDoctor(context)).toBe(1);
-    expect(noted()).toContain('✗ Docker        permission denied on the Docker socket');
-    expect(noted()).not.toContain('daemon is not running');
+    expect(noted()).toContain(stderr);
   });
 
   test('reports why an installed dpm or JDK failed instead of calling it missing', async () => {
