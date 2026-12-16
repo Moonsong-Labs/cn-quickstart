@@ -24,7 +24,7 @@ import {
   ChoiceContext,
   type ExtraArgs,
 } from '../../../build/generated-daml-bindings/splice-api-token-metadata-v1-1.0.0/lib/Splice/Api/Token/MetadataV1/module.js';
-import { readTokenRegistryUrl } from '../../config/token-registry.ts';
+import { readServiceUrl } from '../../config/service-url.ts';
 import { TokenRegistryError } from './error.ts';
 
 /** The Registry supplies these identifiers even though the Ledger API makes them optional. */
@@ -100,7 +100,7 @@ export function createTokenRegistry(
   env: NodeJS.ProcessEnv = process.env,
   fetchRequest: (url: URL, init: RequestInit) => Promise<Response> = fetch,
 ) {
-  const baseUrl = readTokenRegistryUrl(env);
+  const baseUrl = readServiceUrl('TOKEN_REGISTRY', env);
   /** Sent on factory lookups. The response supplies the real context for the exercise. */
   const emptyExtraArgs: ExtraArgs = { context: { values: {} }, meta: { values: {} } };
 

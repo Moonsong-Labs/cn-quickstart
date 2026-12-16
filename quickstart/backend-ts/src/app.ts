@@ -11,6 +11,7 @@ import { oidcRoutes } from './http/routes/oidc.ts';
 import { sharedSecretRoutes } from './http/routes/shared-secret.ts';
 import type { LedgerConnection } from './integrations/ledger/connect.ts';
 import type { RenewalRegistry } from './modules/licenses/index.ts';
+import type { RewardSources } from './modules/rewards/index.ts';
 
 /** Supplies the initialized Ledger connection and Quickstart party settings to HTTP handlers. */
 export interface AppDependencies {
@@ -18,6 +19,8 @@ export interface AppDependencies {
   application: ApplicationConfig;
   pqs: Pool;
   registry?: RenewalRegistry;
+  /** Where the rewards page reads from. Absent when Scan is not configured, and `GET /rewards` answers 503. */
+  rewards?: RewardSources;
 }
 
 /**
@@ -30,11 +33,11 @@ export function createApp(dependencies: AppDependencies, config: Config = loadCo
     .decorate('application', dependencies.application)
     .decorate('pqs', dependencies.pqs);
   if (config.apiDocsEnabled) app.use(createApiDocumentation());
-  const { application, pqs, ledger, registry } = dependencies;
+  const { application, pqs, ledger, registry, rewards } = dependencies;
   if (application.authMode === AuthMode.SharedSecret) {
-    app.use(sharedSecretRoutes(application.appProvider, pqs, ledger, registry));
+    app.use(sharedSecretRoutes(application.appProvider, pqs, ledger, registry, rewards));
   } else {
-    app.use(oidcRoutes(application.appProvider, application.oidc, pqs, ledger, registry));
+    app.use(oidcRoutes(application.appProvider, application.oidc, pqs, ledger, registry, rewards));
   }
   return app.use(healthRoutes).use(featureFlagRoutes(dependencies.application.authMode));
 }

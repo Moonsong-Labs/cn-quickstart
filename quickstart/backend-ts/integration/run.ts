@@ -408,6 +408,9 @@ export async function runIntegration(
       APP_USER_WALLET_API_URL: 'http://splice:2903',
       TOKEN_REGISTRY_URL: backendEnvironment.REGISTRY_BASE_URI,
       TOKEN_REGISTRY_ALLOW_HTTP: 'true',
+      // Scan serves the registry, as in start-ts.sh.
+      SCAN_URL: backendEnvironment.REGISTRY_BASE_URI,
+      SCAN_ALLOW_HTTP: 'true',
       APP_USER_PARTY: appUser.party,
       APP_USER_TOKEN: appUser.token,
       APP_USER_LEDGER_USER_ID: appUser.userId,

@@ -14,6 +14,7 @@ import AppInstallsView from './views/AppInstallsView.tsx';
 import HomeView from './views/HomeView';
 import LicensesView from './views/LicensesView';
 import LoginView from './views/LoginView';
+import RewardsView from './views/RewardsView';
 import TenantRegistrationView from './views/TenantRegistrationView.tsx';
 
 const App: React.FC = () => {
@@ -50,6 +51,10 @@ const App: React.FC = () => {
             <Route
               path="/licenses"
               element={<LicensesView />}
+            />
+            <Route
+              path="/rewards"
+              element={<RewardsView />}
             />
           </Routes>
         </main>

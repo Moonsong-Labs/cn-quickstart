@@ -6,11 +6,13 @@ import { Sessions } from '../../auth/sessions.ts';
 import type { ApplicationConfig } from '../../config/application.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import type { RenewalRegistry } from '../../modules/licenses/index.ts';
+import type { RewardSources } from '../../modules/rewards/index.ts';
 
 import { redirectTo } from '../redirect.ts';
 import { appInstallationRoutes } from './app-installations.ts';
 import { licenseRoutes } from './licenses.ts';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants.ts';
+import { rewardRoutes } from './rewards.ts';
 
 const loginLifetimeSeconds = 300;
 
@@ -50,6 +52,7 @@ export function oidcRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   registry?: RenewalRegistry,
+  rewards?: RewardSources,
 ) {
   const registrations = initialRegistrations(provider, options);
   // Keep the verified tenant with the session so /user and logout use the same registration.
@@ -187,6 +190,7 @@ export function oidcRoutes(
         registry,
       ),
     )
+    .use(rewardRoutes(provider.partyId, rewards, authorizeAppProvider))
     .use(
       oidcTenantRoutes(
         registrations,
