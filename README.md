@@ -222,7 +222,7 @@ If you need assistance, please follow these directions to gather the log informa
 2. `pnpm qs clean all`          # remove data from prior runs
 3. `pnpm qs logs --capture`     # this needs to be done in a separate terminal because it will block and keep running.  Use `<ctrl-c>` to stop
 4. `pnpm qs start`              # start the system with logging enabled
-5. `tar -czvf <your file name with .tar.gz>` logs  # gather the content of the `logs` directory into a file
+5. `tar -czvf <your file name with .tar.gz> quickstart/logs`  # gather the content of the `quickstart/logs` directory into a file
 
 
 ## Available commands

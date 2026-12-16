@@ -102,7 +102,7 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
 
 
 1. **Build everything**
-   ``pnpm qs build`` 
+   ``pnpm install`` at the repository root, then ``pnpm qs build`` 
    Compiles the frontend, backend, and Daml model, then builds the Docker images.
 
 2. **Run Quickstart in the test mode**
