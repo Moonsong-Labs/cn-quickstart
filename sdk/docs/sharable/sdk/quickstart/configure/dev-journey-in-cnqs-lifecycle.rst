@@ -80,7 +80,7 @@ Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` co
 +-------------------------+--------------------------------------------+
 
 The full list of commands is maintained in the :ref:`qs-command-reference`.
-In terminal, see available commands by running ``pnpm qs --help`` from anywhere in the repository.
+In terminal, see available commands by running ``pnpm qs --help`` from the repository root.
 
 ``qs`` serves as the primary control panel for interacting with the CN Quickstart environment.
 

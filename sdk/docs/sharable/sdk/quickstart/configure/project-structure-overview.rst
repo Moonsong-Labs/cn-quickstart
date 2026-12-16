@@ -101,7 +101,8 @@ qs
 
 ``qs`` is the Quickstart command-line interface in ``quickstart/cli/``. It drives the build tools and Docker Compose.
 Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
-You can then run ``pnpm qs`` from the repository root or any directory inside it.
+You can then run ``pnpm qs`` from the repository root or ``quickstart/``.
+Inside a workspace package with its own ``package.json``, such as ``quickstart/frontend``, use ``pnpm -w qs`` instead.
 Run ``pnpm qs --help`` to see available commands.
 
 **Common commands:**

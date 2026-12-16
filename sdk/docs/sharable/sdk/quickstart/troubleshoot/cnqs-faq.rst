@@ -315,7 +315,8 @@ The Participant Query Store (PQS) is recommended for querying ledger data.
 ==========================================
 
 Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
-Run ``pnpm qs`` from the repository root or any directory inside it.
+Run ``pnpm qs`` from the repository root or ``quickstart/``.
+Inside a workspace package with its own ``package.json``, such as ``quickstart/frontend``, use ``pnpm -w qs`` instead.
 Run ``pnpm qs --help`` to list the commands, and ``pnpm qs <command> --help`` for the options of one command.
 
 +----------------------------------+------------------------------------------------+

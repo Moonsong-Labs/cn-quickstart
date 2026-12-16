@@ -4,10 +4,10 @@ This frontend enables interaction with the backend components of the Canton Netw
 
 ## Development Server Setup
 
-1. From anywhere in the repository, run:
+1. From this directory, run:
 
     ```sh
-    pnpm qs dev frontend --start
+    pnpm -w qs dev frontend --start
     ```
    
     This is the equivalent of `pnpm qs start`, but with a vite live reload server.

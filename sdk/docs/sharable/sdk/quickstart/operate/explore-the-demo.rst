@@ -73,7 +73,7 @@ Walkthrough
 ===========
 
 The CN App Quickstart can run with or without authorization, based on your business needs.
-Toggle authorization with the ``pnpm qs setup`` command.
+Toggle authorization with the ``pnpm qs setup`` command, run from the repository root.
 ``pnpm qs setup`` asks to enable OAUTH2 and specify a party hint.
 In this demo, we disable ``TEST MODE``, use the default party hint, and show OAUTH2 as enabled and disabled.
 When OAUTH2 makes a difference, we display both paths, one after the other. 
@@ -111,7 +111,7 @@ Open an incognito browser and navigate to:
 
    app-provider.localhost:3000
 
-Alternatively, in the terminal, run:
+Alternatively, in the terminal, from the repository root, run:
 
 ::
 
@@ -166,7 +166,7 @@ Once you are logged in select **Installations** in the menu.
 
 Open a terminal to create an app install request.
 
-Run:
+From the repository root, run:
 
 ::
 
@@ -344,7 +344,7 @@ The :externalref:`Canton Console <canton_console>` connects to the running appli
 The console allows a developer to bypass the UI to interact with the CN in a more direct manner.
 For example, in Canton Console you can connect to the Participant to see the location of the Participant and their synchronizer domain.
 
-Activate the :externalref:`Canton Console <canton_remote_console>` in a terminal.
+Activate the :externalref:`Canton Console <canton_remote_console>` in a terminal, from the repository root.
 Run:
 
 ::
@@ -418,7 +418,7 @@ Daml Shell
 The :externalref:`Daml Shell <build_daml_shell_component_howto>` connects to the running PQS database of the application provider’s Participant.
 In the Shell, the assets and their details are available in real time.
 
-Run the shell in the terminal with:
+Run the shell in the terminal, from the repository root, with:
 
 ::
 

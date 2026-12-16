@@ -126,7 +126,7 @@ $ pnpm qs console
 $ pnpm qs shell
 ```
 
-`pnpm qs` works from the repository root and from any directory inside it.
+`pnpm qs` works from the repository root and from `quickstart/`. Inside a workspace package with its own `package.json`, such as `quickstart/frontend`, use `pnpm -w qs` instead.
 An assistant helps set up deployment when running `pnpm qs start` for the first time. 
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `pnpm qs setup`.
