@@ -151,6 +151,7 @@ const completeRenewalOperation = {
   },
 };
 
+/** Dispatches expiration and renewal actions and provides their OpenAPI paths. */
 export const licenses = contractActions('/licenses', {
   expire: expireLicenseOperation,
   renew: renewLicenseOperation,

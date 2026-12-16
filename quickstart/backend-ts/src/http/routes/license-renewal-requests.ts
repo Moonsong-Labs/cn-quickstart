@@ -36,6 +36,7 @@ const withdrawRenewalOperation = {
   },
 };
 
+/** Dispatches renewal withdrawal and provides its OpenAPI path. */
 export const renewals = contractActions('/license-renewal-requests', {
   withdraw: withdrawRenewalOperation,
 });
