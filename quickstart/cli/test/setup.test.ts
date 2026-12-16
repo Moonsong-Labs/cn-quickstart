@@ -9,10 +9,8 @@ import { EndOfInputError } from '../src/lib/prompts.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 
-/** Temp checkouts for this file. `afterEach` deletes every entry. */
 const cleaner = projectCleaner();
 
-/** Delete every temp checkout from this file, including ones a failed test left behind. */
 afterEach(() => cleaner.cleanup());
 
 /** Read `.env.local` from a temp project. Rejects when the file was not written. */

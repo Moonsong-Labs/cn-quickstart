@@ -7,7 +7,6 @@ import { join } from 'node:path';
 
 /** Directories `afterEach` should delete. Each test file keeps its own list. */
 export function projectCleaner(): { dirs: string[]; cleanup(): Promise<void> } {
-  /** Temp directories created by `tempProject`. */
   const dirs: string[] = [];
   return {
     dirs,
@@ -38,7 +37,6 @@ export async function tempProject(
 ): Promise<string> {
   /** Temp root `cleanup` deletes. With `nested`, the checkout's parent is `repo/` under this root. */
   const root = join(tmpdir(), `qs-project-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-  /** The checkout itself. This is what `--project` points at. */
   const dir = nested ? join(root, 'repo', 'quickstart') : join(root, 'quickstart');
   await mkdir(join(dir, 'docker', 'modules'), { recursive: true });
   await mkdir(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true });

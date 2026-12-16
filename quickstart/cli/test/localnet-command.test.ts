@@ -15,7 +15,6 @@ import {
 } from './project-fixture.ts';
 import { type Call, fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
@@ -27,9 +26,7 @@ afterEach(() => cleaner.cleanup());
 async function setup(envLocal?: string, env: Record<string, string> = {}) {
   /** Checkout with a warm LocalNet cache. */
   const dir = await tempProject(cleaner.dirs, envLocal);
-  /** Runner whose Docker check and commands all succeed. */
   const fake = fakeRunner();
-  /** Context for a real run. */
   const context: CommandContext = {
     io: scriptedIo([]).io,
     env,
@@ -50,9 +47,7 @@ function composeCalls(calls: Call[]): string[][] {
 describe('runLocalnet', () => {
   test('start runs LocalNet alone under the pinned project name, without .env.local', async () => {
     const { dir, fake, context } = await setup();
-    /** Cache directory for the pinned commit. */
     const cache = join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA);
-    /** Override module in the checkout. */
     const overrides = join(dir, 'docker', 'modules', 'localnet-overrides');
     expect(await runLocalnet(context, 'start')).toBe(0);
     expect(composeCalls(fake.calls)).toEqual([
@@ -112,7 +107,6 @@ describe('runLocalnet', () => {
     await mkdir(localnet, { recursive: true });
     expect(await runLocalnet(context, 'start')).toBe(0);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
-    /** The single Compose command. */
     const cmd = composeCalls(fake.calls)[0] ?? [];
     expect(cmd).toContain(`${localnet}/compose.yaml`);
     expect(cmd).toContain(`${join(dir, '..', 'my-modules')}/localnet-overrides/compose.yaml`);
@@ -156,7 +150,6 @@ describe('runLocalnet', () => {
     const { dir, fake, context } = await setup(undefined, { GIT_DIR: '/elsewhere/.git' });
     await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
     await runLocalnet(context, 'start').catch(() => undefined);
-    /** Git commands the fetch ran. */
     const git = fake.calls.filter((call) => call.cmd[0] === 'git');
     expect(git.length).toBeGreaterThan(0);
     expect(git.filter((call) => call.env?.GIT_DIR !== undefined)).toEqual([]);

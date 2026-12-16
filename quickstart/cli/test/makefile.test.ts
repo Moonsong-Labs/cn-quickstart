@@ -8,7 +8,6 @@ import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
@@ -19,7 +18,6 @@ afterEach(() => cleaner.cleanup());
  * A Make variable such as `$(SERVICE)` is dropped, because the recipe fills it in when Make runs.
  */
 function qsRecipes(makefile: string): string[][] {
-  /** One argv per recipe line that launches the CLI. */
   const recipes: string[][] = [];
   for (const raw of makefile.split('\n')) {
     /** Recipe lines are tab-indented. Assignments such as `SETUP_COMMAND :=` are not. */
@@ -27,7 +25,6 @@ function qsRecipes(makefile: string): string[][] {
     /** Trimmed recipe. Targets and comments do not contain the qs variable. */
     const line = raw.trim();
     if (!line.includes('$(QS)') && !line.includes('$(SETUP_COMMAND)')) continue;
-    /** Arguments after the qs invocation. Make variables are not qs arguments. */
     const args = line
       .replaceAll('$(SETUP_COMMAND)', 'setup')
       .replaceAll('$(QS)', '')
@@ -44,15 +41,12 @@ function qsRecipes(makefile: string): string[][] {
  * The header is an unindented `name:` line. The next unindented line ends the recipe.
  */
 function targetRecipe(makefile: string, target: string): string[] {
-  /** Lines of the Makefile, so the recipe can be sliced out of the header. */
   const lines = makefile.split('\n');
   /** Index of the target header. A missing target is a broken Makefile, not an empty recipe. */
   const header = lines.findIndex((line) => line.startsWith(`${target}:`));
   if (header < 0) throw new Error(`missing target ${target}`);
-  /** Recipe lines collected until the next unindented line. */
   const recipe: string[] = [];
   for (const line of lines.slice(header + 1)) {
-    /** An unindented line belongs to the next target, so the recipe stops. */
     if (!line.startsWith('\t')) break;
     recipe.push(line.trim());
   }
@@ -104,7 +98,6 @@ describe('Makefile qs recipes', () => {
   test('every delegated command is one qs accepts', async () => {
     /** Makefile next to this package. Recipes are read as text, including the CI block. */
     const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
-    /** Commands the Makefile asks qs to run. */
     const recipes = qsRecipes(makefile);
     expect(recipes.length).toBeGreaterThan(20);
     /** Checkout the commands can resolve. `--dry-run` and the fake runner keep tools from starting. */

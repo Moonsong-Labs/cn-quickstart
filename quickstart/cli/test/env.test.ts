@@ -26,7 +26,6 @@ function braced(name: string): string {
 }
 
 describe('expandEnvValue', () => {
-  /** Replacement for MODULES_DIR. Any other name is unset. */
   const lookup = (name: string) => (name === 'MODULES_DIR' ? '/modules' : '');
 
   test('expands a braced name, a parenthesised name, and a doubled dollar', () => {

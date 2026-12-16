@@ -12,12 +12,9 @@ import { definedEnv, loggedRun } from './exec.ts';
  * Throws when the file or the key is missing.
  */
 export function damlSdkVersion(projectDir: string): string {
-  /** Path of the licensing package manifest. */
   const path = join(projectDir, 'daml', 'licensing', 'daml.yaml');
-  /** Manifest text. A missing file throws from `readFileSync`. */
   const text = readFileSync(path, 'utf8');
   for (const raw of text.split(/\r?\n/)) {
-    /** Line with an inline comment removed. */
     const line = raw.split('#')[0]?.trim() ?? '';
     if (line.startsWith('sdk-version:')) return line.slice('sdk-version:'.length).trim();
   }
@@ -29,7 +26,6 @@ export function damlSdkVersion(projectDir: string): string {
  * `DPM_PATH`, when set and non-empty, replaces the `PATH` lookup. Otherwise the command is `dpm`.
  */
 export function dpmExecutable(env: Record<string, string | undefined>): string {
-  /** Injected component path. An empty value falls through to `PATH`. */
   const configured = env.DPM_PATH;
   return configured !== undefined && configured.length > 0 ? configured : 'dpm';
 }
@@ -39,7 +35,6 @@ export function dpmExecutable(env: Record<string, string | undefined>): string {
  * Runs in `daml/` and sets `DPM_SDK_VERSION` from `damlSdkVersion`.
  */
 export async function dpmBuild(ctx: CommandContext, projectDir: string): Promise<number> {
-  /** SDK version the packages were written for. */
   const version = damlSdkVersion(projectDir);
   return loggedRun(ctx.io, ctx.runner, [dpmExecutable(ctx.env), 'build', '--all'], {
     cwd: join(projectDir, 'daml'),
@@ -52,7 +47,6 @@ export async function dpmBuild(ctx: CommandContext, projectDir: string): Promise
  * Runs in `daml/` and sets `DPM_SDK_VERSION` from `damlSdkVersion`, as the Gradle task did.
  */
 export async function dpmTest(ctx: CommandContext, projectDir: string): Promise<number> {
-  /** SDK version the tests were written for. */
   const version = damlSdkVersion(projectDir);
   return loggedRun(
     ctx.io,
