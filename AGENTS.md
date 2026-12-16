@@ -14,20 +14,20 @@ Don't use Daml 2.x documentation (docs.daml.com) or the old `/build`, `/operate`
 
 ## Choose the path for your task
 
-All `make` commands run from the `quickstart/` directory.
+Run Quickstart commands with `pnpm qs <command>` from the repository root or any directory inside it. Run `pnpm install --frozen-lockfile` once after cloning; `qs` cannot start without it.
 
 **To deploy and test your own Daml code**, you only need the network. Start LocalNet without building the Quickstart application:
 
 ```bash
-cd quickstart
-make start-localnet   # needs Docker, git, Node.js and pnpm
-make status-localnet
-make clean-localnet   # stop and remove data when done
+pnpm install --frozen-lockfile
+pnpm qs localnet start    # needs Docker, git, Node.js and pnpm
+pnpm qs localnet status
+pnpm qs localnet clean    # stop and remove data when done
 ```
 
-Don't run `make setup`, `make build` or `make start` for this. `make start` always runs `make build`, which builds the Java backend, the React frontend and the Daml model.
+Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the Java backend, the React frontend and the Daml model.
 
-**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Then, from `quickstart/`: `make setup`, `make build`, `make start`.
+**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
 
 ## LocalNet facts
 
@@ -35,9 +35,9 @@ Don't run `make setup`, `make build` or `make start` for this. `make start` alwa
 - Upstream LocalNet files are fetched on demand from the commit pinned in `quickstart/links.csv` into the git-ignored cache `quickstart/.cache/localnet/<sha>/`. QuickStart-specific overrides live in `quickstart/docker/modules/localnet-overrides/` (`compose.yaml`, `localnet.env`, and optional `patches/*.patch`). Set `LOCALNET_DIR` to point at an existing local copy offline.
 - JSON Ledger API: `http://localhost:2975`, `:3975`, `:4975`. gRPC Ledger API: `:2901`, `:3901`, `:4901`. LocalNet host ports bind to `127.0.0.1` unless `HOST_BIND_IP` is set. `HOST_BIND_IP=0.0.0.0` publishes those ports, including the unauthenticated participant Admin APIs.
 - Readiness: `curl -f http://localhost:3975/readyz` (JSON Ledger API) and `curl -f http://localhost:3903/api/validator/readyz` (validator).
-- Authentication without OAuth2 (`make start-localnet`, or `make setup` with OAuth2 off): JWT signed with HS256, secret `unsafe`, audience `https://canton.network.global`, subject `ledger-api-user`. The env files write the audience as `${AUTH_..._AUDIENCE:-https://canton.network.global}`; use the resolved URL.
+- Authentication without OAuth2 (`pnpm qs localnet start`, or `pnpm qs setup` with OAuth2 off): JWT signed with HS256, secret `unsafe`, audience `https://canton.network.global`, subject `ledger-api-user`. The env files write the audience as `${AUTH_..._AUDIENCE:-https://canton.network.global}`; use the resolved URL.
 - `ledger-api-user` is an admin, but admin rights don't allow submitting or reading as a party. Allocate parties with `"userId": "ledger-api-user"` in `POST /v2/parties` to grant `CanActAs`, or the requests fail with HTTP 403.
-- App rewards are traffic-based (CIP-0104), with a one-minute round tick. `make start` makes the App Provider a featured app unless `APP_REWARDS=off`; `make start-localnet` doesn't. See [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md).
+- App rewards are traffic-based (CIP-0104), with a one-minute round tick. `pnpm qs start` makes the App Provider a featured app unless `APP_REWARDS=off`; `pnpm qs localnet start` doesn't. See [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md).
 - If a port is already in use, `docker compose up` fails with `address already in use`. Set `DB_PORT` when PostgreSQL already runs on 5432.
 
 Details: [LocalNet](https://docs.canton.network/sdks-tools/development-tools/localnet).
@@ -54,6 +54,6 @@ The [Versions](README.md#versions) table in `README.md` lists each pinned versio
 
 ## Changing this repository
 
-- Build: `make build`. Daml tests: `make test`. Integration tests: `make integration-test`.
-- Run `make help` for all targets.
-- New source files carry the header used in existing files, for example in `quickstart/Makefile`.
+- Build: `pnpm qs build`. Daml tests: `pnpm qs test daml`. Integration tests: `pnpm qs test integration`.
+- Run `pnpm qs --help` for all commands.
+- New source files carry the header used in existing files, for example in `quickstart/compose.yaml`.
