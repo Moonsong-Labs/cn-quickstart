@@ -14,7 +14,6 @@ import { scriptedIo } from './io.ts';
 import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
@@ -94,7 +93,6 @@ describe('runBuild', () => {
   });
 
   test('stops after the first failing step', async () => {
-    /** Runner whose first command fails. Later commands must not be recorded. */
     const calls: string[][] = [];
     const runner: Runner = {
       run(cmd) {
@@ -124,7 +122,6 @@ describe('runBuild', () => {
     expect(fake.calls[0]?.cmd).toEqual(['./gradlew', ':backend:build']);
   });
 
-  /** Checks that a TypeScript backend build produces the image the container runs. */
   test('builds the TypeScript backend image instead of a host build', async () => {
     /** Docker info succeeds; nothing else is scripted. */
     const fake = fakeRunner([{ code: 0 }]);
@@ -136,7 +133,6 @@ describe('runBuild', () => {
     expect(fake.calls.at(-1)?.cmd).toContain('./docker/backend-service/compose.ts.yaml');
   });
 
-  /** Checks that a TypeScript backend build fails before Docker without `.env.local`. */
   test('a TypeScript backend build requires .env.local', async () => {
     const dir = await tempProject(cleaner.dirs);
     const fake = fakeRunner();
@@ -155,13 +151,11 @@ describe('runBuild', () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  /** Checks the full TypeScript build order: the backend image, then the remaining images. */
   test('a full TypeScript build compiles Daml once on the host, then builds the images', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     expect(await runBuild(context)).toBe(0);
-    /** Non-probe commands: drop `docker info`. */
     const steps = commands(fake.calls).filter((cmd) => cmd[1] !== 'info');
     expect(steps.map((cmd) => cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker', 'docker']);
     expect(steps[2]).toEqual(['dpm', 'build', '--all']);
@@ -185,11 +179,9 @@ describe('existingBackend', () => {
 describe('runStart', () => {
   test.each([false, true])(
     'rejects an invalid BACKEND before launching tools (no-build=%s)',
-    /** Exercise validation with and without the optional build step. */
     async (noBuild) => {
       /** Any recorded process would mean validation happened too late. */
       const fake = fakeRunner();
-      /** Inject the invalid selector through the command environment. */
       const { context } = await ctx(fake.runner);
       context.env.BACKEND = 'typescript';
       await expect(runStart(context, noBuild)).rejects.toThrow('BACKEND must be java or ts.');
@@ -211,7 +203,6 @@ describe('runStart', () => {
     ['java', 'ts|quickstart-backend-ts:local', 'The TypeScript backend container exists'],
   ])(
     'refuses BACKEND=%s while the other backend container exists',
-    /** A mismatch must stop before any build or Compose call. */
     async (backend, image, message) => {
       const fake = fakeRunner([{ stdout: `${image}\n` }]);
       const { context, noted } = await ctx(fake.runner);
@@ -245,7 +236,6 @@ describe('runRestart', () => {
     const fake = fakeRunner([{ code: 0 }, { code: 0 }, { code: 0 }]);
     const { context } = await ctx(fake.runner);
     expect(await runRestart(context, 'backend')).toBe(0);
-    /** Compose subcommands, ignoring the docker info probes. */
     const subcommands = fake.calls
       .filter((call) => call.cmd[0] === 'docker')
       .map((call) => call.cmd.at(-1));
@@ -253,13 +243,11 @@ describe('runRestart', () => {
     expect(subcommands).toContain('register-app-user-tenant');
   });
 
-  /** Checks that a TypeScript restart rebuilds the image before recreating the container. */
   test('rebuilds the TypeScript image before recreating the backend', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     expect(await runRestart(context, 'backend')).toBe(0);
-    /** Compose calls, ignoring the docker info probes. */
     const compose = commands(fake.calls).filter((cmd) => cmd[1] === 'compose');
     expect(compose[0]?.slice(-2)).toEqual(['build', 'backend-service']);
     expect(compose[1]?.slice(-4)).toEqual(['rm', '-s', '-f', 'backend-service']);
@@ -276,7 +264,6 @@ describe('runRestart', () => {
   test('skips service validation during a cold-cache dry-run and prints the planned commands', async () => {
     /** Recording runner whose capture must not be invoked when the LocalNet cache is absent. */
     const fake = fakeRunner([{ code: 1 }]);
-    /** Cold-cache checkout configured for dry-run service restart. */
     const { context, dir, noted } = await ctx(fake.runner);
     context.dryRun = true;
     await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
@@ -320,7 +307,6 @@ describe('runClean', () => {
     const fake = fakeRunner();
     const { context, dir, noted } = await ctx(fake.runner);
     context.dryRun = true;
-    /** Files that a dry run must not remove. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
@@ -333,7 +319,6 @@ describe('runClean', () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
     context.dryRun = true;
-    /** Files that a dry run must not remove, even without `--yes`. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'all', false)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
@@ -407,11 +392,8 @@ describe('runClean', () => {
   });
 
   test('clean docker stops when the app stack down fails', async () => {
-    /** Commands issued. The install-request `down` must not be among them. */
     const calls: string[][] = [];
-    /** Runner whose first Compose `down` fails. Later Compose commands must not run. */
     const runner: Runner = {
-      /** Records the command and fails when it is a Compose `down`. */
       run(cmd) {
         calls.push(cmd);
         return Promise.resolve(cmd.includes('down') ? 1 : 0);
@@ -420,11 +402,9 @@ describe('runClean', () => {
       capture() {
         return Promise.resolve({ code: 0, stdout: '', stderr: '' });
       },
-      /** No streamed output. This clean path does not follow a log. */
       lines() {
         return (async function* empty() {})();
       },
-      /** No background child. This clean path does not detach a process. */
       background() {
         return Promise.resolve({ stop() {} });
       },
@@ -440,9 +420,7 @@ describe('runClean', () => {
   test('clean docker returns the install-request down status', async () => {
     /** Commands issued. Both stacks are torn down, and the second `down` fails. */
     const calls: string[][] = [];
-    /** Runner that fails only the install-request Compose command. */
     const runner: Runner = {
-      /** Records the command. The install-request `down` exits 1. Other commands succeed. */
       run(cmd) {
         calls.push(cmd);
         return Promise.resolve(
@@ -453,11 +431,9 @@ describe('runClean', () => {
       capture() {
         return Promise.resolve({ code: 0, stdout: '', stderr: '' });
       },
-      /** No streamed output. This clean path does not follow a log. */
       lines() {
         return (async function* empty() {})();
       },
-      /** No background child. This clean path does not detach a process. */
       background() {
         return Promise.resolve({ stop() {} });
       },
@@ -506,12 +482,10 @@ describe('runClean', () => {
   });
 
   test('sweep --dry-run lists install-request volumes and deletes nothing', async () => {
-    /** Records the printed commands. A dry run does not ask Docker to delete. */
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     context.dryRun = true;
     expect(await runClean(context, 'sweep', false)).toBe(0);
-    /** Every argument of the printed commands. A dry run must not remove anything. */
     const args = fake.calls.flatMap((call) => call.cmd);
     expect(args).toContain('name=^create-app-install-request_');
     expect(args).not.toContain('rm');
@@ -538,7 +512,6 @@ describe('runClean', () => {
   });
 
   test('console removes only the named container and ignores docker rm', async () => {
-    /** Runner whose `docker rm` fails. The command still succeeds. */
     const calls: string[][] = [];
     const runner: Runner = {
       run(cmd) {
@@ -588,7 +561,6 @@ describe('console and shell', () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, dir } = await ctx(fake.runner);
     expect(await runShell(context)).toBe(0);
-    /** Compose invocation. */
     const cmd = fake.calls[1]?.cmd ?? [];
     expect(cmd).toContain(`${dir}/docker/modules/daml-shell/compose.yaml`);
     expect(cmd).toContain(`${dir}/docker/modules/daml-shell/compose.env`);

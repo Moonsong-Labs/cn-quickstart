@@ -15,7 +15,8 @@ import {
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import type { Captured } from '../lib/exec.ts';
-import { definedEnv, formatCommand, isMissing, loggedRun } from '../lib/exec.ts';
+import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
+import { isMissing } from '../lib/fs.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
 import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
@@ -37,7 +38,6 @@ async function composeReady(
   args: string[],
   opts?: ComposeCall,
 ): Promise<number> {
-  /** Daemon check. Zero when Docker is ready or this is a dry run. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
   return composeFetched(ctx, project, args, opts);
@@ -54,7 +54,6 @@ async function composeReadyExisting(
   args: string[],
   opts?: ComposeCall,
 ): Promise<number> {
-  /** Daemon check. Zero when Docker is ready or this is a dry run. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
   return composeExisting(ctx, project, args, opts);
@@ -70,7 +69,6 @@ async function composeCapture(
   project: Project,
   args: string[],
 ): Promise<Captured> {
-  /** Ensure the pinned LocalNet checkout exists before Compose parses its files. */
   const fetched = await ensureLocalnet(ctx, project);
   if (fetched !== 0) return { code: fetched, stdout: '', stderr: '' };
   return ctx.runner.capture(['docker', 'compose', ...composeArgs(project.settings), ...args], {
@@ -95,7 +93,6 @@ const BACKEND_NAMES: Record<Backend, string> = { java: 'Java', ts: 'TypeScript' 
  * Java for any other. Returns undefined when nothing was printed.
  */
 export function existingBackend(inspected: string): Backend | undefined {
-  /** Label value and image name. The image is empty when Docker printed nothing. */
   const [label = '', image = ''] = inspected.trim().split('|');
   if (label === 'java' || label === 'ts') return label;
   if (image === '') return undefined;
@@ -122,9 +119,7 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
     { cwd: project.dir, env: definedEnv(ctx.env) },
   );
   if (inspected.code !== 0) return 0;
-  /** Backend the existing container runs. */
   const existing = existingBackend(inspected.stdout);
-  /** Backend this command was asked to start. */
   const selected = project.settings.backend;
   if (existing === undefined || existing === selected) return 0;
   ctx.io.note(
@@ -148,20 +143,17 @@ function noteBackend(ctx: CommandContext, project: Project): void {
  * Prints the two UIs and the logs command when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
-  /** Checkout as first read, for the backend setting. */
   const selected = projectFromContext(ctx);
   noteBackend(ctx, selected);
   /** Backend check. Runs first, so a mismatch does not wait for a build. */
   const matched = await checkExistingBackend(ctx, selected);
   if (matched !== 0) return matched;
   if (!noBuild) {
-    /** Build status. A failed build does not try to start the containers. */
     const built = await runBuild(ctx);
     if (built !== 0) return built;
   }
   /** Checkout reread so a build that ran setup is visible. */
   const project = composeProject(ctx);
-  /** `up` status. The heading and duration come from `step`. */
   const status = await step(ctx.io, 'Starting Quickstart', 'Quickstart is starting', () =>
     composeReady(ctx, project, ['up', '-d', '--no-recreate']),
   );
@@ -196,7 +188,7 @@ export async function runLogs(
   follow: boolean,
   services: string[],
 ): Promise<number> {
-  /** Arguments after the files and profiles. `-f` comes before the service names. */
+  /** `-f` comes before the service names. */
   const args = ['logs', ...(follow ? ['-f'] : []), ...services];
   return composeReadyExisting(ctx, composeProject(ctx), args);
 }
@@ -217,7 +209,6 @@ export async function runCompose(ctx: CommandContext, args: string[]): Promise<n
  */
 export async function runRestart(ctx: CommandContext, target?: string): Promise<number> {
   if (target === undefined) {
-    /** Stop status. A failed stop does not start the stack again. */
     const stopped = await runStop(ctx);
     if (stopped !== 0) return stopped;
     return runStart(ctx, false);
@@ -233,9 +224,8 @@ async function restartBackend(ctx: CommandContext): Promise<number> {
   /** Backend build. Includes the Daml compile, because this path did not just run `dpm`. */
   const built = await runBuild(ctx, 'backend');
   if (built !== 0) return built;
-  /** Checkout the rebuilt artefacts will run in. */
   const project = composeProject(ctx);
-  /** Remove the old backend. `-s` stops it first. */
+  /** `-s` stops it first. */
   const removed = await composeReady(ctx, project, ['rm', '-s', '-f', 'backend-service']);
   if (removed !== 0) return removed;
   /** Remove the tenant container so the next `up` recreates it. */
@@ -246,7 +236,6 @@ async function restartBackend(ctx: CommandContext): Promise<number> {
 
 /** Rebuild the frontend and restart nginx, which serves `frontend/dist`. */
 async function restartFrontend(ctx: CommandContext): Promise<number> {
-  /** Frontend build. */
   const built = await runBuild(ctx, 'frontend');
   if (built !== 0) return built;
   return composeReady(ctx, composeProject(ctx), ['restart', 'nginx']);
@@ -257,7 +246,6 @@ async function restartFrontend(ctx: CommandContext): Promise<number> {
  * A typo prints that list instead of asking Compose to create an unknown service.
  */
 async function restartService(ctx: CommandContext, name: string): Promise<number> {
-  /** Checkout whose service list is checked. */
   const project = composeProject(ctx);
   /** Daemon check. A stopped daemon is reported before the service list is read. */
   const docker = await ensureDocker(ctx);
@@ -272,13 +260,11 @@ async function restartService(ctx: CommandContext, name: string): Promise<number
       `${aside('Skipping service validation during dry-run because the LocalNet cache is missing.')}\n`,
     );
   } else {
-    /** Service names, one per line. */
     const listed = await composeCapture(ctx, project, ['config', '--services']);
     if (listed.code !== 0) {
       ctx.io.note(`${bad('Could not list Compose services.')}\n`);
       return listed.code;
     }
-    /** Names Compose knows about for this combination of files and profiles. */
     const names = listed.stdout
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -331,12 +317,10 @@ export async function runClean(
     }
   }
   if (target === 'build' || target === 'all') {
-    /** Gradle clean, then the frontend and Daml outputs Gradle does not remove. */
     const status = await cleanBuild(ctx);
     if (status !== 0) return status;
   }
   if (target === 'docker' || target === 'all') {
-    /** App and install-request volumes, plus the shell and console containers. */
     const status = await cleanDocker(ctx);
     if (status !== 0) return status;
   }
@@ -350,16 +334,14 @@ export async function runClean(
  * A Gradle failure leaves the extra directories in place.
  */
 async function cleanBuild(ctx: CommandContext): Promise<number> {
-  /** Checkout whose build output is removed. `.env.local` is not required. */
+  /** `.env.local` is not required. */
   const project = projectFromContext(ctx);
   return step(ctx.io, 'Removing build output', 'Build output removed', async () => {
-    /** Gradle status. A failure leaves the extra directories in place. */
     const status = await loggedRun(ctx.io, ctx.runner, ['./gradlew', 'clean'], {
       cwd: project.dir,
       env: definedEnv(ctx.env),
     });
     if (status !== 0) return status;
-    /** Extra output Gradle does not remove. The same list is printed or deleted. */
     const extra = await buildOutputDirs(project.dir);
     if (ctx.dryRun) {
       for (const path of extra) {
@@ -381,9 +363,7 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
  * The directories need not exist; `rm` ignores a missing one.
  */
 async function buildOutputDirs(projectDir: string): Promise<string[]> {
-  /** Paths passed to `rm`. `frontend/dist` is always included. */
   const paths = [join(projectDir, 'frontend', 'dist')];
-  /** Top of the Daml tree. Missing means there is nothing further to remove. */
   let entries: Dirent[];
   try {
     entries = await readdir(join(projectDir, 'daml'), { withFileTypes: true });
@@ -394,7 +374,6 @@ async function buildOutputDirs(projectDir: string): Promise<string[]> {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     paths.push(join(projectDir, 'daml', entry.name, '.daml', 'dist'));
-    /** Nested packages, such as `external-test-sources/<name>`. Files are skipped. */
     let nested: Dirent[] = [];
     try {
       nested = await readdir(join(projectDir, 'daml', entry.name), { withFileTypes: true });
@@ -415,7 +394,6 @@ async function buildOutputDirs(projectDir: string): Promise<string[]> {
  * `.env.local` is not required. The container is not part of the Compose project.
  */
 async function removeNamedContainer(ctx: CommandContext, name: string): Promise<number> {
-  /** Checkout used as the working directory. Missing setup must not block `docker rm`. */
   const project = projectFromContext(ctx);
   /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
@@ -434,7 +412,6 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
  * The install-request project has its own volume, which the app stack's `down -v` does not see.
  */
 async function cleanDocker(ctx: CommandContext): Promise<number> {
-  /** Checkout whose volumes are removed. */
   const project = composeProject(ctx);
   return step(
     ctx.io,
@@ -450,13 +427,9 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: definedEnv(ctx.env),
         },
       );
-      /**
-       * App stack, with the orphan removal of `runStop`. A failure leaves the install-request
-       * volume in place. Never fetches LocalNet.
-       */
       const app = await composeReadyExisting(ctx, project, ['down', '-v', '--remove-orphans']);
       if (app !== 0) return app;
-      /** Install-request stack. Constraint files belong to the app stack only. */
+      /** Constraint files belong to the app stack only. */
       return composeReadyExisting(ctx, project, ['down', '-v'], {
         stack: 'install-request',
         constraints: false,
@@ -471,7 +444,6 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
  * An empty group prints `(none)` and is not an error.
  */
 async function cleanSweep(ctx: CommandContext): Promise<number> {
-  /** Checkout whose `DOCKER_NETWORK` is swept. */
   const project = composeProject(ctx);
   return step(ctx.io, 'Removing leftover Docker state', 'Leftover Docker state removed', () =>
     sweepGroups(ctx, project),
@@ -513,11 +485,9 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
     );
     return 0;
   }
-  /** Daemon check before the listing commands. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
   ctx.io.note(`${paint('bold', `Removing containers on ${network}`)}\n`);
-  /** Container ids attached to the network. */
   const containers = await idList(ctx, project.dir, [
     'docker',
     'ps',
@@ -527,7 +497,6 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
   ]);
   if (containers.length === 0) ctx.io.note(`${aside('(none)')}\n`);
   else {
-    /** Remove status. A failure stops before the network is touched. */
     const status = await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', ...containers], {
       cwd: project.dir,
       env: definedEnv(ctx.env),
@@ -553,7 +522,6 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
     if (status !== 0) return status;
   }
   ctx.io.note(`${paint('bold', `Removing volumes named ${network}`)}\n`);
-  /** Project volumes. A failure stops before the install-request volumes are touched. */
   const projectVolumes = await removeVolumes(ctx, project, network);
   if (projectVolumes !== 0) return projectVolumes;
   ctx.io.note(`${paint('bold', `Removing volumes named ${installRequest}`)}\n`);
@@ -570,7 +538,6 @@ async function removeVolumes(
   project: Project,
   prefix: string,
 ): Promise<number> {
-  /** Names returned by the anchored `name=` filter. */
   const volumes = await idList(ctx, project.dir, [
     'docker',
     'volume',
@@ -650,9 +617,7 @@ export function registerStack(program: Command, deps: CommandDeps): void {
     .option('--capture', 'Follow container events and write them under logs/')
     .argument('[services...]', 'Services to show. Omit to show all of them')
     .action(async (services: string[], _local: unknown, command: Command) => {
-      /** True when `-f` or `--follow` was set. */
       const follow = command.opts<{ follow?: boolean }>().follow === true;
-      /** True when `--capture` was set. It replaces the Compose log stream. */
       const capture = command.opts<{ capture?: boolean }>().capture === true;
       if (capture && (follow || services.length > 0)) {
         throw new CommanderError(
@@ -719,7 +684,6 @@ export function registerStack(program: Command, deps: CommandDeps): void {
       ].join('\n');
     })
     .action(async (target: CleanTarget, _local: unknown, command: Command) => {
-      /** True when `--yes` was set. An absent flag leaves the confirmation prompt in place. */
       const yes = command.opts<{ yes?: boolean }>().yes === true;
       await deps.run(command, (ctx) => runClean(ctx, target, yes));
     });

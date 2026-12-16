@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, isMissing, loggedRun } from './exec.ts';
+import { definedEnv, loggedRun } from './exec.ts';
+import { isMissing } from './fs.ts';
 import type { Project } from './project.ts';
 
 /** One row of `links.csv` after trimming and dropping comments. */
@@ -36,24 +37,16 @@ const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
  * A row without four fields is skipped.
  */
 export function parseLinks(text: string): VendorRow[] {
-  /** Rows in file order. */
   const rows: VendorRow[] = [];
   for (const raw of text.split(/\r?\n/)) {
-    /** Trimmed line. A comment or blank line is not a row. */
     const line = raw.trim();
     if (line.length === 0 || line.startsWith('#')) continue;
-    /** Four fields. Extra commas are not expected; a short row is skipped. */
     const fields = line.split(',').map((field) => field.trim().replace(/\r$/, ''));
-    /** Git remote URL. */
     const repo = fields[0];
-    /** Full commit SHA to check out. */
     const sha = fields[1];
-    /** Path inside the remote repository, without trailing slashes. */
     const source = fields[2]?.replace(/\/+$/, '');
-    /** Relative destination parent inside the quickstart checkout, without trailing slashes. */
     const destDir = fields[3]?.replace(/\/+$/, '');
     if (!repo || !sha || !source || !destDir) continue;
-    /** Last path component, which is the directory name at the destination. */
     const name = source.split('/').pop() ?? source;
     rows.push({ repo, sha, source, destDir, name });
   }
@@ -67,37 +60,28 @@ export function parseLinks(text: string): VendorRow[] {
  */
 export function rewriteLinksSha(text: string, name: string, newSha: string): string {
   assertSha(newSha);
-  /** Line ending to write back. Mixed files follow the first break that appears. */
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  /** True when `text` already ends with a newline, which the result keeps. */
   const trailing = /\r?\n$/.test(text);
   /** Lines without the terminator the split turned into a final empty element. */
   let lines = text.length === 0 ? [] : text.split(/\r?\n/);
   if (trailing && lines.at(-1) === '') lines = lines.slice(0, -1);
-  /** True once at least one matching row has been rewritten. */
   let found = false;
   lines = lines.map((line) => {
-    /** Trimmed line used to skip comments and blanks without altering formatting. */
     const trimmed = line.trim();
     if (trimmed.length === 0 || trimmed.startsWith('#')) return line;
-    /** Raw comma-separated columns, keeping surrounding spaces for other columns. */
     const parts = line.split(',');
     if (parts.length < 4) return line;
-    /** Normalized source path to check whether this row matches `name`. */
     const source = parts[2]?.trim().replace(/\/+$/, '') ?? '';
     /** Last path segment of `source`, matching `parseLinks`. */
     const rowName = source.split('/').pop() ?? source;
     if (rowName !== name) return line;
     found = true;
-    /** Leading whitespace preserved before the SHA column. */
     const leading = /^\s*/.exec(parts[1] ?? '')?.[0] ?? '';
-    /** Trailing whitespace preserved after the SHA column. */
     const trailingSpace = /\s*$/.exec(parts[1] ?? '')?.[0] ?? '';
     parts[1] = `${leading}${newSha}${trailingSpace}`;
     return parts.join(',');
   });
   if (!found) throw new Error(`No '${name}' row found in links.csv.`);
-  /** Body without a trailing break. The original terminator is added back below. */
   const body = lines.join(newline);
   return trailing ? `${body}${newline}` : body;
 }
@@ -126,10 +110,9 @@ export function assertRepoPath(label: string, value: string): void {
  * Comparison is on resolved paths, so `..` and absolute joins cannot slip past.
  */
 export function assertInside(root: string, target: string): void {
-  /** Resolved checkout. A trailing slash is added so a sibling prefix does not count. */
   const base = resolve(root);
-  /** Resolved target. */
   const dest = resolve(target);
+  // Compare with a separator, so a sibling such as `/repo-other` does not match `/repo`.
   if (dest === base || dest.startsWith(base + sep)) return;
   throw new Error(`Vendor path '${target}' escapes the checkout.`);
 }
@@ -156,9 +139,7 @@ export function vendorDest(
   }
   assertRepoPath('source', row.source);
   assertRepoPath('destination', row.destDir);
-  /** Parent directory holding per-commit checkouts for `row.name`. */
   const destParent = resolve(projectDir, row.destDir, row.name);
-  /** Cache directory for this exact commit SHA. */
   const dest = join(destParent, row.sha);
   assertInside(projectDir, dest);
   return { destParent, dest };
@@ -169,7 +150,6 @@ export function vendorDest(
  * Any filesystem error other than ENOENT is rethrown.
  */
 export function readLocalnetRow(projectDir: string): VendorRow | null {
-  /** Raw contents of `links.csv`, or null when the checkout does not ship one. */
   let text: string;
   try {
     text = readFileSync(join(projectDir, 'links.csv'), 'utf8');
@@ -187,7 +167,6 @@ export function readLocalnetRow(projectDir: string): VendorRow | null {
  * `ensureLocalnet` and `qs doctor` report a bad pin instead.
  */
 export function localnetCacheDir(projectDir: string): string | null {
-  /** Pinned LocalNet entry from `links.csv`. */
   const row = readLocalnetRow(projectDir);
   if (row === null) return null;
   return cachePath(projectDir, row);
@@ -200,7 +179,6 @@ export function localnetCacheDir(projectDir: string): string | null {
  */
 export function localnetPinProblem(projectDir: string): string | null {
   try {
-    /** Pinned LocalNet entry from `links.csv`. */
     const row = readLocalnetRow(projectDir);
     if (row === null) return 'links.csv has no localnet row.';
     return rowProblem(projectDir, row);
@@ -238,7 +216,6 @@ const REPO_GIT_VARS = [
  * and SSH settings, pass through.
  */
 function gitEnv(env: Record<string, string | undefined>): Record<string, string> {
-  /** Defined caller variables, minus the repository pointers. */
   const child = definedEnv(env);
   for (const name of REPO_GIT_VARS) delete child[name];
   return child;
@@ -265,7 +242,6 @@ function vendorPatchCmd(tmp: string, source: string, patchFile: string): string[
  * Returns an empty array when `patchesDir` does not exist.
  */
 async function listPatchFiles(patchesDir: string): Promise<string[]> {
-  /** Directory entries, or empty when no patches directory exists yet. */
   let entries: Array<{ name: string; isFile(): boolean }>;
   try {
     entries = await readdir(patchesDir, { withFileTypes: true });
@@ -294,12 +270,9 @@ function patchStampPath(dest: string): string {
  * `git hash-object --no-filters` prints. Returns an empty string when there are no patches.
  */
 export async function computePatchStamp(patches: readonly string[]): Promise<string> {
-  /** Formatted `<filename>:<oid>` lines in patch order. */
   const lines: string[] = [];
   for (const patchFile of patches) {
-    /** Raw bytes of the patch file, hashed as a Git blob. */
     const bytes = await readFile(patchFile);
-    /** Git blob object id for `bytes`. */
     const oid = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     lines.push(`${basename(patchFile)}:${oid}\n`);
   }
@@ -319,11 +292,8 @@ export async function localnetCacheStale(cacheDir: string, modulesDir: string): 
     if (isMissing(error)) return true;
     throw error;
   }
-  /** Patch files currently configured for LocalNet, in deterministic lexicographical order. */
   const patches = await listPatchFiles(join(modulesDir, 'localnet-overrides', 'patches'));
-  /** Fingerprint expected for the current patch directory. */
   const expected = await computePatchStamp(patches);
-  /** Fingerprint recorded when `cacheDir` was last populated, or empty when absent. */
   let recorded = '';
   try {
     recorded = await readFile(patchStampPath(cacheDir), 'utf8');
@@ -344,9 +314,7 @@ async function replaceDest(
   destParent: string,
   leafName: string,
 ): Promise<void> {
-  /** Directory holding the previous `dest`, when one existed. Removed after a successful move. */
   let aside: string | undefined;
-  /** True when `dest` is already there and has to be moved aside before the new tree takes its name. */
   let hadDest = false;
   try {
     await access(dest);
@@ -388,9 +356,7 @@ export async function fetchVendorRow(
   row: VendorRow,
   modulesDir: string,
 ): Promise<number> {
-  /** Validated cache parent and commit-keyed destination directory. */
   const { destParent, dest } = vendorDest(projectDir, row);
-  /** Directory holding optional escape-hatch patches applied after checkout. */
   const patchesDir = join(modulesDir, `${row.name}-overrides`, 'patches');
   ctx.io.note(`Fetching ${row.source} from ${row.repo} at ${row.sha} to ${dest}\n`);
   if (ctx.dryRun) return 0;
@@ -398,17 +364,14 @@ export async function fetchVendorRow(
   /** Sparse checkout beside `dest`. Removed in `finally`, including when git or patching fails. */
   const tmp = await mkdtemp(join(destParent, '.qs-vendor-'));
   try {
-    /** Git commands that sparsely fetch the pinned commit into `tmp`. */
     const steps = vendorGitSteps(tmp, row.repo, row.source, row.sha);
     for (const cmd of steps) {
-      /** Status of this git command. Later commands are skipped after a failure. */
       const status = await loggedRun(ctx.io, ctx.runner, cmd, {
         cwd: projectDir,
         env: gitEnv(ctx.env),
       });
       if (status !== 0) return status;
     }
-    /** Checked-out tree. It has to stay inside the temporary directory. */
     const source = join(tmp, row.source);
     assertInside(tmp, source);
     try {
@@ -417,12 +380,9 @@ export async function fetchVendorRow(
       if (!isMissing(error)) throw error;
       throw new Error(`Checkout has no '${row.source}' at ${row.sha}. Left ${dest} in place.`);
     }
-    /** Patches to apply in order before moving the tree into the cache. */
     const patches = await listPatchFiles(patchesDir);
-    /** Fingerprint of `patches`, written beside `dest` after the tree lands. */
     const stamp = await computePatchStamp(patches);
     for (const patchFile of patches) {
-      /** Status of `git apply`. Any failure aborts before touching `dest`. */
       const status = await loggedRun(
         ctx.io,
         ctx.runner,
@@ -456,7 +416,7 @@ export async function fetchVendorRow(
  */
 export async function localnetPresent(project: Project): Promise<boolean> {
   if (!project.settings.localnetDirExplicit) {
-    /** Pinned LocalNet entry. A missing row leaves the `<modules>/localnet` fallback to the check below. */
+    /** A missing row leaves the `<modules>/localnet` fallback to the check below. */
     const row = readLocalnetRow(project.dir);
     if (row !== null && rowProblem(project.dir, row) !== null) return false;
   }
@@ -477,7 +437,7 @@ export async function localnetPresent(project: Project): Promise<boolean> {
  */
 export async function ensureLocalnet(ctx: CommandContext, project: Project): Promise<number> {
   if (project.settings.localnetDirExplicit) return 0;
-  /** LocalNet row from `links.csv`. Absent in checkouts that bundle LocalNet without `links.csv`. */
+  /** Absent in checkouts that bundle LocalNet without `links.csv`. */
   const row = readLocalnetRow(project.dir);
   if (row === null) return 0;
   vendorDest(project.dir, row);
