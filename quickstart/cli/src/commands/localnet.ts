@@ -19,7 +19,6 @@ const ACTIONS: Record<LocalnetAction, string[]> = {
   status: ['ps'],
 };
 
-/** The LocalNet-only stack. */
 const LOCALNET: ComposeCall = { stack: 'localnet' };
 
 /**
@@ -31,9 +30,7 @@ const LOCALNET: ComposeCall = { stack: 'localnet' };
  * A stopped daemon returns 1 before anything is fetched. `--dry-run` skips the daemon check.
  */
 export async function runLocalnet(ctx: CommandContext, action: LocalnetAction): Promise<number> {
-  /** Checkout whose settings decide the LocalNet directory, overrides and project name. */
   const project = projectFromContext(ctx);
-  /** Daemon check. Zero when Docker is ready or this is a dry run. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
   if (action === 'start') return composeFetched(ctx, project, ACTIONS.start, LOCALNET);

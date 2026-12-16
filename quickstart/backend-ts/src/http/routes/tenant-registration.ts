@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import type { resolveSharedSecretUser } from '../../auth/shared-secret-user.ts';
+import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import {
   assertTenantIdAvailable,
   externalTenantFields,
@@ -7,20 +7,19 @@ import {
   validateSharedSecretUsers,
 } from '../../modules/tenants/index.ts';
 import { problem, tenantRegistrationProblem } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 
 /** Registers admin-only shared-secret tenant creation, listing, and deletion with session revocation. */
 export function tenantRegistrationRoutes(
   tenants: SharedSecretTenant[],
-  sessionUser: (id: unknown) => ReturnType<typeof resolveSharedSecretUser>,
+  resolveCaller: ResolveCaller,
   revokeTenantSessions: (tenant: SharedSecretTenant) => void,
 ) {
   return new Elysia({ name: 'shared-secret-tenant-registration' })
     .guard({
-      transform: ({ cookie: { JSESSIONID }, set }) => {
+      async transform({ request, cookie, set }) {
         set.headers['cache-control'] = 'no-store';
-        const user = sessionUser(JSESSIONID.value);
-        if (!user) throw problem(401, 'Unauthorized');
-        if (!user.isAdmin) throw problem(403, 'Forbidden');
+        await requireAdmin(resolveCaller, request, cookie);
       },
       /** Logs unexpected shared-secret failures and returns the same problem responses as OIDC. */
       error: ({ error, code }) =>

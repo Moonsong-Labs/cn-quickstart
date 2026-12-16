@@ -5,7 +5,7 @@ import type { Context } from 'elysia';
 import type { ResolveCaller } from '../auth/route-authorization.ts';
 import { actionAuthorizationProblem, actionProblem } from './plugins/errors.ts';
 
-/** Restricts contract actions to the AppProvider admin using the active authentication mode. */
+/** Throws a 401 or 403 problem response unless the caller is the AppProvider admin. */
 export async function requireAdmin(
   resolveCaller: ResolveCaller,
   request: Request,

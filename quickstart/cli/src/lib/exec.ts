@@ -1,28 +1,38 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { type ChildProcess, spawn as spawnChild } from 'node:child_process';
+import {
+  type ChildProcess,
+  type ExecFileException,
+  execFile,
+  spawn as spawnChild,
+} from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, openSync } from 'node:fs';
 import { constants } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+import { promisify } from 'node:util';
+import { isMissing } from './fs.ts';
 import type { PromptIo } from './prompts.ts';
 import { paint } from './style.ts';
 
 /** Where a child process runs, and the environment it inherits. */
 export type SpawnOptions = {
-  /** Working directory. Relative paths in the command are resolved from here. */
   cwd: string;
   /** Environment for the child. Undefined values are dropped by the caller. */
   env?: Record<string, string>;
+  /** `capture` only: kill the child after this many milliseconds and reject with `ETIMEDOUT`. */
+  timeoutMs?: number;
 };
+
+/** How long a doctor probe may run before it is reported as timed out. */
+export const PROBE_TIMEOUT_MS = 10_000;
 
 /** Text captured from a child that was not attached to the terminal. */
 export type Captured = {
   /** Exit status. 127 means the executable could not be found. */
   code: number;
-  /** Decoded standard output. Empty when the process wrote nothing. */
   stdout: string;
   /** Decoded standard error. `java -version` writes its version here. */
   stderr: string;
@@ -61,7 +71,6 @@ export type Runner = {
   background(cmd: string[], opts: BackgroundOptions): Promise<BackgroundChild>;
 };
 
-/** Characters that need quoting before a command is shown in a shell. */
 const SHELL_META = /[\s'"$`|&;<>(){}[\]!*?\\]/;
 
 /**
@@ -76,20 +85,13 @@ export function formatCommand(cmd: readonly string[]): string {
 
 /**
  * Copy `env`, dropping undefined values, so it can be passed to a child process.
- * Keys set to undefined are removed rather than passed as the string "undefined".
  */
 export function definedEnv(env: Record<string, string | undefined>): Record<string, string> {
-  /** Child environment. Only keys with a string value are copied. */
   const copy: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) copy[key] = value;
   }
   return copy;
-}
-
-/** True when `error` is a missing executable rather than a crash inside it. */
-function isMissingExecutable(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
 /**
@@ -129,38 +131,57 @@ function closed(child: ChildProcess): Promise<number> {
   });
 }
 
-/** Decoded text of `stream` until it ends. */
-async function readAll(stream: Readable | null): Promise<string> {
-  if (stream === null) return '';
-  stream.setEncoding('utf8');
-  let text = '';
-  for await (const chunk of stream) text += chunk;
-  return text;
-}
-
 /**
- * Spawn `cmd`. `pipe` collects the streams; otherwise they are the terminal's.
+ * Run `cmd` with the terminal attached and resolve to `shellStatus`.
  * ENOENT becomes status 127 so callers can report a missing tool.
  */
-async function spawn(cmd: string[], opts: SpawnOptions, pipe: boolean): Promise<Captured> {
-  /** Swallow SIGINT here. The terminal still delivers it to the child. */
+async function runAttached(cmd: string[], opts: SpawnOptions): Promise<number> {
+  /** Swallow SIGINT while the child runs, so qs waits for it to stop. The terminal still delivers it to the child. */
   const ignore = () => {};
   process.on('SIGINT', ignore);
   try {
-    /** Child process. SIGINT is ignored in this process so the child receives it. */
-    const child = await started(cmd, opts, pipe ? ['ignore', 'pipe', 'pipe'] : 'inherit');
-    /** Collected streams and status. Read in parallel so a full pipe cannot stall the child. */
-    const [stdout, stderr, code] = await Promise.all([
-      readAll(pipe ? child.stdout : null),
-      readAll(pipe ? child.stderr : null),
-      closed(child),
-    ]);
-    return { code, stdout, stderr };
+    return await closed(await started(cmd, opts, 'inherit'));
   } catch (error) {
-    if (isMissingExecutable(error)) return { code: 127, stdout: '', stderr: '' };
+    if (isMissing(error)) return 127;
     throw error;
   } finally {
     process.off('SIGINT', ignore);
+  }
+}
+
+const execFileText = promisify(execFile);
+
+/**
+ * Run `cmd` and collect both streams. Stdin is closed, so a child that reads it sees end of input.
+ * ENOENT becomes status 127. A child killed by a signal gives `shellStatus`.
+ * Past `timeoutMs` the child gets SIGKILL and this rejects with code `ETIMEDOUT`.
+ * Any other spawn error, such as EACCES, is rethrown.
+ */
+async function captureText(cmd: string[], opts: SpawnOptions): Promise<Captured> {
+  const [file = '', ...args] = cmd;
+  const pending = execFileText(file, args, {
+    cwd: opts.cwd,
+    env: opts.env,
+    encoding: 'utf8',
+    maxBuffer: Number.POSITIVE_INFINITY,
+    timeout: opts.timeoutMs ?? 0,
+    /** SIGKILL, so a child that ignores or handles SIGTERM cannot outlive the timeout or exit 0. */
+    killSignal: 'SIGKILL',
+  });
+  pending.child.stdin?.end();
+  try {
+    return { code: 0, ...(await pending) };
+  } catch (error) {
+    const failed = error as ExecFileException & { stdout?: string; stderr?: string };
+    const output = { stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+    if (failed.killed === true && opts.timeoutMs !== undefined) {
+      const seconds = Math.round(opts.timeoutMs / 1000);
+      throw Object.assign(new Error(`${file} timed out after ${seconds}s`), { code: 'ETIMEDOUT' });
+    }
+    if (typeof failed.code === 'number') return { code: failed.code, ...output };
+    if (failed.signal) return { code: shellStatus(null, failed.signal), ...output };
+    if (isMissing(error)) return { code: 127, stdout: '', stderr: '' };
+    throw error;
   }
 }
 
@@ -169,11 +190,9 @@ async function spawn(cmd: string[], opts: SpawnOptions, pipe: boolean): Promise<
  * Stderr stays on the terminal. The child is killed when the caller stops reading.
  */
 async function* readLines(cmd: string[], opts: SpawnOptions): AsyncIterable<string> {
-  /** Events child. Its stdout is split into lines as it arrives. */
   const child = await started(cmd, opts, ['ignore', 'pipe', 'inherit']);
-  /** Status of the child, read in `finally` after the kill. */
   const status = closed(child);
-  /** Line splitter. `crlfDelay` treats CR LF as one line ending. */
+  /** `crlfDelay` treats CR LF as one line ending. */
   const lines = createInterface({
     input: child.stdout as Readable,
     crlfDelay: Number.POSITIVE_INFINITY,
@@ -195,7 +214,6 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
   /** Append descriptor shared by both streams, matching `>> file 2>&1`. The child keeps its own copy. */
   const output = openSync(opts.output, 'a');
   try {
-    /** Detached from the terminal. Killing it is `stop`. */
     const child = await started(cmd, opts, ['ignore', output, output]);
     return {
       /** Send SIGTERM to the child. */
@@ -212,10 +230,10 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
 export function realRunner(): Runner {
   return {
     run(cmd, opts) {
-      return spawn(cmd, opts, false).then((result) => result.code);
+      return runAttached(cmd, opts);
     },
     capture(cmd, opts) {
-      return spawn(cmd, opts, true);
+      return captureText(cmd, opts);
     },
     lines(cmd, opts) {
       return readLines(cmd, opts);
@@ -242,7 +260,6 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
     lines() {
       return (async function* empty() {})();
     },
-    /** Start nothing, and resolve to a child whose `stop` does nothing. */
     background() {
       return Promise.resolve({ stop() {} });
     },
@@ -255,7 +272,6 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
  */
 export function selectRunner(dryRun: boolean, injected?: Runner): Runner {
   if (injected) return injected;
-  /** Live runner. Reused as the capture half of a dry run. */
   const real = realRunner();
   return dryRun ? dryRunRunner(real) : real;
 }

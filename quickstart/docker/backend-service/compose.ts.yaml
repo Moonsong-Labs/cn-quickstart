@@ -28,6 +28,8 @@ services:
       LEDGER_OAUTH_ALLOW_HTTP: "true"
       TOKEN_REGISTRY_URL: "${TOKEN_REGISTRY_URL:-}"
       TOKEN_REGISTRY_ALLOW_HTTP: "true"
+      SCAN_URL: "${SCAN_URL:-}"
+      SCAN_ALLOW_HTTP: "true"
     volumes:
       - ./docker/backend-service/start-ts.sh:/app/start-ts.sh:ro
       - onboarding:/onboarding:ro

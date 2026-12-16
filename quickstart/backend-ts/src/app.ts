@@ -10,9 +10,11 @@ import { featureFlagRoutes } from './http/routes/feature-flags.ts';
 import { healthRoutes } from './http/routes/health.ts';
 import { licenseRoutes } from './http/routes/licenses.ts';
 import { createOidcAuth } from './http/routes/oidc.ts';
+import { rewardRoutes } from './http/routes/rewards.ts';
 import { createSharedSecretAuth } from './http/routes/shared-secret.ts';
 import type { LedgerConnection } from './integrations/ledger/connect.ts';
 import type { RenewalRegistry } from './modules/licenses/index.ts';
+import type { RewardSources } from './modules/rewards/index.ts';
 
 /** Supplies the initialized Ledger connection and Quickstart party settings to HTTP handlers. */
 export interface AppDependencies {
@@ -20,13 +22,15 @@ export interface AppDependencies {
   application: ApplicationConfig;
   pqs: Pool;
   registry?: RenewalRegistry;
+  /** Where the rewards page reads from. Absent when Scan is not configured, and `GET /rewards` answers 503. */
+  rewards?: RewardSources;
 }
 
 /** Mounts the selected authentication routes and shares their caller resolver with each feature. */
 export function createApp(dependencies: AppDependencies, config: Config = loadConfig()) {
   const app = new Elysia({ adapter: node() });
   if (config.apiDocsEnabled) app.use(createApiDocumentation());
-  const { application, pqs, ledger, registry } = dependencies;
+  const { application, pqs, ledger, registry, rewards } = dependencies;
   const { appProvider, authMode } = application;
   const { routes, resolveCaller } =
     authMode === AuthMode.SharedSecret
@@ -36,6 +40,7 @@ export function createApp(dependencies: AppDependencies, config: Config = loadCo
     .use(routes)
     .use(appInstallationRoutes(pqs, ledger, appProvider.partyId, resolveCaller))
     .use(licenseRoutes(pqs, ledger, appProvider.partyId, resolveCaller, registry))
+    .use(rewardRoutes(appProvider.partyId, rewards, resolveCaller))
     .use(healthRoutes)
     .use(featureFlagRoutes(authMode));
 }

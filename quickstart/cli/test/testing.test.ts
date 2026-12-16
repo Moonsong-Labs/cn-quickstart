@@ -9,7 +9,6 @@ import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
@@ -65,6 +64,12 @@ describe('runIntegration', () => {
     expect(calls.at(-1)?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'test', '--grep', 'wallet']);
     expect(calls.at(-1)?.cwd).toBe(`${dir}/integration-test`);
     expect(calls[1]?.cmd).toEqual(['docker', 'rm', '-f', 'environment-init']);
+  });
+
+  test('passes the backend from .env.local to the suite', async () => {
+    const { context, calls } = await ctx('AUTH_MODE=oauth2\nBACKEND=ts\n');
+    expect(await runIntegration(context, [], false)).toBe(0);
+    expect((calls.at(-1) as { env?: Record<string, string> }).env?.BACKEND).toBe('ts');
   });
 
   test('--install downloads Chromium after the frozen workspace install', async () => {

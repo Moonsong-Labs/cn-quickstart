@@ -15,7 +15,6 @@ import {
 } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
@@ -44,7 +43,6 @@ function info(version: string): string {
  */
 function fetchVersions(version: string, yaml = 'sdk-version: 3.5.2\n') {
   return async (input: string | URL | Request) => {
-    /** Requested URL. */
     const url = String(input);
     if (url.endsWith('/info')) {
       return { ok: true, json: async () => JSON.parse(info(version)), text: async () => '' };
@@ -79,7 +77,6 @@ describe('runVersionsSync', () => {
       join(dir, 'links.csv'),
       `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
     );
-    /** Context with a stubbed fetch and scripted tag lookup for the bumped Splice release. */
     const context: CommandContext = {
       io: scriptedIo([]).io,
       env: {},
@@ -110,7 +107,6 @@ describe('runVersionsSync', () => {
     await writeFile(join(dir, 'daml', 'other', 'daml.yaml'), 'sdk-version: 1.0.0\nname: other\n');
     const io = scriptedIo([]);
     const fake = fakeRunner([lsRemoteTag('0.9.3')]);
-    /** Context with a stubbed fetch and scripted tag lookup for the bumped Splice release. */
     const context: CommandContext = {
       io: io.io,
       env: {},
@@ -174,7 +170,6 @@ describe('runVersionsSync', () => {
 
   test('fails without writing any files when the bumped Splice tag cannot be resolved', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Env and links snapshots taken before the failed sync. Both must stay untouched. */
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     const context: CommandContext = {
@@ -197,13 +192,10 @@ describe('runVersionsSync', () => {
   test('leaves SPLICE_VERSION and links.csv unchanged when writing links.csv fails', async () => {
     /** Temporary checkout whose directory is made read-only so atomic replacement fails. */
     const dir = await tempProject(cleaner.dirs);
-    /** Env file snapshot before the failed write. Must keep the old `SPLICE_VERSION`. */
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
-    /** Pin file snapshot before the failed write. Must stay intact. */
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     await chmod(dir, 0o555);
     try {
-      /** Context syncing to a new Splice version while `dir` cannot accept the temp file. */
       const context: CommandContext = {
         io: scriptedIo([]).io,
         env: {},
@@ -228,7 +220,6 @@ describe('runVersionsSync', () => {
     /** Temporary checkout whose `.env` still holds an older Splice version. */
     const dir = await tempProject(cleaner.dirs);
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
-    /** Recording runner scripted with the bumped Splice release tag. */
     const fake = fakeRunner([lsRemoteTag('0.9.3')]);
     /** Context whose shell environment overrides `SPLICE_VERSION` to the target release. */
     const context: CommandContext = {
@@ -249,7 +240,6 @@ describe('runVersionsSync', () => {
 
   test('dry-run fetches and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Manifest and links.csv before the command. */
     const before = await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     const io = scriptedIo([]);
@@ -345,7 +335,6 @@ describe('runVersionsSync', () => {
 
   test('rejects a version that is not a plain version and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Env file before a bad payload. It must be unchanged. */
     const before = await readFile(join(dir, '.env'), 'utf8');
     const context: CommandContext = {
       io: scriptedIo([]).io,
@@ -365,7 +354,6 @@ describe('runVersionsSync', () => {
 
   test('rejects an SDK version that is not a plain version and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Manifest before a bad SDK line. It must be unchanged. */
     const manifest = join(dir, 'daml', 'licensing', 'daml.yaml');
     const before = await readFile(manifest, 'utf8');
     const context: CommandContext = {
@@ -387,7 +375,6 @@ describe('runVersionsSync', () => {
   test('does not write when --copy has no sibling checkout', async () => {
     /** Nested so `../../splice` stays inside this test's temp root. */
     const dir = await tempProject(cleaner.dirs, undefined, true);
-    /** Env file before the refused copy. The version fetch must not land. */
     const before = await readFile(join(dir, '.env'), 'utf8');
     const context: CommandContext = {
       io: scriptedIo([]).io,
@@ -408,7 +395,6 @@ describe('runVersionsSync', () => {
   test('does not write when the sibling checkout has no daml/dars', async () => {
     /** Nested so `../../splice` stays inside this test's temp root. */
     const dir = await tempProject(cleaner.dirs, undefined, true);
-    /** Env file before the refused copy. The version fetch must not land. */
     const before = await readFile(join(dir, '.env'), 'utf8');
     /** Same path `assertSiblingSplice` checks: two directories above `quickstart/`. */
     const sibling = join(dir, '..', '..', 'splice');

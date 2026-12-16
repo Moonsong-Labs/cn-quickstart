@@ -4,15 +4,14 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { parseLinks, runVendor } from '../src/commands/vendor.ts';
+import { runVendor } from '../src/commands/vendor.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
-import { rewriteLinksSha } from '../src/lib/localnet.ts';
+import { parseLinks, rewriteLinksSha } from '../src/lib/localnet.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
@@ -23,7 +22,6 @@ const SHA = 'fa6b029f2563423f3f612302cfdc84986366479d';
 /** Alternate full commit SHA used to test rewriting `links.csv`. */
 const NEXT_SHA = '1111111111111111111111111111111111111111';
 
-/** `links.csv` body with a comment, a blank line, and one localnet row. */
 const LINKS = `# vendored checkouts
 https://github.com/canton-network/splice.git, ${SHA}, cluster/compose/localnet/, .cache/
 `;
@@ -62,7 +60,6 @@ describe('runVendor', () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(join(dir, 'links.csv'), LINKS);
     const io = scriptedIo([]);
-    /** Context that must not fetch. */
     const context: CommandContext = {
       io: io.io,
       env: {},
@@ -99,9 +96,7 @@ describe('runVendor', () => {
   test('a failed fetch removes the temporary directory', async () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(join(dir, 'links.csv'), LINKS);
-    /** Commands issued. `fetch` fails so the checkout is never moved. */
     const calls: string[][] = [];
-    /** Runner that fails the fetch and records everything else as success. */
     const runner: Runner = {
       run(cmd) {
         calls.push(cmd);
@@ -127,7 +122,6 @@ describe('runVendor', () => {
       runner,
     };
     expect(await runVendor(context, 'localnet')).toBe(1);
-    /** Temporary checkouts left beside the cache directory. A failed fetch must remove its own. */
     const left = (await readdir(join(dir, '.cache', 'localnet'))).filter((name) =>
       name.startsWith('.qs-vendor-'),
     );
@@ -139,11 +133,9 @@ describe('runVendor', () => {
   test('replaces the cache directory from the sparse checkout and applies patches in order', async () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(join(dir, 'links.csv'), LINKS);
-    /** Previous cached tree. A successful fetch must replace it. */
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
     await writeFile(join(dest, 'old.txt'), 'old');
-    /** Escape-hatch patches directory containing two patches and a non-patch README. */
     const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
     await mkdir(patchesDir, { recursive: true });
     await writeFile(join(patchesDir, 'README.md'), '# ignored\n');
@@ -152,7 +144,6 @@ describe('runVendor', () => {
     /** Temporary checkout path, taken from `git init` so the test can plant the source there. */
     let tmp = '';
     const calls: string[][] = [];
-    /** Runner that succeeds and, on checkout, writes the file the move should land. */
     const runner: Runner = {
       async run(cmd) {
         calls.push(cmd);
@@ -211,7 +202,6 @@ describe('runVendor', () => {
         join(patchesDir, '02-second.patch'),
       ],
     ]);
-    /** Recorded patch stamp next to the cached tree. Must list both patches in order. */
     const stamp = await readFile(`${dest}.patches`, 'utf8');
     expect(stamp).toContain('01-first.patch:');
     expect(stamp).toContain('02-second.patch:');
@@ -220,15 +210,12 @@ describe('runVendor', () => {
   test('fails loudly and keeps the existing cache when a patch fails to apply', async () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(join(dir, 'links.csv'), LINKS);
-    /** Existing cache directory that must survive a failed patch. */
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
     await writeFile(join(dest, 'keep.txt'), 'original');
-    /** Patch that fails to apply. */
     const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
     await mkdir(patchesDir, { recursive: true });
     await writeFile(join(patchesDir, '01-broken.patch'), 'bad patch\n');
-    /** Temporary checkout path populated on checkout. */
     let tmp = '';
     const runner: Runner = {
       async run(cmd) {
@@ -272,11 +259,9 @@ describe('runVendor', () => {
   test('leaves the destination when the checkout has no source', async () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(join(dir, 'links.csv'), LINKS);
-    /** Tree that must survive a checkout that does not contain the source path. */
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
     await writeFile(join(dest, 'old.txt'), 'old');
-    /** Runner whose git commands succeed and create nothing. */
     const runner: Runner = {
       run() {
         return Promise.resolve(0);

@@ -17,13 +17,9 @@ import {
 } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
-/**
- * `dpm version -o json` listing one active, installed SDK.
- * `--active` prints the version either way, so the install flag comes from this listing.
- */
+/** `dpm version -o json` listing one active, installed SDK. */
 function installedJson(version: string): { stdout: string } {
   return { stdout: `[{"version":"${version}","installed":true,"active":true}]\n` };
 }
@@ -49,7 +45,6 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
 }> {
   const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
   await writePins(dir);
-  /** Scripted terminal and runner. */
   const io = scriptedIo([]);
   const { runner } = fakeRunner(script);
   return {
@@ -74,7 +69,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
@@ -99,7 +93,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
@@ -132,7 +125,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
@@ -151,12 +143,10 @@ describe('runDoctor', () => {
     ).toBe(0);
     const dpmCalls = fake.calls.filter((call) => call.cmd[0] === '/opt/dpm');
     expect(dpmCalls.map((call) => call.cmd)).toEqual([
-      ['/opt/dpm', 'version', '--active'],
       ['/opt/dpm', 'version', '-o', 'json'],
       ['/opt/dpm', '--version'],
     ]);
     expect(dpmCalls[0]?.cwd).toBe(join(dir, 'daml', 'licensing'));
-    expect(dpmCalls[1]?.cwd).toBe(join(dir, 'daml', 'licensing'));
     expect(io.noted()).toContain('✓ Daml SDK');
     expect(io.noted()).toContain('3.7.1');
   });
@@ -184,7 +174,34 @@ describe('runDoctor', () => {
       { code: 127 },
     ]);
     expect(await runDoctor(context)).toBe(1);
-    expect(noted()).toContain('daemon is not running');
+    expect(noted()).toContain('docker info failed (exit 1)');
+  });
+
+  test("shows Docker's own error when the daemon does not answer", async () => {
+    const stderr = [
+      'WARNING: Error loading config file: open /home/me/.docker/config.json: permission denied',
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+    ].join('\n');
+    const { context, noted } = await ctx([{ code: 1, stderr }]);
+    expect(await runDoctor(context)).toBe(1);
+    expect(noted()).toContain(stderr);
+  });
+
+  test('reports why an installed dpm or JDK failed instead of calling it missing', async () => {
+    const { context, noted } = await ctx([
+      { code: 0 },
+      { stdout: '29.8.2\n' },
+      { stdout: '5.5.0\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
+      installedJson('3.7.1'),
+      { code: 2, stderr: 'dpm: corrupt install\n' },
+      { code: 1, stderr: 'Error: could not find libjvm.so\n' },
+    ]);
+    expect(await runDoctor(context)).toBe(0);
+    expect(noted()).toContain('! dpm CLI       dpm: corrupt install');
+    expect(noted()).toContain('! JDK           could not find libjvm.so');
+    expect(noted()).not.toContain('not found on PATH');
   });
 
   test('warns for JDK 27 and off-pin Node.js and pnpm, and still succeeds', async () => {
@@ -194,7 +211,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v240.1.0\n' },
       { stdout: '11.0.0\n' },
-      { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "27.0.1"\n' },
@@ -205,55 +221,6 @@ describe('runDoctor', () => {
     expect(noted()).toContain('11.0.0 (pinned 12.25.1 in package.json)');
   });
 
-  test('warns when the active SDK differs from daml.yaml and still succeeds', async () => {
-    const { context, noted } = await ctx([
-      { code: 0 },
-      { stdout: '29.8.2\n' },
-      { stdout: '5.5.0\n' },
-      { stdout: 'v24.23.0\n' },
-      { stdout: '12.25.1\n' },
-      { stdout: '3.4.0\n' },
-      installedJson('3.4.0'),
-      { stdout: '1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
-    ]);
-    expect(await runDoctor(context)).toBe(0);
-    expect(noted()).toContain('! Daml SDK');
-    expect(noted()).toContain('3.4.0 (pinned 3.7.1 in daml/licensing/daml.yaml)');
-    expect(noted()).toContain('✓ dpm CLI');
-    expect(noted()).toContain('1.0.21');
-  });
-
-  test('warns when daml.yaml has no sdk-version', async () => {
-    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    await writeFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'name: licensing\n');
-    await writePins(dir);
-    const io = scriptedIo([]);
-    const fake = fakeRunner([
-      { code: 0 },
-      { stdout: '29.8.2\n' },
-      { stdout: '5.5.0\n' },
-      { stdout: 'v24.23.0\n' },
-      { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
-      installedJson('3.7.1'),
-      { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
-    ]);
-    expect(
-      await runDoctor({
-        io: io.io,
-        env: {},
-        cwd: dir,
-        cliDir: dir,
-        dryRun: false,
-        project: dir,
-        runner: fake.runner,
-      }),
-    ).toBe(0);
-    expect(io.noted()).toContain('sdk-version not found in daml/licensing/daml.yaml');
-  });
-
   test('warns when the active SDK is not installed and still succeeds', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
@@ -261,33 +228,14 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
       { stdout: '[{"version":"3.7.1","active":true}]\n' },
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain('! Daml SDK');
-    expect(noted()).toContain('3.7.1 is not installed');
+    expect(noted()).toContain('3.7.1 is not installed. Run dpm install 3.7.1');
     expect(noted()).not.toContain('not found on PATH');
-    expect(noted()).toContain('✓ JDK');
-  });
-
-  test('reports a dpm error instead of a missing binary', async () => {
-    const { context, noted } = await ctx([
-      { code: 0 },
-      { stdout: '29.8.2\n' },
-      { stdout: '5.5.0\n' },
-      { stdout: 'v24.23.0\n' },
-      { stdout: '12.25.1\n' },
-      { code: 1, stderr: 'Error: no SDK version is active\n' },
-      { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
-    ]);
-    expect(await runDoctor(context)).toBe(0);
-    expect(noted()).toContain('no SDK version is active');
-    expect(noted()).not.toContain('not found on PATH');
-    expect(noted()).toContain('✓ dpm CLI');
     expect(noted()).toContain('✓ JDK');
   });
 
@@ -309,7 +257,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.11.1\n' },
       { code: 1, stderr: crash },
-      { stdout: '3.7.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
@@ -318,44 +265,6 @@ describe('runDoctor', () => {
     expect(noted()).toContain(
       "! pnpm          Cannot find module '/home/dev/.cache/node/corepack/v1/pnpm/12.25.1/bin/pnpm.cjs'\n",
     );
-  });
-
-  test('warns when daml.yaml cannot be read and still prints the other checks', async () => {
-    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    /** Manifest made unreadable. The same user then gets EACCES from readFileSync. */
-    const yaml = join(dir, 'daml', 'licensing', 'daml.yaml');
-    await chmod(yaml, 0o000);
-    await writePins(dir);
-    const io = scriptedIo([]);
-    const fake = fakeRunner([
-      { code: 0 },
-      { stdout: '29.8.2\n' },
-      { stdout: '5.5.0\n' },
-      { stdout: 'v24.23.0\n' },
-      { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
-      installedJson('3.7.1'),
-      { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
-    ]);
-    try {
-      expect(
-        await runDoctor({
-          io: io.io,
-          env: {},
-          cwd: dir,
-          cliDir: dir,
-          dryRun: false,
-          project: dir,
-          runner: fake.runner,
-        }),
-      ).toBe(0);
-    } finally {
-      await chmod(yaml, 0o644);
-    }
-    expect(io.noted()).toContain('could not read daml/licensing/daml.yaml (EACCES)');
-    expect(io.noted()).toContain('✓ JDK');
-    expect(io.noted()).toContain('✓ Docker');
   });
 
   test('warns when the SDK listing cannot be started and still prints the other checks', async () => {
@@ -368,7 +277,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stdout: '3.7.1\n' },
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
@@ -393,35 +301,69 @@ describe('runDoctor', () => {
         runner,
       }),
     ).toBe(0);
-    expect(io.noted()).toContain('3.7.1 (could not list installed SDKs)');
+    expect(io.noted()).toContain('! Daml SDK      could not run dpm (EACCES)');
     expect(io.noted()).toContain('✓ Docker');
     expect(io.noted()).toContain('✓ JDK');
     expect(io.noted()).toContain('✓ dpm CLI');
   });
 
-  test('warns when the SDK listing does not show this version as installed', async () => {
-    /** Failed command, malformed JSON, and a list with no active row for 3.7.1. */
+  test('fails a Docker probe that times out and still prints the other checks', async () => {
+    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
+    await writePins(dir);
+    const io = scriptedIo([]);
+    const fake = fakeRunner([
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
+      installedJson('3.7.1'),
+      { stdout: 'version: 1.0.21\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
+    ]);
+    const runner: Runner = {
+      ...fake.runner,
+      capture(cmd, opts) {
+        if (cmd[0] === 'docker') {
+          const error = new Error('docker timed out after 10s');
+          return Promise.reject(Object.assign(error, { code: 'ETIMEDOUT' }));
+        }
+        return fake.runner.capture(cmd, opts);
+      },
+    };
+    const context = {
+      io: io.io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner,
+    };
+    expect(await runDoctor(context)).toBe(1);
+    expect(io.noted()).toContain('✗ Docker        docker timed out after 10s');
+    expect(io.noted()).toContain('✓ JDK');
+  });
+
+  test('warns when the SDK listing fails or has no active SDK', async () => {
+    /** Failed command, malformed JSON, and a list with no active row. */
     const listings = [
       { code: 1, stderr: 'Error: boom\n' },
       { stdout: 'not-json\n' },
-      { stdout: '[{"version":"9.9.9","installed":true,"active":true}]\n' },
+      { stdout: '[{"version":"9.9.9","installed":true}]\n' },
     ];
     for (const listing of listings) {
-      /** One unusable listing. The active SDK is still 3.7.1 and the pin matches. */
       const { context, noted } = await ctx([
         { code: 0 },
         { stdout: '29.8.2\n' },
         { stdout: '5.5.0\n' },
         { stdout: 'v24.23.0\n' },
         { stdout: '12.25.1\n' },
-        { stdout: '3.7.1\n' },
         listing,
         { stdout: 'version: 1.0.21\n' },
         { stderr: 'openjdk version "21.0.2"\n' },
       ]);
       expect(await runDoctor(context)).toBe(0);
       expect(noted()).toContain('! Daml SDK');
-      expect(noted()).toContain('3.7.1 (could not list installed SDKs)');
+      expect(noted()).toMatch(/! Daml SDK {6}could not list SDKs \(exit [01]\)/);
+      expect(noted()).not.toContain('not found on PATH');
       expect(noted()).toContain('✓ JDK');
     }
   });

@@ -84,7 +84,7 @@ export function createSharedSecretAuth(provider: SharedSecretTenant) {
       },
       { detail: { operationId: 'getAuthenticatedUser', tags: ['Auth'] } },
     )
-    .use(tenantRegistrationRoutes(tenants, sessionUser, revokeTenantSessions))
+    .use(tenantRegistrationRoutes(tenants, resolveCaller, revokeTenantSessions))
     .post('/logout', ({ cookie: { JSESSIONID } }) => {
       sessions.invalidate(JSESSIONID.value);
       JSESSIONID.set({ value: '', path: '/', httpOnly: true, maxAge: 0 });
