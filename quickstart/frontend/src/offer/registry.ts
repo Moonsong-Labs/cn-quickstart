@@ -25,12 +25,6 @@ interface FactoryResponse {
 
 const NO_METADATA = { values: {} };
 
-/** Returns the party that administers the registry's instruments. */
-export async function fetchRegistryAdmin(registryUrl: string): Promise<string> {
-  const { adminId } = await request<{ adminId: string }>(registryUrl, 'registry/metadata/v1/info');
-  return adminId;
-}
-
 /** Returns the registry's current allocation factory and the contracts needed to exercise it. */
 export async function fetchPaymentContext(
   registryUrl: string,
@@ -61,7 +55,7 @@ export async function fetchPaymentContext(
     inputHoldingCids: [],
     extraArgs: { context: { values: {} }, meta: NO_METADATA },
   };
-  const { factoryId, choiceContext } = await request<FactoryResponse>(
+  const { factoryId, choiceContext } = await post<FactoryResponse>(
     registryUrl,
     'registry/allocation-instruction/v2/allocation-factory',
     { choiceArguments, excludeDebugFields: true },
@@ -77,11 +71,11 @@ function basicAccount(owner: string) {
   return { owner, provider: null, id: '' };
 }
 
-async function request<T>(registryUrl: string, path: string, body?: unknown): Promise<T> {
+async function post<T>(registryUrl: string, path: string, body: unknown): Promise<T> {
   const response = await fetch(new URL(path, registryUrl), {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`The token registry returned HTTP ${response.status}`);

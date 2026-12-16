@@ -24,7 +24,7 @@ export type PromptIo = {
 
 /**
  * Thrown when a prompt needs another answer and `readLine` returns null.
- * Stops the CLI instead of looping, which the old Gradle task did on EOF.
+ * Stops the CLI instead of looping.
  */
 export class EndOfInputError extends Error {
   constructor() {

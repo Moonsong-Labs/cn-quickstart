@@ -16,7 +16,7 @@ INSTALL_WORKSPACE := cd "$(REPO_ROOT)" && pnpm install --frozen-lockfile
 
 # Build targets
 .PHONY: build
-build: ## Build frontend, backend, Daml model and docker images
+build: ## Build frontend, Daml model and docker images
 	$(INSTALL_WORKSPACE)
 	$(QS) build
 
@@ -53,10 +53,6 @@ test-daml: ## Run daml tests
 .PHONY: build-docker-images
 build-docker-images:
 	$(QS) build images
-
-.PHONY: create-app-install-request
-create-app-install-request: ## Submit an App Install Request from the App User participant node
-	$(QS) demo install-request
 
 .PHONY: restart-backend
 restart-backend: ## Build and start the application
@@ -193,10 +189,6 @@ clean-all: ## Stop and remove all build artifacts, Docker containers and volumes
 .PHONY: clean-all-docker
 clean-all-docker: ## Stop and remove leftover containers, the project network, and its volumes
 	$(QS) clean sweep
-
-.PHONY: generate-NOTICES
-generate-NOTICES: ## Generate the NOTICES.txt file
-	./gradlew generateNotices
 
 # Help target
 .PHONY: help

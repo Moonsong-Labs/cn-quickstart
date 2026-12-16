@@ -1,3 +1,6 @@
+-- Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+-- SPDX-License-Identifier: 0BSD
+
 module Licensing.Scripts.TestLicenseOffer where
 
 import Daml.Script
@@ -188,3 +191,14 @@ testSameUuidCannotBuyTwice = script do
     uuid = "00000000-0000-4000-8000-000000000020"
     requestedAt
     payment
+
+-- | An early expiry would take paid time from the user.
+testLicenseExpiresOnlyAfterItsEnd : Script ()
+testLicenseExpiresOnlyAfterItsEnd = script do
+  (registry, user, provider) <- setupParties ()
+  offerCid <- publishOffer registry provider "basic" 20.0
+  licenseCid <- buyLicense registry provider user offerCid
+  let expire = exerciseCmd licenseCid License_Expire with actor = provider; meta = emptyMetadata
+  submitMustFail provider expire
+  passTime (days 30)
+  submit provider expire

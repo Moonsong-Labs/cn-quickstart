@@ -159,6 +159,8 @@ services:
       PQS_PIPELINE_OAUTH_CLIENTSECRET: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET:-AL8648b9SfdTFImq7FV56Vd0KHifHBuC}
       PQS_PIPELINE_OAUTH_SCOPE: openid
       PQS_PIPELINE_OAUTH_PARAMETERS_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
+      # Stores the disclosure of each offer, which a user's node needs to buy from it.
+      PQS_PIPELINE_FILTER_METADATA: "quickstart-licensing:Licensing.LicenseOffer:LicenseOffer"
     command:
       - "pipeline"
       - "ledger"
@@ -179,7 +181,7 @@ services:
       - devnet
 
   ###############################################################################################################
-  ### Splice Onboarding Service (Creates backend user, grants rights, uploads DARs)
+  ### Splice Onboarding Service (Uploads DARs, creates the license offer)
   ###############################################################################################################
   splice-onboarding:
     build: ./onboarding
@@ -196,15 +198,15 @@ services:
       AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET:-AL8648b9SfdTFImq7FV56Vd0KHifHBuC}
       AUTH_APP_PROVIDER_VALIDATOR_USER_ID: ${AUTH_APP_PROVIDER_VALIDATOR_USER_ID:-app-provider-validator-user}
       AUTH_APP_PROVIDER_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
-      # Backend user configuration
-      AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-quickstart-backend}
-      AUTH_APP_PROVIDER_BACKEND_USER_NAME: ${AUTH_APP_PROVIDER_BACKEND_USER_NAME:-quickstart-backend}
+      # License offer
+      OFFER_LEDGER: ${LEDGER_HOST:-splice-validator-nginx-1}:${LEDGER_PORT:-80}
+      OFFER_REGISTRY_URL: ${REGISTRY_URL}
     volumes:
       - ./onboarding/entrypoint.sh:/entrypoint.sh
       - ./onboarding/health-check.sh:/app/health-check.sh
       - ./onboarding/utils.sh:/app/utils.sh
       - ./onboarding/app-provider.sh:/app/app-provider-auth.sh
-      - ./onboarding/backend-onboarding.sh:/app/scripts/on/backend-service.sh
+      - ../../license-offer/publish.sh:/app/scripts/on/license-offer.sh
       - ../../../daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar:/canton/dars/quickstart-licensing-0.0.1.dar
       - onboarding:/onboarding
     # Connect to both networks: default for keycloak, splice-validator for ledger access
@@ -229,54 +231,30 @@ services:
       - devnet
 
   ###############################################################################################################
-  ### Backend Service (connects to splice-node validator and PQS database)
+  ### Backend Service (serves the license offer from the PQS database)
   ###############################################################################################################
   backend-service:
-    image: "eclipse-temurin:${JAVA_VERSION:-21-jdk}"
+    image: quickstart-backend:local
+    build:
+      context: ../../../..
+      dockerfile: quickstart/backend-ts/Dockerfile
     container_name: backend-service
-    working_dir: /app
+    init: true
     environment:
-      # Connect to splice-node's ledger API via splice-validator network
-      LEDGER_HOST: ${LEDGER_HOST:-splice-validator-nginx-1}
-      LEDGER_PORT: ${LEDGER_PORT:-80}
-      LEDGER_PLAINTEXT: "true"
+      PORT: ${BACKEND_PORT:-8089}
+      REGISTRY_URL: ${REGISTRY_URL}
       # Local PQS database
-      POSTGRES_HOST: postgres-pqs
-      POSTGRES_PORT: 5432
-      POSTGRES_DATABASE: ${PQS_DB_NAME:-pqs-app-provider}
-      POSTGRES_USERNAME: ${PQS_DB_USER:-cnadmin}
-      POSTGRES_PASSWORD: ${PQS_DB_PASSWORD:-supersafe}
-      # Connect to splice-node's validator via splice-validator network
-      REGISTRY_BASE_URI: http://${VALIDATOR_HOST:-splice-validator-nginx-1}:${VALIDATOR_PORT:-80}
-      # OAuth2 configuration
-      SPRING_PROFILES_ACTIVE: oauth2
-      AUTH_APP_PROVIDER_ISSUER_URL: http://host.docker.internal:8082/realms/AppProvider
-      AUTH_APP_PROVIDER_BACKEND_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_CLIENT_ID:-app-provider-backend}
-      AUTH_APP_PROVIDER_BACKEND_SECRET: ${AUTH_APP_PROVIDER_BACKEND_SECRET:-05dmL9DAUmDnIlfoZ5EQ7pKskWmhBlNz}
-      AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID:-app-provider-backend-oidc}
-      # Backend port
-      BACKEND_PORT: ${BACKEND_PORT:-8089}
-      # Required by start.sh (set -u fails if unset)
-      TEST_MODE: "off"
-    volumes:
-      - ../../../backend/build/distributions/backend.tar:/backend.tar
-      - ../../backend-service/start.sh:/app/start.sh
-      - onboarding:/onboarding
-    # Connect to both networks: default for postgres/keycloak, splice-validator for ledger/validator access
-    networks:
-      - default
-      - splice-validator
-    command: /app/start.sh
+      PGHOST: postgres-pqs
+      PGPORT: 5432
+      PGDATABASE: ${PQS_DB_NAME:-pqs-app-provider}
+      PGUSER: ${PQS_DB_USER:-cnadmin}
+      PGPASSWORD: ${PQS_DB_PASSWORD:-supersafe}
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-8089}:${BACKEND_PORT:-8089}"
     depends_on:
       pqs-app-provider:
         condition: service_started
-      splice-onboarding:
-        condition: service_healthy
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     profiles:
       - devnet
 
@@ -289,7 +267,6 @@ services:
     volumes:
       - ../../../frontend/dist/:/usr/share/nginx/html
       - ../../../config/nginx/frontend.conf:/etc/nginx/templates/frontend.conf.template
-      - ../../../config/nginx/common-backend-proxy-settings.conf:/etc/nginx/templates/common-backend-proxy-settings.conf.template
     environment:
       - BACKEND_PORT=${BACKEND_PORT:-8089}
     ports:
@@ -314,17 +291,6 @@ services:
       ["echo", "DevNet mode - splice not used (using external splice-node)"]
     volumes:
       - onboarding:/app/onboarding
-    profiles:
-      - localnet-only
-
-  # Stub for register-app-user-tenant service (LocalNet only)
-  register-app-user-tenant:
-    image: "alpine:latest"
-    container_name: register-app-user-tenant-stub
-    command: ["echo", "DevNet mode - register-app-user-tenant not used"]
-    depends_on:
-      splice:
-        condition: service_started
     profiles:
       - localnet-only
 

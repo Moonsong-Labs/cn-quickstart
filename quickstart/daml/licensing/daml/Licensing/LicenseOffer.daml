@@ -3,7 +3,7 @@
 
 -- | A standing offer that lets users buy and renew licenses without an action by the provider.
 --
--- The provider signs the offer once and discloses it, for example as a file on its website.
+-- The provider signs the offer once and discloses it, for example through its backend.
 -- Each choice collects the fee and issues the license in one transaction, which the user submits.
 module Licensing.LicenseOffer where
 
@@ -62,7 +62,6 @@ template LicenseOffer
           user
           expiresAt = requestedAt `addRelTime` licenseDuration
           uuid
-          licenseNum = 1
           params
 
     -- | Pays the fee and extends a license by one period.
@@ -83,6 +82,11 @@ template LicenseOffer
         create oldLicense with
           expiresAt = max requestedAt oldLicense.expiresAt `addRelTime` licenseDuration
 
+-- | Its contract ID identifies one settlement.
+template SettlementReference
+  with provider : Party
+  where signatory provider
+
 -- | Transfers the fee from the user to the provider, or aborts the transaction.
 payFee : LicenseOffer -> Party -> Time -> FeePayment -> Update ()
 payFee offer user requestedAt payment = do
@@ -91,7 +95,7 @@ payFee offer user requestedAt payment = do
   assertDeadlineExceeded "LicenseOffer.requestedAt" requestedAt
 
   -- The settlement needs an identifier that no other settlement has.
-  reference <- create RenewalSettlementReference with provider = offer.provider
+  reference <- create SettlementReference with provider = offer.provider
   archive reference
   let settlement = SettlementInfo with
         executors = [offer.provider]
@@ -106,7 +110,7 @@ payFee offer user requestedAt payment = do
             admin = offer.feeInstrumentId.admin
             authorizer = basicAccount party
             transferLegSides = [TransferLegSide with
-              transferLegId = licenseFeePaymentLegId
+              transferLegId = feeLegId
               side
               otherside = basicAccount otherParty
               amount = offer.fee
@@ -129,7 +133,7 @@ payFee offer user requestedAt payment = do
     actors = [offer.provider]
     settlement
     transferLegs = [TransferLeg with
-      transferLegId = licenseFeePaymentLegId
+      transferLegId = feeLegId
       sender = basicAccount user
       receiver = basicAccount offer.provider
       amount = offer.fee
@@ -141,3 +145,6 @@ payFee offer user requestedAt payment = do
 
 basicAccount : Party -> Account
 basicAccount owner = Account with owner = Some owner; provider = None; id = ""
+
+feeLegId : Text
+feeLegId = "licenseFeePayment"

@@ -18,29 +18,6 @@ function braced(name: string): string {
 afterEach(() => cleaner.cleanup());
 
 describe('readProject', () => {
-  test('defaults to Java when BACKEND is unset or empty', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    expect(readProject(dir, {}).settings.backend).toBe('java');
-    expect(readProject(dir, { BACKEND: '' }).settings.backend).toBe('java');
-  });
-
-  test('resolves BACKEND from the env files and accepts an explicit shell override', async () => {
-    /** Seed .env.local with TS so the base file and shell can supply competing values. */
-    const dir = await tempProject(cleaner.dirs, 'BACKEND=ts\n');
-    await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nBACKEND=java\n');
-    expect(readProject(dir, {}).settings.backend).toBe('ts');
-    expect(readProject(dir, { BACKEND: '' }).settings.backend).toBe('ts');
-    expect(readProject(dir, { BACKEND: 'java' }).settings.backend).toBe('java');
-
-    await writeFile(join(dir, '.env.local'), 'BACKEND=java\n');
-    expect(readProject(dir, { BACKEND: 'ts' }).settings.backend).toBe('ts');
-  });
-
-  test('rejects an unsupported BACKEND from an env file', async () => {
-    const dir = await tempProject(cleaner.dirs, 'BACKEND=typescript\n');
-    expect(() => readProject(dir, {})).toThrow('BACKEND must be java or ts.');
-  });
-
   test('prefers a non-empty shell value, then .env.local, then .env', async () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
     await writeFile(
@@ -57,11 +34,10 @@ describe('readProject', () => {
 
   test('uses the integration env for both profile selection and Compose interpolation', async () => {
     /** A developer checkout whose local profile differs from the test network. */
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nDEBUG_ENABLED=true\n');
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
     const fixture = join(dir, 'integration.env');
     await writeFile(fixture, 'AUTH_MODE=oauth2\n');
     const project = readProject(dir, {}, fixture);
-    expect(project.settings.debug).toBe(false);
     expect(project.settings.authMode).toBe('oauth2');
     expect(composeArgs(project.settings)).toContain(fixture);
     expect(composeArgs(project.settings)).not.toContain('.env.local');
@@ -128,9 +104,8 @@ describe('readProject', () => {
 
   test('uses the shell when the files do not mention a key', async () => {
     const dir = await tempProject(cleaner.dirs);
-    const project = readProject(dir, { PQS_SV_PROFILE: 'on', DEBUG_ENABLED: 'true' });
+    const project = readProject(dir, { PQS_SV_PROFILE: 'on' });
     expect(project.settings.pqsSv).toBe(true);
-    expect(project.settings.debug).toBe(true);
     expect(project.settings.pqsAppUser).toBe(false);
   });
 

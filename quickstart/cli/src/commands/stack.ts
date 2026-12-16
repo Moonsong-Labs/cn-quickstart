@@ -18,7 +18,7 @@ import type { Captured } from '../lib/exec.ts';
 import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
 import { isMissing } from '../lib/fs.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
-import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
+import { composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
@@ -77,77 +77,11 @@ async function composeCapture(
   });
 }
 
-/** Image `compose.ts.yaml` gives the TypeScript backend. Used only for unlabeled containers. */
-const TS_BACKEND_IMAGE = 'quickstart-backend-ts:local';
-
-/** Label each backend Compose file puts on `backend-service`, with the `BACKEND` value. */
-const BACKEND_LABEL = 'quickstart.backend';
-
-/** Names for the `BACKEND` values in messages. */
-const BACKEND_NAMES: Record<Backend, string> = { java: 'Java', ts: 'TypeScript' };
-
-/**
- * Backend an existing `backend-service` container runs, from `label|image` as `docker inspect`
- * printed it. The label wins, so an image replaced in an extra Compose file still counts.
- * A container from before the label existed falls back to the image: the TypeScript image, or
- * Java for any other. Returns undefined when nothing was printed.
- */
-export function existingBackend(inspected: string): Backend | undefined {
-  const [label = '', image = ''] = inspected.trim().split('|');
-  if (label === 'java' || label === 'ts') return label;
-  if (image === '') return undefined;
-  return image === TS_BACKEND_IMAGE ? 'ts' : 'java';
-}
-
-/**
- * Return 1, with a message, when the `backend-service` container, running or stopped, belongs
- * to the other backend. `up --no-recreate` would keep that container and still report success.
- * Returns 0 when it matches, when there is no container, or when Docker cannot be asked.
- * Reads only, so it also runs for `--dry-run`.
- */
-async function checkExistingBackend(ctx: CommandContext, project: Project): Promise<number> {
-  /** Label and image of the existing container. Non-zero status means none, or no Docker. */
-  const inspected = await ctx.runner.capture(
-    [
-      'docker',
-      'container',
-      'inspect',
-      '--format',
-      `{{index .Config.Labels "${BACKEND_LABEL}"}}|{{.Config.Image}}`,
-      'backend-service',
-    ],
-    { cwd: project.dir, env: definedEnv(ctx.env) },
-  );
-  if (inspected.code !== 0) return 0;
-  const existing = existingBackend(inspected.stdout);
-  const selected = project.settings.backend;
-  if (existing === undefined || existing === selected) return 0;
-  ctx.io.note(
-    `${bad(`The ${BACKEND_NAMES[existing]} backend container exists, but BACKEND selects ${BACKEND_NAMES[selected]}.`)}\n`,
-  );
-  ctx.io.note(`${aside('Run qs stop (make stop) first. It keeps the LocalNet volumes.')}\n`);
-  return 1;
-}
-
-/** Print which backend this command builds and starts, and the setting that chose it. */
-function noteBackend(ctx: CommandContext, project: Project): void {
-  /** Selected backend. Java unless `BACKEND` says otherwise. */
-  const backend = project.settings.backend;
-  ctx.io.note(`${aside(`Backend    ${BACKEND_NAMES[backend]} (BACKEND=${backend})`)}\n`);
-}
-
 /**
  * Build unless `noBuild`, then start the stack in the background.
- * Prints the selected backend, then fails before building when the existing backend container
- * is the other backend.
  * Prints the two UIs and the logs command when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
-  const selected = projectFromContext(ctx);
-  noteBackend(ctx, selected);
-  /** Backend check. Runs first, so a mismatch does not wait for a build. */
-  const matched = await checkExistingBackend(ctx, selected);
-  if (matched !== 0) return matched;
   if (!noBuild) {
     const built = await runBuild(ctx);
     if (built !== 0) return built;
@@ -218,20 +152,11 @@ export async function runRestart(ctx: CommandContext, target?: string): Promise<
   return restartService(ctx, target);
 }
 
-/** Print the selected backend, rebuild it, then recreate the tenant registration container. */
+/** Rebuild the backend image and recreate its container. */
 async function restartBackend(ctx: CommandContext): Promise<number> {
-  noteBackend(ctx, projectFromContext(ctx));
-  /** Backend build. Includes the Daml compile, because this path did not just run `dpm`. */
   const built = await runBuild(ctx, 'backend');
   if (built !== 0) return built;
-  const project = composeProject(ctx);
-  /** `-s` stops it first. */
-  const removed = await composeReady(ctx, project, ['rm', '-s', '-f', 'backend-service']);
-  if (removed !== 0) return removed;
-  /** Remove the tenant container so the next `up` recreates it. */
-  const tenant = await composeReady(ctx, project, ['rm', '-s', '-f', 'register-app-user-tenant']);
-  if (tenant !== 0) return tenant;
-  return composeReady(ctx, project, ['up', '-d', '--no-recreate', 'register-app-user-tenant']);
+  return restartService(ctx, 'backend-service');
 }
 
 /** Rebuild the frontend and restart nginx, which serves `frontend/dist`. */
@@ -329,35 +254,29 @@ export async function runClean(
 }
 
 /**
- * `./gradlew clean`, then `frontend/dist` and each package's `.daml/dist`.
+ * Remove `frontend/dist` and each package's `.daml/dist`.
  * Missing directories are ignored. `--dry-run` prints those paths and deletes nothing.
- * A Gradle failure leaves the extra directories in place.
  */
 async function cleanBuild(ctx: CommandContext): Promise<number> {
   /** `.env.local` is not required. */
   const project = projectFromContext(ctx);
   return step(ctx.io, 'Removing build output', 'Build output removed', async () => {
-    const status = await loggedRun(ctx.io, ctx.runner, ['./gradlew', 'clean'], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
-    if (status !== 0) return status;
-    const extra = await buildOutputDirs(project.dir);
+    const dirs = await buildOutputDirs(project.dir);
     if (ctx.dryRun) {
-      for (const path of extra) {
+      for (const path of dirs) {
         /** Same line `loggedRun` prints, so a dry run shows the deletion it will not perform. */
         const line = formatCommand(['rm', '-rf', relative(project.dir, path)]);
         ctx.io.note(`${paint('dim', `$ ${line}`)}\n`);
       }
       return 0;
     }
-    for (const path of extra) await rm(path, { recursive: true, force: true });
+    for (const path of dirs) await rm(path, { recursive: true, force: true });
     return 0;
   });
 }
 
 /**
- * Directories removed after `./gradlew clean`: `frontend/dist`, then each `.daml/dist`
+ * Build output directories: `frontend/dist`, then each `.daml/dist`
  * one and two levels under `daml/`. Two levels covers the external test packages.
  * Files are skipped, and a missing `daml/` contributes no Daml paths.
  * The directories need not exist; `rm` ignores a missing one.
@@ -406,10 +325,8 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
 }
 
 /**
- * Remove the shell and console containers, then `docker compose down -v`
- * for the app stack and the install-request stack. Never fetches LocalNet.
- * `docker rm` errors are ignored, matching the Makefile's `|| true`.
- * The install-request project has its own volume, which the app stack's `down -v` does not see.
+ * Remove the shell and console containers, then `docker compose down -v` for the app stack.
+ * Never fetches LocalNet. `docker rm` errors are ignored, matching the Makefile's `|| true`.
  */
 async function cleanDocker(ctx: CommandContext): Promise<number> {
   const project = composeProject(ctx);
@@ -427,20 +344,13 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: definedEnv(ctx.env),
         },
       );
-      const app = await composeReadyExisting(ctx, project, ['down', '-v', '--remove-orphans']);
-      if (app !== 0) return app;
-      /** Constraint files belong to the app stack only. */
-      return composeReadyExisting(ctx, project, ['down', '-v'], {
-        stack: 'install-request',
-        constraints: false,
-      });
+      return composeReadyExisting(ctx, project, ['down', '-v', '--remove-orphans']);
     },
   );
 }
 
 /**
- * Remove leftover containers, the project network, and volumes named after
- * the project or the install-request stack.
+ * Remove leftover containers, the project network, and volumes named after the project.
  * An empty group prints `(none)` and is not an error.
  */
 async function cleanSweep(ctx: CommandContext): Promise<number> {
@@ -451,15 +361,12 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove containers, the project network, and volumes named after the project
- * or the install-request stack.
+ * Remove containers, the project network, and volumes named after the project.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
-  /** Volume prefix including Compose's `_`, so a longer project name is kept. */
-  const installRequest = 'create-app-install-request_';
   if (ctx.dryRun) {
     await loggedRun(ctx.io, ctx.runner, ['docker', 'ps', '-aq', '--filter', `network=${network}`], {
       cwd: project.dir,
@@ -475,12 +382,6 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       ctx.io,
       ctx.runner,
       ['docker', 'volume', 'ls', '-q', '--filter', `name=^${network}`],
-      { cwd: project.dir, env: definedEnv(ctx.env) },
-    );
-    await loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['docker', 'volume', 'ls', '-q', '--filter', `name=^${installRequest}`],
       { cwd: project.dir, env: definedEnv(ctx.env) },
     );
     return 0;
@@ -522,10 +423,7 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
     if (status !== 0) return status;
   }
   ctx.io.note(`${paint('bold', `Removing volumes named ${network}`)}\n`);
-  const projectVolumes = await removeVolumes(ctx, project, network);
-  if (projectVolumes !== 0) return projectVolumes;
-  ctx.io.note(`${paint('bold', `Removing volumes named ${installRequest}`)}\n`);
-  return removeVolumes(ctx, project, installRequest);
+  return removeVolumes(ctx, project, network);
 }
 
 /**
@@ -669,11 +567,8 @@ export function registerStack(program: Command, deps: CommandDeps): void {
         `${paint('yellow', name.padEnd(8))}${aside(detail)}`;
       return [
         '',
-        row('build', 'Gradle output, frontend/dist, and each package .daml/dist'),
-        row(
-          'docker',
-          'App and install-request containers and volumes, plus the shell and console containers',
-        ),
+        row('build', 'frontend/dist, and each package .daml/dist'),
+        row('docker', 'App containers and volumes, plus the shell and console containers'),
         row(
           'sweep',
           'Containers on the project network, that network, and volumes named after it or the install request',

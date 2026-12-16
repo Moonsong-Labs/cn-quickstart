@@ -47,20 +47,6 @@
     "notBefore" : 0,
     "groups" : [ ]
   }, {
-    "id" : "1a36eb86-4ccc-4ec6-b7b7-caa08b354989",
-    "username" : "service-account-app-provider-backend",
-    "emailVerified" : false,
-    "createdTimestamp" : 1738819518410,
-    "enabled" : true,
-    "totp" : false,
-    "serviceAccountClientId" : "app-provider-backend",
-    "credentials" : [ ],
-    "disableableCredentialTypes" : [ ],
-    "requiredActions" : [ ],
-    "realmRoles" : [ "default-roles-quickstart" ],
-    "notBefore" : 0,
-    "groups" : [ ]
-  }, {
     "id" : "0145df12-c560-40fa-bef3-caff2c5c2224",
     "username" : "service-account-app-provider-pqs",
     "emailVerified" : false,

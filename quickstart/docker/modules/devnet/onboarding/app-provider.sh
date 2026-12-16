@@ -56,14 +56,6 @@ if [ "$AUTH_MODE" = "oauth2" ]; then
     exit 1
   fi
 
-  # Write shared file for backend-service to source during startup
-  # This exports APP_PROVIDER_PARTY env var to the backend-service container
-  share_file "backend-service/on/backend-service.sh" <<EOF
-export APP_PROVIDER_PARTY=${APP_PROVIDER_PARTY}
-EOF
-
-  echo "Created shared file for backend-service with APP_PROVIDER_PARTY"
-
 else
   echo "ERROR: DevNet only supports oauth2 mode" >&2
   exit 1

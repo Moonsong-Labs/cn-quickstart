@@ -33,10 +33,10 @@ export interface OfferTerms {
   settlementFactory: string;
 }
 
-/** The content of `offer.json`, which the provider publishes next to the page. */
+/** The offer that the backend returns. */
 export interface PublishedOffer {
   /** Base URL of the token registry of `terms.feeInstrumentId`. */
   registryUrl: string;
   terms: OfferTerms;
-  disclosure: Disclosure;
+  disclosure: Omit<Disclosure, 'synchronizerId'>;
 }

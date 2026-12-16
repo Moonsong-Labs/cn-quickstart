@@ -79,7 +79,7 @@ export async function readLicenses(
     .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
 }
 
-/** Tells whether the party's node is on the synchronizer that holds the offer. */
+/** Tells whether the party's node is on the synchronizer. */
 export async function isOnSynchronizer(
   wallet: Wallet,
   party: string,

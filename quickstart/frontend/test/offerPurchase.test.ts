@@ -8,6 +8,7 @@ import { buyLicense } from '../src/offer/purchase';
 import { readLicenses, type Wallet } from '../src/offer/wallet';
 
 const USER = 'user::1';
+const SYNCHRONIZER = 'global::1';
 
 const offer: PublishedOffer = {
   registryUrl: 'http://registry.test',
@@ -20,18 +21,21 @@ const offer: PublishedOffer = {
     allocationFactory: 'factory',
     settlementFactory: 'factory',
   },
-  disclosure: { templateId: 't', contractId: 'offer', createdEventBlob: 'b', synchronizerId: 's' },
+  disclosure: { templateId: 't', contractId: 'offer', createdEventBlob: 'b' },
 };
 
 /** A wallet whose ledger holds these contracts. It records what it is asked to submit. */
 function walletWith(createdEvents: unknown[]) {
   const prepareExecuteAndWait = vi.fn();
-  const ledgerApi = async ({ resource }: { resource: string }) =>
-    resource === '/v2/state/ledger-end'
-      ? { offset: 1 }
-      : createdEvents.map((createdEvent) => ({
-          contractEntry: { JsActiveContract: { createdEvent } },
-        }));
+  const ledgerApi = async ({ resource }: { resource: string }) => {
+    if (resource === '/v2/state/ledger-end') return { offset: 1 };
+    if (resource === '/v2/state/connected-synchronizers') {
+      return { connectedSynchronizers: [{ synchronizerId: SYNCHRONIZER }] };
+    }
+    return createdEvents.map((createdEvent) => ({
+      contractEntry: { JsActiveContract: { createdEvent } },
+    }));
+  };
   const wallet = { ledgerApi, prepareExecuteAndWait } as unknown as Wallet;
   return { wallet, prepareExecuteAndWait };
 }
@@ -44,8 +48,8 @@ function holding(contractId: string, amount: string, lock: unknown = null) {
   };
 }
 
-function registryReturns(factoryId: string) {
-  const choiceContext = { choiceContextData: {}, disclosedContracts: [] };
+function registryReturns(factoryId: string, synchronizerId = SYNCHRONIZER) {
+  const choiceContext = { choiceContextData: {}, disclosedContracts: [{ synchronizerId }] };
   vi.stubGlobal('fetch', async () => Response.json({ factoryId, choiceContext }));
 }
 
@@ -71,6 +75,13 @@ test('does not ask the wallet when the registry replaced the factory in the offe
   registryReturns('another-factory');
   const { wallet, prepareExecuteAndWait } = walletWith([holding('a', '5.0')]);
   await expect(buyLicense(wallet, offer, USER, 'uuid')).rejects.toThrow('out of date');
+  expect(prepareExecuteAndWait).not.toHaveBeenCalled();
+});
+
+test('does not ask the wallet when its node is on another network', async () => {
+  registryReturns('factory', 'other::1');
+  const { wallet, prepareExecuteAndWait } = walletWith([holding('a', '5.0')]);
+  await expect(buyLicense(wallet, offer, USER, 'uuid')).rejects.toThrow('different network');
   expect(prepareExecuteAndWait).not.toHaveBeenCalled();
 });
 

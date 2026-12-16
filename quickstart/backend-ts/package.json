@@ -4,39 +4,20 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@canton-network/core-ledger-client": "2.0.0",
-    "@canton-network/core-ledger-client-types": "2.0.0",
-    "@daml/types": "3.7.2",
     "@elysia/node": "1.4.7",
-    "@elysiajs/openapi": "1.4.15",
-    "@mojotech/json-type-validation": "3.1.0",
     "elysia": "1.4.30",
-    "jose": "6.2.13",
-    "openid-client": "6.8.8",
     "pg": "8.23.1",
     "srvx": "0.11.22"
   },
   "devDependencies": {
-    "@apidevtools/swagger-parser": "13.1.0",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
-    "openapi-types": "12.1.3",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
-    "start": "node --env-file-if-exists=.env src/server.ts",
-    "test": "vitest run --project unit",
-    "typecheck": "tsc --noEmit",
-    "build": "pnpm run codegen:daml && pnpm run typecheck",
-    "lint": "biome check .",
-    "lint:fix": "biome check --write .",
-    "format": "biome format --write .",
-    "format:check": "biome format .",
-    "test:integration": "node integration/main.ts",
-    "codegen:daml": "cd ../daml/licensing && \"${DPM_PATH:-dpm}\" build && cd ../../backend-ts && pnpm run codegen:bindings",
-    "codegen:bindings": "cd ../daml/licensing && rm -rf ../../backend-ts/build/generated-daml-bindings && \"${DPM_PATH:-dpm}\" codegen-js && cd ../../backend-ts && node scripts/link-daml-bindings.ts",
-    "test:integration:backward-compatibility": "vitest run --project backward-compatibility"
+    "start": "node src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   }
 }

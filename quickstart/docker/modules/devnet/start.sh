@@ -14,8 +14,9 @@
 #
 # Prerequisites:
 #   1. splice-node validator connected to DevNet (with -a flag for OAuth2)
-#   2. Backend built: make build-backend (from quickstart directory)
+#   2. Daml built: make build-daml (from quickstart directory)
 #   3. Frontend built: make build-frontend (from quickstart directory)
+#   4. REGISTRY_URL: public URL of the Scan app that serves the token registry
 
 set -euo pipefail
 
@@ -60,9 +61,9 @@ echo "=== DevNet Services Startup ==="
 echo "Quickstart Dir: ${QUICKSTART_DIR}"
 echo ""
 
-# Check that backend is built
-if [ ! -f "${QUICKSTART_DIR}/backend/build/distributions/backend.tar" ]; then
-  echo "ERROR: Backend not built. Please run 'make build-backend' first."
+# Check that the Daml package is built
+if [ ! -f "${QUICKSTART_DIR}/daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar" ]; then
+  echo "ERROR: Daml not built. Please run 'make build-daml' first."
   exit 1
 fi
 
@@ -82,6 +83,11 @@ if [ -f "compose.env" ]; then
   set -a
   source compose.env
   set +a
+fi
+
+if [ -z "${REGISTRY_URL:-}" ]; then
+  echo "ERROR: REGISTRY_URL is not set. Set it to the public URL of the Scan app that serves the token registry."
+  exit 1
 fi
 
 echo ""

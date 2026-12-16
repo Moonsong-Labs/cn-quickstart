@@ -16,18 +16,17 @@ import { describeError } from './describeError';
 import type { OfferTerms, PublishedOffer } from './offer';
 import { buyLicense, renewLicense } from './purchase';
 import { useWalletParty } from './useWalletParty';
-import { isOnSynchronizer, type License, readHoldings, readLicenses, type Wallet } from './wallet';
+import { type License, readHoldings, readLicenses, type Wallet } from './wallet';
 
 const wallet: Wallet = sdk;
 const MICROSECONDS_PER_DAY = 86_400_000_000;
 
 interface Account {
-  isOnOfferNetwork: boolean;
   balance: string;
   licenses: License[];
 }
 
-/** Sells one offer. It talks to the user's wallet and the token registry, and to no other service. */
+/** Sells one offer. It pays through the user's wallet, with data from the token registry. */
 export function OfferPage({ offer }: { offer: PublishedOffer }) {
   const { terms } = offer;
   const { party, connect, disconnect } = useWalletParty();
@@ -136,7 +135,7 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
                 <Button
                   variant="primary"
                   size="lg"
-                  disabled={pending !== undefined || !account?.isOnOfferNetwork}
+                  disabled={pending !== undefined || !account}
                   onClick={() =>
                     pay(
                       'buy',
@@ -162,8 +161,6 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
               >
                 {accountError}
                 {isPaying && 'Approve the payment in your wallet.'}
-                {account?.isOnOfferNetwork === false &&
-                  'Your wallet is on a different network from this offer. Change the network in the wallet.'}
               </p>
             </Section>
           )}
@@ -193,7 +190,7 @@ export function OfferPage({ offer }: { offer: PublishedOffer }) {
                       <Td overflow="nowrap">{formatDateTime(expiresAt)}</Td>
                       <Td overflow="nowrap">
                         <Button
-                          disabled={pending !== undefined || !account.isOnOfferNetwork}
+                          disabled={pending !== undefined}
                           onClick={() =>
                             pay(
                               contractId,
@@ -235,15 +232,12 @@ function LicenseStatus({ expiresAt }: { expiresAt: string }) {
   );
 }
 
-async function readAccount(offer: PublishedOffer, party: string): Promise<Account> {
-  const { terms, disclosure } = offer;
-  const [isOnOfferNetwork, holdings, licenses] = await Promise.all([
-    isOnSynchronizer(wallet, party, disclosure.synchronizerId),
+async function readAccount({ terms }: PublishedOffer, party: string): Promise<Account> {
+  const [holdings, licenses] = await Promise.all([
     readHoldings(wallet, party, terms.feeInstrumentId),
     readLicenses(wallet, party, terms),
   ]);
   return {
-    isOnOfferNetwork,
     balance: formatUnits(totalUnits(holdings.map((holding) => holding.amount))),
     licenses,
   };

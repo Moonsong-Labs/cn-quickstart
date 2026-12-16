@@ -2,47 +2,56 @@
 # SPDX-License-Identifier: Apache-2.0
 
 services:
-  register-app-user-tenant:
-    extends:
-        file: ${MODULES_DIR}/splice-onboarding/compose.yaml
-        service: splice-onboarding
-    container_name: register-app-user-tenant
-    volumes:
-      - ./docker/register-app-user-tenant/${AUTH_MODE}.sh:/app/scripts/on/register-app-user-tenant.sh
-    env_file:
-      - ./docker/register-app-user-tenant/env/${AUTH_MODE}.env
+  backend-service:
+    image: quickstart-backend:local
+    build:
+      context: ..
+      dockerfile: quickstart/backend-ts/Dockerfile
+    container_name: backend-service
+    init: true
     environment:
-      - BACKEND_PORT=${BACKEND_PORT}
-    # Gate on health, as splice-onboarding does: --exit-on-finish never exits after a failed registration.
-    entrypoint: [ "/entrypoint.sh", "--run-forever" ]
-    healthcheck:
-      # The health check runs the registration, so a failure stops `make start` within minutes.
-      start_interval: 1s
-      start_period: 120s
-      retries: 3
+      PORT: ${BACKEND_PORT}
+      # The browser calls this URL, so it is not a container address.
+      REGISTRY_URL: http://scan.localhost:${SV_UI_PORT}
+      PGHOST: ${DB_SERVER}
+      PGPORT: ${DB_PORT}
+      PGDATABASE: pqs-app-provider
+      PGUSER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD}
+    ports:
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT}:${BACKEND_PORT}"
     depends_on:
-      backend-service:
-        condition: service_healthy
+      pqs-app-provider:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      # PQS must create its schema first.
+      start_period: 120s
 
   nginx:
     volumes:
       - ./frontend/dist/:/usr/share/nginx/html
       - ./config/nginx/frontend.conf:/etc/nginx/templates/frontend.conf.template
-      - ./config/nginx/common-backend-proxy-settings.conf:/etc/nginx/templates/common-backend-proxy-settings.conf.template
     environment:
       - BACKEND_PORT=${BACKEND_PORT}
     depends_on:
       backend-service:
         condition: service_healthy
-      # The login page lists only registered tenants.
-      register-app-user-tenant:
-        condition: service_healthy
 
   splice-onboarding:
-    env_file:
-      - ./docker/backend-service/onboarding/env/${AUTH_MODE}.env
+    environment:
+      - OFFER_LEDGER=canton:3${PARTICIPANT_JSON_API_PORT_SUFFIX}
+      - OFFER_REGISTRY_URL=http://splice:5012
     volumes:
-      - ./docker/backend-service/onboarding/onboarding.sh:/app/scripts/on/backend-service.sh
+      - ./docker/license-offer/publish.sh:/app/scripts/on/license-offer.sh
       - ./daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar:/canton/dars/quickstart-licensing-0.0.1.dar
       - ./integration-test/env-init.sh:/app/scripts/on/integration-tests-environment-init.sh
       - ./integration-test:/integration-test

@@ -1,40 +1,26 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
 import { node } from '@elysia/node';
 import { Elysia } from 'elysia';
-import type { Pool } from 'pg';
-import type { ApplicationConfig } from './config/application.ts';
-import { AuthMode } from './config/auth-mode.ts';
-import { type Config, loadConfig } from './config/env.ts';
-import { createApiDocumentation } from './http/plugins/openapi.ts';
-import { featureFlagRoutes } from './http/routes/feature-flags.ts';
-import { healthRoutes } from './http/routes/health.ts';
-import { oidcRoutes } from './http/routes/oidc.ts';
-import { sharedSecretRoutes } from './http/routes/shared-secret.ts';
-import type { LedgerConnection } from './integrations/ledger/connect.ts';
-import type { RenewalRegistry } from './modules/licenses/index.ts';
-
-/** Supplies the initialized Ledger connection and Quickstart party settings to HTTP handlers. */
-export interface AppDependencies {
-  ledger: LedgerConnection;
-  application: ApplicationConfig;
-  pqs: Pool;
-  registry?: RenewalRegistry;
-}
+import { type Database, findCurrentOffer } from './offer.ts';
 
 /**
- * Accepts dependencies first and decorates the app with ledger and application settings.
- * Registers HTTP routes and includes API documentation when configuration enables it.
+ * Shares the provider's public data with the page. It has no access to the ledger, so it cannot act
+ * as the provider.
  */
-export function createApp(dependencies: AppDependencies, config: Config = loadConfig()) {
-  const app = new Elysia({ adapter: node() })
-    .decorate('ledger', dependencies.ledger)
-    .decorate('application', dependencies.application)
-    .decorate('pqs', dependencies.pqs);
-  if (config.apiDocsEnabled) app.use(createApiDocumentation());
-  const { application, pqs, ledger, registry } = dependencies;
-  if (application.authMode === AuthMode.SharedSecret) {
-    app.use(sharedSecretRoutes(application.appProvider, pqs, ledger, registry));
-  } else {
-    app.use(oidcRoutes(application.appProvider, application.oidc, pqs, ledger, registry));
-  }
-  return app.use(healthRoutes).use(featureFlagRoutes(dependencies.application.authMode));
+export function createApp(pqs: Database, registryUrl: string) {
+  return new Elysia({ adapter: node() })
+    .onError(({ code, error }) => {
+      if (code !== 'NOT_FOUND') console.error(error);
+    })
+    .get('/health', async () => {
+      await findCurrentOffer(pqs);
+      return 'ok';
+    })
+    .get('/offer', async ({ set, status }) => {
+      set.headers['cache-control'] = 'no-cache';
+      const offer = await findCurrentOffer(pqs);
+      return offer ? { registryUrl, ...offer } : status(404, 'The provider has no offer');
+    });
 }

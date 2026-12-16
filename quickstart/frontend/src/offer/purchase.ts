@@ -4,7 +4,7 @@
 import { selectHoldings } from './amount.ts';
 import { OFFER_TEMPLATE, type PublishedOffer } from './offer.ts';
 import { fetchPaymentContext } from './registry.ts';
-import { readHoldings, type Wallet } from './wallet.ts';
+import { isOnSynchronizer, readHoldings, type Wallet } from './wallet.ts';
 
 /** The ledger rejects a start in the future, so this allows for a browser clock that runs ahead. */
 const CLOCK_MARGIN_MS = 60_000;
@@ -48,6 +48,12 @@ async function payOffer(
       requestedAt,
     }),
   ]);
+  const [{ synchronizerId }] = context.disclosedContracts;
+  if (!(await isOnSynchronizer(wallet, user, synchronizerId))) {
+    throw new PurchaseError(
+      'Your wallet is on a different network from this offer. Change the network in the wallet.',
+    );
+  }
   if (context.allocationFactory !== terms.allocationFactory) {
     throw new PurchaseError('This offer is out of date. The provider must publish a new one.');
   }
@@ -77,6 +83,6 @@ async function payOffer(
         },
       },
     ],
-    disclosedContracts: [disclosure, ...context.disclosedContracts],
+    disclosedContracts: [{ ...disclosure, synchronizerId }, ...context.disclosedContracts],
   });
 }
