@@ -14,7 +14,7 @@ import {
   plainVersion,
 } from '../lib/docker.ts';
 import { dpmExecutable } from '../lib/dpm.ts';
-import type { Captured } from '../lib/exec.ts';
+import { type Captured, PROBE_TIMEOUT_MS } from '../lib/exec.ts';
 import { isMissing } from '../lib/fs.ts';
 import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
@@ -121,13 +121,18 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
   /** Lines to print after the probes finish, so a slow Docker call does not split the list. */
   const checks: Check[] = [];
 
-  const docker = await dockerStatus(ctx);
-  if (!docker.ok) {
-    checks.push({ kind: 'bad', name: 'Docker', detail: docker.detail });
-  } else {
-    const versions = await dockerVersions(ctx);
-    checks.push(versionCheck('Docker', versions.docker, MIN_DOCKER));
-    checks.push(versionCheck('Compose', versions.compose, MIN_COMPOSE));
+  /** A probe that cannot start or times out is a required failure, and the other checks still run. */
+  try {
+    const docker = await dockerStatus(ctx);
+    if (!docker.ok) {
+      checks.push({ kind: 'bad', name: 'Docker', detail: docker.detail });
+    } else {
+      const versions = await dockerVersions(ctx);
+      checks.push(versionCheck('Docker', versions.docker, MIN_DOCKER));
+      checks.push(versionCheck('Compose', versions.compose, MIN_COMPOSE));
+    }
+  } catch (error) {
+    checks.push({ kind: 'bad', name: 'Docker', detail: spawnFailure('docker', error) });
   }
 
   if (project.settings.splice.length === 0) {
@@ -210,7 +215,12 @@ async function toolVersion(
   pin: Pin | null,
 ): Promise<Check> {
   /** Status 127 means the executable is not on `PATH`. */
-  const result = await ctx.runner.capture(cmd, { cwd: ctx.cwd });
+  let result: Captured;
+  try {
+    result = await ctx.runner.capture(cmd, { cwd: ctx.cwd, timeoutMs: PROBE_TIMEOUT_MS });
+  } catch (error) {
+    return { kind: 'warn', name, detail: spawnFailure(cmd[0] ?? name, error) };
+  }
   if (result.code === 127) {
     return { kind: 'warn', name, detail: 'not found on PATH' };
   }
@@ -237,6 +247,7 @@ async function dpmSdkCheck(ctx: CommandContext, projectDir: string): Promise<Che
   try {
     result = await ctx.runner.capture([bin, 'version', '-o', 'json'], {
       cwd: join(projectDir, 'daml', 'licensing'),
+      timeoutMs: PROBE_TIMEOUT_MS,
     });
   } catch (error) {
     return { kind: 'warn', name, detail: spawnFailure(bin, error) };
@@ -273,10 +284,11 @@ function activeSdk(json: string): { version: string; installed: boolean } | unde
 }
 
 /**
- * Checklist text for a spawn error other than a missing binary.
+ * Checklist text for a probe that timed out or could not start.
  * The code is kept, so EACCES is not reported as a missing binary.
  */
 function spawnFailure(bin: string, error: unknown): string {
+  if (error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT') return error.message;
   const code =
     error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : '';
   return code.length > 0 ? `could not run ${bin} (${code})` : `could not run ${bin}`;
@@ -306,7 +318,10 @@ async function dpmCliCheck(ctx: CommandContext): Promise<Check> {
   const bin = dpmExecutable(ctx.env);
   let result: Captured;
   try {
-    result = await ctx.runner.capture([bin, '--version'], { cwd: ctx.cwd });
+    result = await ctx.runner.capture([bin, '--version'], {
+      cwd: ctx.cwd,
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
   } catch (error) {
     return { kind: 'warn', name, detail: spawnFailure(bin, error) };
   }
@@ -333,7 +348,15 @@ function dpmCliVersion(text: string): string {
  */
 async function javaCheck(ctx: CommandContext): Promise<Check> {
   /** `java -version` writes to stderr and usually exits 0. */
-  const result = await ctx.runner.capture(['java', '-version'], { cwd: ctx.cwd });
+  let result: Captured;
+  try {
+    result = await ctx.runner.capture(['java', '-version'], {
+      cwd: ctx.cwd,
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
+  } catch (error) {
+    return { kind: 'warn', name: 'JDK', detail: spawnFailure('java', error) };
+  }
   if (result.code !== 0) return { kind: 'warn', name: 'JDK', detail: 'not found on PATH' };
   const major = javaMajor(`${result.stderr}\n${result.stdout}`);
   if (major === null) return { kind: 'warn', name: 'JDK', detail: 'could not read the version' };
