@@ -65,33 +65,9 @@ async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> 
 }
 
 /**
- * Build the selected backend.
- * Java runs Gradle; `skipDamlCompile` stops Gradle compiling Daml again after a full build.
- * TypeScript builds the `backend-service` image, which compiles Daml and generates the bindings
- * itself, so restarting the backend runs the new code. That needs `.env.local` (not for
- * `--dry-run`) and Docker, and ignores `skipDamlCompile`.
- */
-async function buildBackend(
-  ctx: CommandContext,
-  project: Project,
-  skipDamlCompile: boolean,
-): Promise<number> {
-  if (project.settings.backend === 'ts') {
-    if (!ctx.dryRun) requireEnvLocal(project);
-    /** Docker preflight. Skipped for `--dry-run`. */
-    const docker = await ensureDocker(ctx);
-    if (docker !== 0) return docker;
-    return composeFetched(ctx, project, ['build', 'backend-service']);
-  }
-
-  const cmd = ['./gradlew', ':backend:build'];
-  if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
-}
-
-/**
  * Build one piece, or the whole stack when `target` is omitted.
- * The whole stack is frontend, Daml, backend, then images. A failed step stops the rest.
+ * The whole stack is frontend, Daml, then images. The backend is one of the images. A failed step
+ * stops the rest.
  * Only the whole stack demands a party hint. Image builds also require `.env.local` and Docker.
  */
 export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promise<number> {
@@ -99,8 +75,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
   let project = projectFromContext(ctx);
   if (target === undefined) project = await ensurePartyHint(ctx, project);
 
-  const targets: BuildTarget[] =
-    target === undefined ? ['frontend', 'daml', 'backend', 'images'] : [target];
+  const targets: BuildTarget[] = target === undefined ? ['frontend', 'daml', 'images'] : [target];
 
   for (const piece of targets) {
     if (piece === 'frontend') {
@@ -115,20 +90,19 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
       );
       if (status !== 0) return status;
     }
-    if (piece === 'backend') {
-      const status = await step(ctx.io, 'Building backend', 'Backend built', () =>
-        buildBackend(ctx, project, target === undefined),
-      );
-      if (status !== 0) return status;
-    }
-    if (piece === 'images') {
+    if (piece === 'backend' || piece === 'images') {
       if (!ctx.dryRun) requireEnvLocal(project);
       /** Docker preflight. Skipped for `--dry-run`. */
       const docker = await ensureDocker(ctx);
       if (docker !== 0) return docker;
-      const status = await step(ctx.io, 'Building images', 'Images built', () =>
-        composeFetched(ctx, project, ['build']),
-      );
+      const status =
+        piece === 'backend'
+          ? await step(ctx.io, 'Building backend', 'Backend built', () =>
+              composeFetched(ctx, project, ['build', 'backend-service']),
+            )
+          : await step(ctx.io, 'Building images', 'Images built', () =>
+              composeFetched(ctx, project, ['build']),
+            );
       if (status !== 0) return status;
     }
   }
@@ -142,7 +116,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
 export function registerBuild(program: Command, deps: CommandDeps): void {
   deps
     .addSharedOptions(program.command('build'))
-    .description('Build the frontend, Daml, backend, and images')
+    .description('Build the frontend, Daml, and images')
     .addArgument(
       new Argument('[target]', 'Piece to build').choices(['frontend', 'backend', 'daml', 'images']),
     )

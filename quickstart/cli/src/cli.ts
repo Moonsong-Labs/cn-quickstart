@@ -7,7 +7,6 @@ import { Command, CommanderError } from 'commander';
 import manifest from '../package.json' with { type: 'json' };
 import { registerBuild } from './commands/build.ts';
 import { registerConsole } from './commands/console.ts';
-import { registerDemo } from './commands/demo.ts';
 import { registerDev } from './commands/dev.ts';
 import { registerDoctor } from './commands/doctor.ts';
 import { registerLocalnet } from './commands/localnet.ts';
@@ -128,7 +127,6 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
   registerLocalnet(program, deps);
   registerOpen(program, deps);
   registerConsole(program, deps);
-  registerDemo(program, deps);
   registerTest(program, deps);
   registerDev(program, deps);
   registerVersions(program, deps);

@@ -8,7 +8,7 @@ import { definedEnv, loggedRun } from './exec.ts';
 
 /**
  * `sdk-version` from `daml/licensing/daml.yaml`.
- * Matches `VersionFiles.kt`: comments are stripped, and the first `sdk-version:` line wins.
+ * Comments are stripped, and the first `sdk-version:` line wins.
  * Throws when the file or the key is missing.
  */
 export function damlSdkVersion(projectDir: string): string {
@@ -44,7 +44,7 @@ export async function dpmBuild(ctx: CommandContext, projectDir: string): Promise
 
 /**
  * Run the licensing tests with `dpm test --package-root licensing-tests`.
- * Runs in `daml/` and sets `DPM_SDK_VERSION` from `damlSdkVersion`, as the Gradle task did.
+ * Runs in `daml/` and sets `DPM_SDK_VERSION` from `damlSdkVersion`.
  */
 export async function dpmTest(ctx: CommandContext, projectDir: string): Promise<number> {
   const version = damlSdkVersion(projectDir);

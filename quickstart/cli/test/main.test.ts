@@ -177,12 +177,11 @@ describe('runCli', () => {
     );
   });
 
-  test('--help lists console, shell, demo, versions, and vendor', async () => {
+  test('--help lists console, shell, versions, and vendor', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--help'], io.io)).toBe(0);
     expect(io.output()).toContain('console');
     expect(io.output()).toContain('shell');
-    expect(io.output()).toContain('demo');
     expect(io.output()).toContain('versions');
     expect(io.output()).toContain('vendor');
   });
@@ -223,13 +222,13 @@ describe('runCli', () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\n');
     const fake = fakeRunner();
     const io = scriptedIo([]);
-    const code = await runCli(['--dry-run', '--project', dir, 'demo', 'install-request'], io.io, {
+    const code = await runCli(['--dry-run', '--project', dir, 'localnet', 'stop'], io.io, {
       cwd: dir,
       runner: fake.runner,
     });
     expect(code).toBe(0);
-    expect(fake.calls).toEqual([]);
+    /** Only a dry run skips the Docker preflight. */
+    expect(fake.calls.map((call) => call.cmd)).not.toContainEqual(['docker', 'info']);
     expect(io.noted()).toContain('docker compose');
-    expect(io.noted()).toContain('container');
   });
 });

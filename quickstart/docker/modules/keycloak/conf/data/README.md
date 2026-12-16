@@ -20,21 +20,12 @@ with a `mapper` by configuration `Audience` >
 
 For each realm create clients:
   - AppProvider:
-    - app-provider-backend-oidc:
-      - Client authentication: off
-      - Authentication flow: Standard Flow
-      - Valid redirect URIs: http://app-provider.localhost:3000/*
-      - Valid post logout redirect URIs: +
-      - Web origins: * 
     - app-provider-unsafe:
       - Client authentication: off
       - Authentication flow: Direct access grant  
     - app-provider-validator:
       - Client authentication: on
       - Authentication flow: Service accounts roles
-    - app-provider-backend:
-        - Client authentication: on
-        - Authentication flow: Service accounts roles
     - app-provider-pqs:
         - Client authentication: on
         - Authentication flow: Service accounts roles
@@ -43,12 +34,6 @@ For each realm create clients:
           - Client authentication: off
           - Authentication flow: Standard Flow
           - Valid redirect URIs: http://wallet.localhost:2000
-          - Valid post logout redirect URIs: +
-          - Web origins: *
-      - app-provider-backend-oidc:
-          - Client authentication: off
-          - Authentication flow: Standard Flow
-          - Valid redirect URIs: http://app-provider.localhost:3000/*
           - Valid post logout redirect URIs: +
           - Web origins: *
       - app-user-unsafe:

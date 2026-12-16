@@ -1,123 +1,32 @@
-# TypeScript backend
+# Backend
 
-TypeScript backend for the CN Quickstart licensing application, running on Node.js with Elysia. Currently under development.
+Gives the provider's license offer to the [frontend](../frontend/README.md). It only reads: the user's wallet submits each purchase, so the backend has no key, no token and no login.
 
-The backend is organized around application features, shared HTTP infrastructure,
-and integrations with Canton Ledger API, PQS, and the Token Registry.
-
-Development uses the repository's shared TypeScript and Biome configuration.
-The existing [OpenAPI contract](../common/openapi.yaml) guides compatibility with
-the frontend during the port from Java.
-
-## Run through Quickstart
-
-Use `BACKEND=ts` from `quickstart/` to build and start the local Compose stack.
-
-```bash
-make start BACKEND=ts
-```
-
-Open the [Quickstart UI](http://app-provider.localhost:3000) or check
-[backend health through Nginx](http://app-provider.localhost:3000/api/health).
-Compose configures access to Canton, PQS, and the Token Registry from the local
-stack. See [Select the backend](../../README.md#select-the-backend) for how to
-stop this mode or switch to Java.
-
-## Local development
-
-Use the Node.js and pnpm versions that the repository pins, as the [setup guide](../../README.md#nodejs-and-pnpm) describes. Install dependencies from the repository root:
-
-```bash
-pnpm install --frozen-lockfile
-```
-
-With the Ledger running, create the backend configuration on first setup:
-
-```bash
-cd quickstart/backend-ts
-cp .env.example .env
-```
-
-Set `LEDGER_API_URL`, `LEDGER_API_USER_ID`, and `APP_PROVIDER_PARTY` in `.env` for your
-participant and onboarded App Provider. For shared-secret mode, set
-`APP_PROVIDER_BACKEND_USER_TOKEN` to the onboarding token. For OAuth2, set
-`AUTH_MODE=oauth2` and fill in the issuer and backend client credentials listed in the example.
-
-Supply the PQS PostgreSQL settings before starting. The database must already
-exist. Startup verifies the Ledger identity and database connection before opening HTTP.
-
-Set `TOKEN_REGISTRY_URL` to request license renewals. For a host process using
-the default LocalNet Scan proxy, use `http://scan.localhost:4000` and set
-`TOKEN_REGISTRY_ALLOW_HTTP=true`. Other plain HTTP endpoints need that setting too.
-
-PostgreSQL uses the Java backend's `POSTGRES_HOST`, `POSTGRES_PORT`,
-`POSTGRES_DATABASE`, `POSTGRES_USERNAME`, and `POSTGRES_PASSWORD` variables.
-Host, database, username, and password are required. Port defaults to `5432`.
-`POSTGRES_POOL_MAX` defaults to `10`, and `POSTGRES_CONNECTION_TIMEOUT_MS` defaults
-to `5000`. Both must be positive integers. Passwords are preserved verbatim.
-LocalNet uses plaintext by default. Set `PGSSLMODE=verify-full` to require TLS with certificate verification.
-The process closes HTTP requests before draining the pool on SIGINT or SIGTERM.
-
-Generate the bindings and start the backend with automatic restarts:
-
-```bash
-pnpm run codegen:daml
-pnpm run dev
-```
-
-To start without watching files:
-
-```bash
-pnpm run start
-```
-
-The server defaults to port `8081`. Set `PORT` to override it:
-
-```bash
-PORT=8082 pnpm run start
-```
-
-Stop either command with `Ctrl+C`.
-
-OAuth2 administrative bearers must match the configured issuer, audience and
-authorized client (`azp`). Set `AUTH_APP_PROVIDER_ADMIN_AUDIENCE` and
-`AUTH_APP_PROVIDER_ADMIN_CLIENT_ID` to override the deployment's
-`AUTH_APP_PROVIDER_AUDIENCE` and `AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID`.
-Quickstart defaults to `https://canton.network.global` and
-`app-provider-validator` for LocalNet onboarding.
-
-## Build and checks
-
-Run these commands from `quickstart/backend-ts`. Regenerate bindings after changing
-contracts before running tests or type checks:
-
-| Command | Purpose |
+| Route | Answer |
 | --- | --- |
-| `pnpm run codegen:daml` | Build licensing and generate Daml JS/TS bindings (requires DPM and Java). |
-| `pnpm run build` | Generate bindings and check types. Node.js runs the TypeScript source, so there is no bundle. |
-| `pnpm run test` | Run backend tests. |
-| `pnpm run typecheck` | Check TypeScript without generating files. |
-| `pnpm run lint` | Check lint rules, formatting, and imports with Biome. |
-| `pnpm run lint:fix` | Apply Biome's safe fixes. |
-| `pnpm run format` | Format files. |
-| `pnpm run format:check` | Check formatting without modifying files. |
+| `GET /offer` | The newest active `LicenseOffer` contract: its terms, the disclosure that lets another node use it, and the URL of the token registry. `404` when the provider has no offer. |
+| `GET /health` | `ok` when the offer query works. |
 
-## Docker
+Nginx serves both under `http://app-provider.localhost:3000/api/`.
 
-From `quickstart/backend-ts`, build the image using the repository root as context:
+The offer comes from PQS, which copies the contracts of the provider's node to PostgreSQL. PQS stores the disclosure only for the templates in `PQS_PIPELINE_FILTER_METADATA` ([`pqs.env`](../docker/modules/pqs/env/pqs.env)).
+
+## Settings
+
+| Variable | Use |
+| --- | --- |
+| `REGISTRY_URL` | Public URL of the token registry. The browser calls it, so it is not a container address. Required. |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | The PQS database. |
+| `PORT` | Port to listen on. The default is `8080`. |
+
+## Development
+
+With the stack running, start the backend on the host from this directory:
 
 ```bash
-docker build -f Dockerfile -t cn-quickstart-backend ../..
-docker run --rm --env-file .env -p 127.0.0.1:8081:8081 cn-quickstart-backend
+PORT=8090 REGISTRY_URL=http://scan.localhost:4000 PGHOST=localhost PGDATABASE=pqs-app-provider PGUSER=cnadmin PGPASSWORD=supersafe pnpm run start
 ```
 
-Use database, Ledger API, and OAuth issuer hostnames reachable from the container.
-On Docker Desktop, use `host.docker.internal` for services published on the host.
+To rebuild the container instead, run `make restart-backend` in `quickstart/`.
 
-The image runs the backend source with Node.js as an unprivileged user. Override the listening port with `-e PORT=<port>` and adjust the container port mapping accordingly.
-
-## Integration tests
-
-With Docker running, execute `pnpm run test:integration` from `quickstart/backend-ts`.
-It stops the current LocalNet, starts a fresh OAuth2 LocalNet, runs the ledger tests
-in a Node.js container, and cleans up afterward. Existing development volumes are preserved.
+Run the tests with `pnpm run test`, and check the types with `pnpm run typecheck`.

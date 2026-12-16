@@ -1,0 +1,204 @@
+-- Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+-- SPDX-License-Identifier: 0BSD
+
+module Licensing.Scripts.TestLicenseOffer where
+
+import Daml.Script
+
+import DA.Assert
+import DA.Text (isInfixOf)
+import DA.TextMap qualified as TextMap
+import DA.Time
+import Splice.Api.Token.MetadataV1
+import Splice.Testing.Registries.AmuletRegistryV2 qualified as AmuletRegistry
+import Splice.Testing.TokenStandard.WalletClientV2 qualified as WalletClient
+import Splice.Testing.Utils
+
+import Licensing.License
+import Licensing.LicenseOffer
+
+--------------------------------------------------------------------------------
+-- Shared helpers
+--------------------------------------------------------------------------------
+
+setupParties : () -> Script (AmuletRegistry.AmuletRegistry, Party, Party)
+setupParties () = do
+  registry <- AmuletRegistry.initialize AmuletRegistry.defaultAmuletRegistryConfig
+  user <- allocateParty "user"
+  provider <- allocateParty "provider"
+  _ <- AmuletRegistry.tapFaucet registry user 100.0
+  pure (registry, user, provider)
+
+plan : Text -> LicenseParams
+plan name = LicenseParams with meta = Metadata $ TextMap.fromList [("plan", name)]
+
+publishOffer : AmuletRegistry.AmuletRegistry -> Party -> Text -> Decimal -> Script (ContractId LicenseOffer)
+publishOffer registry provider planName fee = do
+  (allocationFactory, _, _) <- AmuletRegistry.getAllocationFactoryContext registry
+  (registryCid, _, _) <- AmuletRegistry.getExternalPartyFactoryContext registry
+  submit provider $ createCmd LicenseOffer with
+    provider
+    params = plan planName
+    fee
+    feeInstrumentId = registry.instrumentId
+    licenseDuration = days 30
+    allocationFactory
+    settlementFactory = toInterfaceContractId registryCid
+
+-- | Collect what a web page needs: the published offer, the registry context and the user's holdings.
+preparePayment
+  : AmuletRegistry.AmuletRegistry -> Party -> Party -> ContractId LicenseOffer -> Script (Disclosures', FeePayment)
+preparePayment registry provider user offerCid = do
+  offerDisclosure <- queryDisclosure' provider offerCid
+  (_, extraArgs, registryDisclosures) <- AmuletRegistry.getExternalPartyFactoryContext registry
+  inputHoldingCids <- WalletClient.listUnlockedHoldingCidsFor
+    (WalletClient.basicAccount user) user registry.instrumentId
+  pure
+    ( offerDisclosure <> registryDisclosures
+    , FeePayment with
+        inputHoldingCids
+        allocationExtraArgs = extraArgs
+        settlementExtraArgs = extraArgs
+    )
+
+buyLicense
+  : AmuletRegistry.AmuletRegistry -> Party -> Party -> ContractId LicenseOffer -> Script (ContractId License)
+buyLicense registry provider user offerCid = do
+  (disclosures, payment) <- preparePayment registry provider user offerCid
+  requestedAt <- getTime
+  submitWithDisclosures' user disclosures $ exerciseCmd offerCid LicenseOffer_Buy with
+    user
+    uuid = "00000000-0000-4000-8000-000000000020"
+    requestedAt
+    payment
+
+renewLicense
+  : AmuletRegistry.AmuletRegistry -> Party -> Party -> ContractId LicenseOffer -> ContractId License
+  -> Script (ContractId License)
+renewLicense registry provider user offerCid licenseCid = do
+  (disclosures, payment) <- preparePayment registry provider user offerCid
+  requestedAt <- getTime
+  submitWithDisclosures' user disclosures $ exerciseCmd offerCid LicenseOffer_Renew with
+    user
+    licenseCid
+    requestedAt
+    payment
+
+--------------------------------------------------------------------------------
+-- Tests
+--------------------------------------------------------------------------------
+
+-- | After the provider publishes the offer, only the user submits transactions.
+testUserBuysAndRenewsAlone : Script ()
+testUserBuysAndRenewsAlone = script do
+  (registry, user, provider) <- setupParties ()
+  offerCid <- publishOffer registry provider "basic" 20.0
+  start <- getTime
+
+  boughtCid <- buyLicense registry provider user offerCid
+  Some bought <- queryContractId provider boughtCid
+  bought.expiresAt === start `addRelTime` days 30
+  WalletClient.checkBalance provider registry.instrumentId 20.0
+
+  -- An early renewal keeps the remaining time.
+  passTime (hours 1)
+  renewedCid <- renewLicense registry provider user offerCid boughtCid
+  Some renewed <- queryContractId provider renewedCid
+  renewed === bought with expiresAt = start `addRelTime` days 60
+  queryContractId provider boughtCid >>= (=== None)
+
+  -- A renewal after expiry starts a new period and does not charge for the gap.
+  passTime (days 90)
+  resumedAt <- getTime
+  resumedCid <- renewLicense registry provider user offerCid renewedCid
+  Some resumed <- queryContractId provider resumedCid
+  resumed.expiresAt === resumedAt `addRelTime` days 30
+
+  WalletClient.checkBalance user registry.instrumentId 40.0
+  WalletClient.checkBalance provider registry.instrumentId 60.0
+
+-- | The user chooses `requestedAt`. A future time would give more license time for the same fee.
+--   Amulet has the same rule, so the message shows that the offer protects other instruments too.
+testFutureStartIsRejected : Script ()
+testFutureStartIsRejected = script do
+  (registry, user, provider) <- setupParties ()
+  offerCid <- publishOffer registry provider "basic" 20.0
+  (disclosures, payment) <- preparePayment registry provider user offerCid
+  now <- getTime
+  timeError <- submitWithError (actAs user <> discloseMany' disclosures) $
+    exerciseCmd offerCid LicenseOffer_Buy with
+      user
+      uuid = "00000000-0000-4000-8000-000000000020"
+      requestedAt = now `addRelTime` minutes 10
+      payment
+  case timeError of
+    FailureStatusError status ->
+      assertMsg "Expected the offer's requestedAt check" ("'LicenseOffer.requestedAt'" `isInfixOf` status.message)
+    _ -> fail ("Expected a requestedAt error, got " <> show timeError)
+
+-- | Two offers of one provider share its authority, so only the parameters keep the prices apart.
+testCheapOfferCannotRenewPremiumLicense : Script ()
+testCheapOfferCannotRenewPremiumLicense = script do
+  (registry, user, provider) <- setupParties ()
+  premiumOfferCid <- publishOffer registry provider "premium" 50.0
+  basicOfferCid <- publishOffer registry provider "basic" 1.0
+  premiumCid <- buyLicense registry provider user premiumOfferCid
+  (disclosures, payment) <- preparePayment registry provider user basicOfferCid
+  requestedAt <- getTime
+  submitWithDisclosuresMustFail' user disclosures $ exerciseCmd basicOfferCid LicenseOffer_Renew with
+    user
+    licenseCid = premiumCid
+    requestedAt
+    payment
+
+-- | Both choices need the authority of the license's own user, also when somebody else pays.
+testOtherPartyCannotActForUser : Script ()
+testOtherPartyCannotActForUser = script do
+  (registry, user, provider) <- setupParties ()
+  stranger <- allocateParty "stranger"
+  _ <- AmuletRegistry.tapFaucet registry stranger 100.0
+  offerCid <- publishOffer registry provider "basic" 20.0
+  licenseCid <- buyLicense registry provider user offerCid
+  licenseDisclosure <- queryDisclosure' provider licenseCid
+  (disclosures, payment) <- preparePayment registry provider stranger offerCid
+  requestedAt <- getTime
+  let expectUnauthorized command = do
+        result <- submitWithError (actAs stranger <> discloseMany' (disclosures <> licenseDisclosure)) command
+        case result of
+          AuthorizationError _ -> pure ()
+          _ -> fail ("Expected an authorization error, got " <> show result)
+  expectUnauthorized $ exerciseCmd offerCid LicenseOffer_Buy with
+    user
+    uuid = "00000000-0000-4000-8000-000000000021"
+    requestedAt
+    payment
+  expectUnauthorized $ exerciseCmd offerCid LicenseOffer_Renew with
+    user = stranger
+    licenseCid
+    requestedAt
+    payment
+
+-- | The license key is not unique on the ledger, so only the offer's own lookup stops a second purchase.
+testSameUuidCannotBuyTwice : Script ()
+testSameUuidCannotBuyTwice = script do
+  (registry, user, provider) <- setupParties ()
+  offerCid <- publishOffer registry provider "basic" 20.0
+  _ <- buyLicense registry provider user offerCid
+  (disclosures, payment) <- preparePayment registry provider user offerCid
+  requestedAt <- getTime
+  submitWithDisclosuresMustFail' user disclosures $ exerciseCmd offerCid LicenseOffer_Buy with
+    user
+    uuid = "00000000-0000-4000-8000-000000000020"
+    requestedAt
+    payment
+
+-- | An early expiry would take paid time from the user.
+testLicenseExpiresOnlyAfterItsEnd : Script ()
+testLicenseExpiresOnlyAfterItsEnd = script do
+  (registry, user, provider) <- setupParties ()
+  offerCid <- publishOffer registry provider "basic" 20.0
+  licenseCid <- buyLicense registry provider user offerCid
+  let expire = exerciseCmd licenseCid License_Expire with actor = provider; meta = emptyMetadata
+  submitMustFail provider expire
+  passTime (days 30)
+  submit provider expire

@@ -1,9 +1,10 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { defineConfig } from '@playwright/test';
 import * as dotenv from 'dotenv';
-
-const { PROVIDER_STORAGE } = require('./tests/global.ts');
 
 const envPath = path.resolve(__dirname, '.generated.env');
 if (!existsSync(envPath)) {
@@ -33,6 +34,9 @@ export default defineConfig({
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     browserName: 'chromium',
+    baseURL: 'http://app-provider.localhost:3000',
+    locale: 'en-US',
+    timezoneId: 'UTC',
     actionTimeout: 20_000,
     // default timeout for navigation/waitForNavigation
     navigationTimeout: 30_000,
@@ -40,25 +44,4 @@ export default defineConfig({
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'retain-on-failure',
   },
-
-  projects: [
-    {
-      name: 'login',
-      testMatch: '**/login.spec.ts',
-    },
-
-    {
-      name: 'workflow',
-      testMatch: '**/workflow.spec.ts',
-      dependencies: ['login'],
-    },
-    {
-      name: 'tenant-registrations',
-      testMatch: '**/tenant-registration.spec.ts',
-      dependencies: ['login'],
-      use: {
-        storageState: PROVIDER_STORAGE,
-      },
-    },
-  ],
 });

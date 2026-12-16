@@ -23,17 +23,15 @@ const cleaner = projectCleaner();
 afterEach(() => cleaner.cleanup());
 
 /**
- * Java backend with OAuth2, PQS for the App Provider only, and constraints on. `overrides` replaces fields.
+ * OAuth2, PQS for the App Provider only, and constraints on. `overrides` replaces fields.
  * Short `/m` and `/l` paths keep the expected argument lists readable.
  */
 function settingsWith(overrides: Partial<Settings> = {}): Settings {
   return {
-    backend: 'java',
     authMode: 'oauth2',
     partyHint: undefined,
     testMode: undefined,
     resourceConstraints: true,
-    debug: false,
     pqsAppUser: false,
     pqsSv: false,
     splice: '0.8.4',
@@ -66,7 +64,7 @@ const OAUTH2_ENV = repeated('--env-file', [
 
 describe('composeArgs', () => {
   test('lists files, env files, profiles, then constraint files, in merge order', () => {
-    expect(composeArgs(settingsWith({ debug: true, pqsAppUser: true, pqsSv: true }))).toEqual([
+    expect(composeArgs(settingsWith({ pqsAppUser: true, pqsSv: true }))).toEqual([
       ...repeated('-f', [
         'compose.yaml',
         '/l/compose.yaml',
@@ -74,8 +72,6 @@ describe('composeArgs', () => {
         '/m/keycloak/compose.yaml',
         '/m/splice-onboarding/compose.yaml',
         '/m/pqs/compose.yaml',
-        './docker/backend-service/compose.java.yaml',
-        './docker/backend-service/debug.yaml',
       ]),
       ...OAUTH2_ENV,
       ...repeated('--profile', [
@@ -93,12 +89,11 @@ describe('composeArgs', () => {
         '/m/keycloak/resource-constraints.yaml',
         '/m/splice-onboarding/resource-constraints.yaml',
         '/m/pqs/resource-constraints.yaml',
-        './docker/backend-service/resource-constraints.java.yaml',
       ]),
     ]);
   });
 
-  test('leaves out Keycloak, debug, optional PQS and constraints when they are off', () => {
+  test('leaves out Keycloak, optional PQS and constraints when they are off', () => {
     expect(
       composeArgs(settingsWith({ authMode: 'shared-secret', resourceConstraints: false })),
     ).toEqual([
@@ -108,7 +103,6 @@ describe('composeArgs', () => {
         '/m/localnet-overrides/compose.yaml',
         '/m/splice-onboarding/compose.yaml',
         '/m/pqs/compose.yaml',
-        './docker/backend-service/compose.java.yaml',
       ]),
       ...repeated('--env-file', [
         '.env',
@@ -134,37 +128,13 @@ describe('composeArgs', () => {
     );
   });
 
-  /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
-  test('loads only the TypeScript backend files, before user overrides', () => {
-    /** Enable debug so an accidental Java debugger override is visible in the result. */
-    const settings = settingsWith({ debug: true });
-    settings.backend = 'ts';
-    settings.extraComposeFiles = ['./mine.yaml'];
-    /** Compose applies these arguments in order, with later files taking precedence. */
-    const args = composeArgs(settings);
-    const override = './docker/backend-service/compose.ts.yaml';
-    expect(args).toContain(override);
-    expect(args.indexOf(override)).toBeGreaterThan(
-      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
-    );
-    expect(args.indexOf(override)).toBeLessThan(args.indexOf('./mine.yaml'));
-    expect(args).not.toContain('./docker/backend-service/debug.yaml');
-    expect(args).not.toContain('./docker/backend-service/compose.java.yaml');
-    expect(args).toContain('./docker/backend-service/resource-constraints.ts.yaml');
-    expect(args).not.toContain('./docker/backend-service/resource-constraints.java.yaml');
-    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
-    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
-  });
-
   test('appends extra files after the built-in lists', () => {
     const settings = settingsWith({ authMode: 'shared-secret', resourceConstraints: false });
     settings.extraComposeFiles = ['./mine.yaml'];
     settings.extraEnvFiles = ['./mine.env'];
     const args = composeArgs(settings);
     expect(args.indexOf('./mine.yaml')).toBeGreaterThan(
-      args.indexOf('./docker/backend-service/debug.yaml') === -1
-        ? args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`)
-        : args.indexOf('./docker/backend-service/debug.yaml'),
+      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
     );
     expect(args.indexOf('./mine.yaml')).toBeLessThan(args.indexOf('--env-file'));
     expect(args.indexOf('./mine.env')).toBeGreaterThan(
@@ -201,33 +171,6 @@ describe('composeEnv', () => {
     expect(env.LOCALNET_DIR).toBe('/work/quickstart/docker/modules/localnet');
   });
 
-  test('keeps TEST_* identity variables that are not in the env files', () => {
-    /** Checkout whose files define TEST_MODE and leave the request tag to the process. */
-    const project = {
-      dir: '/work/quickstart',
-      fileEnv: new Map([['TEST_MODE', 'on']]),
-      fileKeys: new Set(['TEST_MODE']),
-      hasEnvLocal: true,
-      settings: settingsWith(),
-    } satisfies Project;
-    /** Child environment. The non-empty TEST_MODE override stays; the other Playwright keys stay too. */
-    const env = composeEnv(
-      {
-        TEST_MODE: 'off',
-        TEST_UNIQUE_REQUEST_TAG: 'tag-1',
-        TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME: 'alice',
-        TEST_AUTH_APP_USER_WALLET_ADMIN_USER_ID: 'id-1',
-        TEST_APP_USER_PARTY: 'party-1',
-      },
-      project,
-    );
-    expect(env.TEST_MODE).toBe('off');
-    expect(env.TEST_UNIQUE_REQUEST_TAG).toBe('tag-1');
-    expect(env.TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME).toBe('alice');
-    expect(env.TEST_AUTH_APP_USER_WALLET_ADMIN_USER_ID).toBe('id-1');
-    expect(env.TEST_APP_USER_PARTY).toBe('party-1');
-  });
-
   test('drops an empty shell value so Compose reads the env file', () => {
     /** Checkout whose AUTH_MODE is set in a file and blank in the shell. */
     const project = {
@@ -241,7 +184,7 @@ describe('composeEnv', () => {
   });
 });
 
-describe('composeArgs shell and install request', () => {
+describe('composeArgs shell', () => {
   test('the shell uses its own Compose file and env file, with no profiles or constraints', () => {
     expect(composeArgs(settingsWith(), { stack: 'daml-shell' })).toEqual([
       '-f',
@@ -249,14 +192,6 @@ describe('composeArgs shell and install request', () => {
       ...OAUTH2_ENV,
       '--env-file',
       '/m/daml-shell/compose.env',
-    ]);
-  });
-
-  test('the install request uses its own Compose file and the shared env files', () => {
-    expect(composeArgs(settingsWith(), { stack: 'install-request' })).toEqual([
-      '-f',
-      'docker/create-app-install-request/compose.yaml',
-      ...OAUTH2_ENV,
     ]);
   });
 
@@ -461,26 +396,6 @@ describe('composeExisting', () => {
     ]);
   });
 
-  test('uses the install-request project name for that stack', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
-    const { context, fake } = existingContext(dir);
-    expect(
-      await composeExisting(context, readProject(dir, {}), ['down', '-v'], {
-        stack: 'install-request',
-        constraints: false,
-      }),
-    ).toBe(0);
-    expect(fake.calls[0]?.cmd).toEqual([
-      'docker',
-      'compose',
-      '-p',
-      'create-app-install-request',
-      'down',
-      '-v',
-    ]);
-  });
-
   test('uses the full file list without fetching when the cache exists but its patches changed', async () => {
     /** Checkout with a warm cache and a patch it was not built with. */
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
@@ -502,9 +417,6 @@ describe('composeProjectName', () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
     const project = readProject(dir, {});
     expect(composeProjectName(project)).toBe('quickstart');
-    expect(composeProjectName(project, { stack: 'install-request' })).toBe(
-      'create-app-install-request',
-    );
     expect(composeProjectName(project, { stack: 'daml-shell' })).toBe('daml-shell');
   });
 
@@ -521,9 +433,7 @@ describe('composeProjectName', () => {
       'AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n',
     );
     expect(composeProjectName(readProject(dir, {}))).toBe('fromlocal');
-    expect(composeProjectName(readProject(dir, {}), { stack: 'install-request' })).toBe(
-      'fromlocal',
-    );
+    expect(composeProjectName(readProject(dir, {}), { stack: 'daml-shell' })).toBe('fromlocal');
     expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
       'fromshell',
     );

@@ -98,7 +98,6 @@ export function rewriteEnvAssignment(text: string, key: string, value: string): 
 /**
  * Point the checkout at the Splice version published for `network`.
  * Writes `sdk-version` in every `daml.yaml` under `daml/` and `SPLICE_VERSION` in `.env`.
- * `DAML_RUNTIME_VERSION` is left as it is, because it is the ledger API proto version.
  * `--dry-run` prints the same lines and writes nothing.
  */
 export async function runVersionsSync(ctx: CommandContext, options: SyncOptions): Promise<number> {
@@ -135,9 +134,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
     await rewriteLocalnetPin(ctx, project.dir, localnetRow.sha, nextLocalnetSha);
   }
   await rewriteSpliceVersion(ctx, project.dir, published.version);
-  /** Proto pin. Reported so a person can decide whether it should move too. */
-  const runtime = project.fileEnv.get('DAML_RUNTIME_VERSION');
-  if (runtime !== undefined) ctx.io.note(`DAML_RUNTIME_VERSION stays ${runtime}\n`);
   if (options.copy) {
     /** Copy status. The sibling was checked above, before the manifests were written. */
     const copied = await copyFromSplice(ctx, project.dir);

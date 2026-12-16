@@ -125,8 +125,7 @@ function confirm(io: PromptIo, name: string, value: string) {
 function testModeCaution(): string {
   return [
     warn('! Test mode is not for production.'),
-    aside('The backend reads the party id from the token, so each test run'),
-    aside('gets its own AppUser party.'),
+    aside('It writes credentials of the App User to integration-test/.generated.env.'),
   ].join('\n');
 }
 

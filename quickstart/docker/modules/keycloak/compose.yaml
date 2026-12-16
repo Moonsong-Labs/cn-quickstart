@@ -33,8 +33,7 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
-    # Workaround limitation of using localhost subdomains in QS. It is used only in backend-service
-    # to configure frontend facing client otherwise the configuration would be quite difficult.
+    # The discovery document of Keycloak names this host, and the validators get their tokens there.
     networks:
       default:
         aliases:

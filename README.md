@@ -38,7 +38,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. You also need `make`. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `make build` runs Gradle and `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
+Install these tools on the host before the first build. You also need `make`. CI installs the same Node.js and pnpm versions and dpm, and `make build` runs `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix install. The toolchain for this repository is the host install below.
 
@@ -64,15 +64,7 @@ The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong en
 
 ### JDK 21
 
-Install a JDK 21 on the host and put `java` on `PATH`. CI installs Eclipse Temurin 21. `make build` runs `./gradlew` on the host. The wrapper is Gradle 8.8 (`quickstart/gradle/wrapper/gradle-wrapper.properties`), which runs on JDK 21 and JDK 22. `qs doctor` runs `java -version` and warns when Java is missing or the major version is outside that range.
-
-When `JAVA_HOME` is set, point it at this JDK. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise looks up `java` on `PATH`.
-
-Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>.
-
-```bash
-java -version
-```
+Only the Daml tests (`make test`) need Java, because `dpm test` runs Daml Script on it. To run them, install a JDK 21 and put `java` on `PATH`. Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>. `qs doctor` warns when Java is missing.
 
 ### dpm
 
@@ -98,7 +90,7 @@ From `quickstart/`, with `node` and `pnpm` already on `PATH`:
 make check-docker
 ```
 
-That target installs the workspace with pnpm, then runs `qs doctor` through `node` (`quickstart/Makefile`). Without `node` and `pnpm` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing dpm or JDK is a warning, and `make build` needs both.
+That target installs the workspace with pnpm, then runs `qs doctor` through `node` (`quickstart/Makefile`). Without `node` and `pnpm` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing dpm or JDK is a warning. `make build` needs dpm, and `make test` also needs the JDK.
 
 ## Quickstart
 
@@ -131,26 +123,20 @@ An assistant helps set up deployment when running `make start` for the first tim
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `make setup`.
 
-### Select the backend
+### Buy a license
 
-Quickstart runs the Java backend by default. To run the TypeScript backend with Node.js instead, add this line to `quickstart/.env.local`, which `make setup` creates, and run `make start`:
+Open [http://app-provider.localhost:3000](http://app-provider.localhost:3000). The page sells one license offer and has no login: you connect a wallet, and you approve each payment there.
 
-```bash
-BACKEND=ts
-```
+You need a wallet that implements [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) and uses the App User's node at `http://localhost:2975`. LocalNet does not include one. The Splice wallet UI at `wallet.localhost` does not implement CIP-0103, but you can use it to add test coins to the App User. `make integration-test` buys and renews a license with a test wallet.
 
-Every later command, such as `make restart-backend` or `make build`, then uses the same backend. You can also pass it for one command, as in `make start BACKEND=ts`, but a later command without it goes back to Java. `make start` and `make restart-backend` print the backend they use.
+Four parts make the sale work:
 
-The frontend URL is [http://app-provider.localhost:3000](http://app-provider.localhost:3000) with either backend. To check which backend is running:
+- The `LicenseOffer` contract holds the provider's price and terms. The provider signs it once, and any user who pays the fee can then buy or renew a license. The provider does not approve each sale.
+- [`docker/license-offer/publish.sh`](quickstart/docker/license-offer/publish.sh) creates the offer when the stack starts. To change the price, edit the values at the top of the script and restart.
+- The [backend](quickstart/backend-ts/README.md) gives the offer to the page. It only reads, and it holds no key or token of the provider.
+- The [page](quickstart/frontend/README.md) prepares the payment, and the user's wallet signs and submits it.
 
-```bash
-docker inspect --format '{{index .Config.Labels "quickstart.backend"}}' backend-service
-curl -fsS http://app-provider.localhost:3000/api/feature-flags
-```
-
-`docker inspect` prints the `quickstart.backend` label of the backend container, `java` or `ts`. It prints nothing for a container started before the label existed; `make stop` and `make start` replace it. `curl` succeeds once the backend answers through Nginx, and prints the auth mode, for example `{"authMode":"oauth2"}`. Both backends serve it without a login.
-
-To switch, run `make stop`, change `BACKEND`, then `make start`. `make stop` keeps the LocalNet volumes. `make start` refuses to start one backend while the other one's container exists.
+Each start adds a new offer, and the page sells the newest one. A user who kept an older offer can still buy at its price until the provider archives that contract.
 
 ## Featured App Rewards
 
@@ -196,11 +182,9 @@ This project builds and runs with these versions:
 | Component | Version | Pinned in |
 |---|---|---|
 | Splice (the LocalNet images and files) | `0.10.6` | `SPLICE_VERSION` in `quickstart/.env` and the matching commit in `quickstart/links.csv` |
-| Canton ledger API (the libraries the Java backend builds against) | `3.7.7` | `DAML_RUNTIME_VERSION` in `quickstart/.env` |
 | Daml SDK | `3.7.6` | `sdk-version` in each `daml.yaml`, `nix/dpm.nix` and `.github/actions/setup/install-dpm/install-dpm.sh` |
 | PQS | `3.7.5` | `PQS_VERSION` in `quickstart/.env` and `quickstart/docker/modules/devnet/compose.env` |
 | daml-shell | `3.7.1` | `SHELL_VERSION` in `quickstart/docker/modules/daml-shell/compose.env` |
-| Java codegen (transcode) | `3.7.2` | `transcode` in `quickstart/buildSrc/src/main/kotlin/Dependencies.kt` |
 
 These follow DevNet.
 These can still differ from the versions running on DevNet, TestNet and MainNet.
@@ -212,8 +196,6 @@ If a container fails to start, there are a few things to try:
 
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
 - Start fresh with `make clean-all` and then manually delete all Docker images and volumes.
-
-**Note**: `make build` runs Gradle on the host, so the host needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
 
 If you need assistance, please follow these directions to gather the log information needed for debugging:
 1. `make setup`             # optional
@@ -254,7 +236,7 @@ After starting the application with `make start` you can access the following UI
 
 - **Application user frontend**
   - **URL**: [http://app-provider.localhost:3000](http://app-provider.localhost:3000)
-  - **Description**: The main web interface of the application.
+  - **Description**: The page that sells the license. See [Buy a license](#buy-a-license).
 
 - **App user wallet UI**
   - **URL**: [http://wallet.localhost:2000](http://wallet.localhost:2000)
@@ -289,9 +271,9 @@ Transfer Factory: `http://scan.localhost:4000/registry/transfer-instruction/v1/t
 ## Exploring Quickstart Docker Compose
 
 Before exploring advanced topics, we recommend familiarizing yourself with the core components of the Licensing Model Workflow within Quickstart. 
-In particular, the implementation of the `backend-service` serves as an excellent entry point.
+[Buy a license](#buy-a-license) lists its parts.
 
-If you have already explored the Quickstart web UI and would now like to understand how the Quickstart Docker Compose configuration is orchestrated, start by running a simple setup using `make setup` with OAuth2 disabled. Then, execute the following command to inspect the resolved configuration for the backend service:
+If you have already explored the Quickstart web UI and would now like to understand how the Quickstart Docker Compose configuration is orchestrated, execute the following command to inspect the resolved configuration for the backend service:
 
 ```bash
 make compose-config | tail -n +2 | yq eval '.services.backend-service'
@@ -300,65 +282,37 @@ make compose-config | tail -n +2 | yq eval '.services.backend-service'
 This command outputs a configuration similar to the example below:
 
 ```yaml
-command:
-  - /app/start.sh
+build:
+  context: /repositories/cn-quickstart
+  dockerfile: quickstart/backend-ts/Dockerfile
 container_name: backend-service
 depends_on:
   pqs-app-provider:
     condition: service_started
     required: true
-  splice-onboarding:
-    condition: service_healthy
-    required: true
 environment:
-  _JAVA_OPTIONS: -XX:-UseCompressedOops -Xms512m -Xmx700m
-  AUTH_APP_PROVIDER_BACKEND_USER_NAME: app-provider-backend
-  BACKEND_PORT: "8080"
-  LEDGER_HOST: canton
-  LEDGER_PORT: "3901"
-  POSTGRES_DATABASE: pqs-app-provider
-  POSTGRES_HOST: postgres
-  POSTGRES_PASSWORD: supersafe
-  POSTGRES_PORT: "5432"
-  POSTGRES_USERNAME: cnadmin
-  SPRING_PROFILES_ACTIVE: shared-secret
-  VALIDATOR_URI: http://splice:3903/api/validator
-image: eclipse-temurin:17.0.12_7-jdk
-labels:
-  description: 'Backend service supporting the Quickstart Licensing workflow. Note: The APP_PROVIDER_PARTY environment variable is dynamically resolved at runtime before the main process is initiated.'
-mem_limit: "1073741824"
+  PGDATABASE: pqs-app-provider
+  PGHOST: postgres
+  PGPASSWORD: supersafe
+  PGPORT: "5432"
+  PGUSER: cnadmin
+  PORT: "8080"
+  REGISTRY_URL: http://scan.localhost:4000
+healthcheck:
+  # ...
+image: quickstart-backend:local
+init: true
 networks:
   default: null
 ports:
   - mode: ingress
+    host_ip: 127.0.0.1
     target: 8080
     published: "8080"
     protocol: tcp
-volumes:
-  - type: bind
-    source: /repositories/cn-quickstart/quickstart/backend/build/distributions/backend.tar
-    target: /backend.tar
-    bind:
-      create_host_path: true
-  - type: bind
-    source: /repositories/cn-quickstart/quickstart/docker/backend-service/start.sh
-    target: /app/start.sh
-    bind:
-      create_host_path: true
-  - type: volume
-    source: onboarding
-    target: /onboarding
-    volume: {}
-working_dir: /app
 ```
 
 This configuration demonstrates how the `backend-service` relies on the Quickstart-provided infrastructure. Quickstart automates much of the local environment setup for LocalNet, allowing you to prioritize application development. As you progress toward deployment and explore cloud orchestration, a deeper grasp of service configuration is invaluable. For now, consider these services a ready-to-use infrastructure foundation.
-
-Then explore `register-app-user-tenant`, the service that registers AppUser tenants to the `backend-service`. This allows end users from the AppUser organization to log in and quickly start the web UI. That, in turn, ties the AppUser Identity Provider to the AppUser primary party ID. If the end user is logged in through this Identity Provider, the user can then act as the AppUser primary party. The `register-app-user-tenant` service utilizes functionality provided by the `splice-onboarding` module to make the task as simple as possible.
-
-This step can also be performed manually through the web UI if you log in to Quickstart as `app-provider` and navigate to the tenants tab. At that tab, you can also see a list of registered tenants and verify that the `AppUser` tenant was automatically pre-registered for you by `register-app-user-tenant`.
-
-Once you run `make create-app-install-request`, the `docker/create-app-install-request` service executes a script that initiates the Licensing workflow on behalf of the `app-user`. This script leverages the capabilities of the `splice-onboarding` module to streamline the process. In a production environment, the initial Licensing workflow step would be executed by submitting a command to the AppUser Participant Node, potentially supported by a dedicated web UI within the AppUser infrastructure.
 
 ### Authorization
 
@@ -368,25 +322,19 @@ Quickstart support to different authorization modes:
 See Splice LocalNet documentation for the shared-secret mode which is default Splice LocalNet auth mode.
 
 #### OAuth2 mode - keycloak setup
-To perform operations such as creating AppInstallRequest and renewing License, users must be authenticated and authorized. 
-The endpoints that perform these operations are protected by OAuth2 Authorization Code Grant Flow. 
-GRPC communication between the backend service and participant is secured by OAuth2 Client Credentials Flow.
+The app itself has no login. OAuth2 protects the nodes: the wallets, the validators, PQS, and the onboarding scripts log in to use them.
 
 In OAuth2 mode, Quickstart starts a local multi-tenant instance of [keycloak](https://www.keycloak.org/).
- Two registered tenants are `AppProvider` and `AppUser`. Tenants have pre-configured users `app-provider` and `app-user`, as well as clients needed for validator, wallet, pqs, frontend, and backend service. Pre-configured users, clients, and realms are imported from the `docker/compose/modules/keycloak/conf/data` folder on Keycloak startup. The configuration in that folder is exported from the Keycloak instance after manual configuration via [Keycloak Administration Console](http://keycloak.localhost:8082/admin/master/console/) by running commands
+ Two registered tenants are `AppProvider` and `AppUser`. Tenants have pre-configured users `app-provider` and `app-user`, as well as clients needed for validator, wallet, and pqs. Pre-configured users, clients, and realms are imported from the `docker/compose/modules/keycloak/conf/data` folder on Keycloak startup. The configuration in that folder is exported from the Keycloak instance after manual configuration via [Keycloak Administration Console](http://keycloak.localhost:8082/admin/master/console/) by running commands
 ```
 /opt/keycloak/bin/kc.sh export --dir=/opt/keycloak/data/import --realm AppUser --optimized
 /opt/keycloak/bin/kc.sh export --dir=/opt/keycloak/data/import --realm AppProvider --optimized
 ```
-Pre-configured users, clients and realms are used directly in Quickstart components and via environment variables. Each component, module or backend-service refers to the pre-configured values in its environment variables. e.g. `docker/modules/keycloak/env/app-provider/on/oauth2.env`, `docker/backend-service/onboarding/env/oauth2.env`
-
-#### Backend service tenant registration
-Only the end users from an organization registered using endpoint `http://backend-service:${BACKEND_PORT}/admin/tenant-registrations` can log into the Quickstart web UI. 
-The `AppUser` organization is registered on the Quickstart startup by calling the registration script in the `register-app-user-tenant` Docker container.
+Pre-configured users, clients and realms are used directly in Quickstart components and via environment variables. Each component or module refers to the pre-configured values in its environment variables, for example `docker/modules/keycloak/env/app-provider/on/oauth2.env`.
 
 # Port mappings
 
-Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the JVM debug port, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
+Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
 
 ## Web UIs
 
@@ -402,8 +350,7 @@ Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the 
 
 | Service | Port | Description |
 |---------|------|-------------|
-| Backend Service | 8080 | Spring Boot backend for Licensing workflow |
-| Backend Debug (JVM) | 5005 | Remote JVM debugging (when `DEBUG_ENABLED=true`) |
+| Backend Service | 8080 | Returns the license offer |
 
 ## Canton Participant Ledger API
 
@@ -500,14 +447,14 @@ For example:
 
 ```yaml
 splice-onboarding:
-  env_file:
-    - ./docker/backend-service/onboarding/env/${AUTH_MODE}.env
+  environment:
+    - OFFER_LEDGER=canton:3${PARTICIPANT_JSON_API_PORT_SUFFIX}
   volumes:
-    - ./docker/backend-service/onboarding/onboarding.sh:/app/scripts/on/backend-service.sh
+    - ./docker/license-offer/publish.sh:/app/scripts/on/license-offer.sh
     - ./daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar:/canton/dars/quickstart-licensing-0.0.1.dar
 ```
 
-Developers may want to leverage the `splice-onboarding` module to execute custom onboarding scripts once all dependent services are operational (for instance, the `register-app-user-tenant` script) or to initialize specific workflows (such as scripts defined in `/docker/create-app-install-request/compose.yaml`).
+Developers may want to leverage the `splice-onboarding` module to execute custom onboarding scripts once all dependent services are operational. For example, `docker/license-offer/publish.sh` creates the license offer.
 
 By integrating this approach, developers can leverage prepopulated environment variables, such as `APP_PROVIDER_PARTY` and other authentication-related settings, while also accessing a suite of tools bundled with the `splice-onboarding` container. 
 These tools, including utilities like curl, jq, and jwt-cli, together with an library of shell functions found in `docker/modules/splice-onboarding/docker/utils.sh` that demonstrate on how to utilize JSON Ledger API HTTP endpoints effectively. 
@@ -563,17 +510,15 @@ In the Docker container environment files, you can reference variables defined i
 
 ### Dynamic Configuration
 
-In certain situations, it is necessary to share runtime information between services. For instance, in the case of the `backend-service`, the environment variable `APP_PROVIDER_PARTY` is mandatory. In a production-like environment, this information would typically be provided manually by a system administrator. The party ID becomes available only after the complete initialization of Canton/Splice. To automate this process, one might consider retrieving the party ID by querying the JSON Ledger API HTTP endpoint; however, adding extra environment variables to support JWT token retrieval for this purpose could clutter the backend service configuration.
+In certain situations, it is necessary to share runtime information between services. For instance, in shared-secret mode PQS needs a token for its own ledger user, and `splice-onboarding` creates that user only after the network starts.
 
-A preferable solution is to leverage the existing `splice-onboarding` service, which already possesses the appropriate environment and tools to perform this task. By mounting a custom script into the splice-onboarding container (for example, mapping `./docker/backend-service/onboarding/onboarding.sh` to `/app/scripts/on/backend-service.sh`), the splice-onboarding service executes the script (or any script located in the `/app/scripts/on/` directory) at the conclusion of its initialization routine.
-
-Within the script, the acquired information can be shared with the backend service as follows:
+Mount a script into the `/app/scripts/on/` directory of the `splice-onboarding` service, and the service runs it at the end of its initialization. The script can share a value with another service as follows, from `docker/modules/pqs/onboarding/app-provider/env.sh`:
 ```
-  share_file "backend-service/on/backend-service.sh" <<EOF
-  export APP_PROVIDER_PARTY=${APP_PROVIDER_PARTY}
+  share_file "app-provider-pqs.conf" <<EOF
+  pipeline.oauth.accessToken="${APP_PROVIDER_PQS_USER_TOKEN}"
 EOF
 ```
-In this context, `share_file` is a utility function that writes the provided content (the second argument) to the specified file (the first argument) on the shared volume `onboarding`. This volume is also mounted in the `backend-service`, and the startup script (docker/backend-service/start.sh) sources the newly shared script prior to executing the main command of the backend service, thereby ensuring that the `APP_PROVIDER_PARTY` environment variable is available to the service.
+In this context, `share_file` is a utility function that writes the provided content to the specified file on the shared volume `onboarding`. PQS also mounts this volume, and its `PQS_CONFIG` variable names the file.
 
 ## Local Development
 
@@ -598,8 +543,6 @@ make vite-dev
 ```
 Open the app at: http://app-provider.localhost:5173
 
-Note: Use the same host/port so OAuth redirects (Keycloak) continue to work.
-
 #### Debugging in VS Code
 Create or update quickstart/frontend/.vscode/launch.json with:
 
@@ -618,7 +561,7 @@ Create or update quickstart/frontend/.vscode/launch.json with:
 }
 ```
 
-This launches Chrome against the Vite server and maps breakpoints to your source files. If you change user sessions (login/logout) or Keycloak redirects occur, reload the page so VS Code can resolve sources.
+This launches Chrome against the Vite server and maps breakpoints to your source files.
 
 ### Backend service
 
@@ -627,22 +570,7 @@ Run:
 ```bash
 make restart-backend
 ```
-This target restarts the backend, handles dependent services (e.g., register-app-user-tenant), and rebuilds the service if needed.
-
-#### Debug backend service
-Enable remote JVM debugging by setting:
-```bash
-export DEBUG_ENABLED=true
-make restart-backend
-```
-This opens port 5005. Use the following JVM agent options for your remote debugger:
-```
--agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
-```
-Configure your IDE (IntelliJ, VS Code) to attach to port 5005 for step-through debugging.
-
-Example in IntelliJ Idea
-![remote-debug-settings](sdk/docs/images/remote-debug-settings.png)
+This target rebuilds the backend image and recreates the container.
 
 ### Viewing logs
 For interactive local log inspection we recommend lnav (https://lnav.org/). Install the Canton log format and use it to view ``*.clog`` files. Example Canton lnav format definition:

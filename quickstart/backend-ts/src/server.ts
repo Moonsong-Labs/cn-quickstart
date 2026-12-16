@@ -1,79 +1,20 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
+import { Pool } from 'pg';
 import { serve } from 'srvx';
-import { createApplication } from './bootstrap.ts';
+import { createApp } from './app.ts';
 
-/** Marks configuration, authentication, or listener startup failures as unsuccessful exits. */
-const STARTUP_FAILURE_EXIT_CODE = 1;
+const { PORT = '8080', REGISTRY_URL } = process.env;
+if (!REGISTRY_URL) throw new Error('REGISTRY_URL is required');
 
-/** Allows 30 seconds for configuration, authentication, and listener startup together. */
-const BACKEND_STARTUP_TIMEOUT_MS = 30_000;
+// pg reads the connection from PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD.
+const pqs = new Pool({ connectionTimeoutMillis: 5_000, statement_timeout: 10_000 });
+// Without a listener, a lost idle connection ends the process.
+pqs.on('error', (error) => console.error('PQS connection failed:', error.message));
 
-/** Lets in-flight requests finish on shutdown, well inside the 10 second `docker stop` timeout. */
-const SHUTDOWN_GRACE_MS = 5_000;
-
-/** Authenticates against the Ledger before listening and registers orderly shutdown handlers. */
-async function main() {
-  const { app, config, pqs } = await createApplication();
-  // srvx directly, not `app.listen`, so a listen error such as EADDRINUSE rejects `ready()`.
-  // The hostname keeps srvx from reading `HOST`. `shutdown` alone handles the signals.
-  const server = serve({
-    fetch: (request) => app.fetch(request),
-    hostname: '0.0.0.0',
-    port: config.port,
-    // Without a limit, Node reads a body of any size into memory, before the auth hooks run.
-    maxRequestBodySize: 1024 * 1024,
-    silent: true,
-    gracefulShutdown: false,
-  });
-  try {
-    await server.ready();
-  } catch (error) {
-    await pqs.end();
-    throw error;
-  }
-  let stopping = false;
-  async function shutdown(signal: 'SIGTERM' | 'SIGINT') {
-    if (stopping) return;
-    stopping = true;
-    console.info(`Received ${signal}, shutting down`);
-    let exitCode = 0;
-    try {
-      // Node's close() waits even for a connection that never sent a request.
-      const forceClose = setTimeout(() => void server.close(true), SHUTDOWN_GRACE_MS);
-      try {
-        await server.close();
-      } finally {
-        clearTimeout(forceClose);
-        await pqs.end();
-      }
-    } catch {
-      console.error('Backend shutdown failed');
-      exitCode = 1;
-    }
-    process.exit(exitCode);
-  }
-
-  process.on('SIGTERM', () => {
-    void shutdown('SIGTERM');
-  });
-  process.on('SIGINT', () => {
-    void shutdown('SIGINT');
-  });
-
-  console.info(`Backend listening on port ${config.port}`);
-}
-
-/** Forces exit on stalled startup so pending SDK connections cannot keep the process alive. */
-const startupTimer = setTimeout(() => {
-  console.error('Backend startup timed out');
-  process.exit(STARTUP_FAILURE_EXIT_CODE);
-}, BACKEND_STARTUP_TIMEOUT_MS);
-
-try {
-  await main();
-} catch (error) {
-  // SDK causes may include request credentials; only report the startup message.
-  console.error(error instanceof Error ? error.message : 'Backend startup failed');
-  process.exitCode = STARTUP_FAILURE_EXIT_CODE;
-} finally {
-  clearTimeout(startupTimer);
-}
+await serve({
+  fetch: createApp(pqs, REGISTRY_URL).fetch,
+  hostname: '0.0.0.0',
+  port: Number(PORT),
+}).ready();

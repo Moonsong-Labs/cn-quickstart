@@ -1,1 +1,0 @@
-[token-metadata-v1.yaml](token-metadata-v1.yaml) comes from the [Splice Token Standard repository](https://github.com/hyperledger-labs/splice/blob/cc35906236f2eb67841301a89e9467d428f6d28f/token-standard/splice-api-token-metadata-v1/openapi/token-metadata-v1.yaml).

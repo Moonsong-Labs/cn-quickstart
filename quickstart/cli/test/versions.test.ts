@@ -95,12 +95,9 @@ describe('runVersionsSync', () => {
     );
   });
 
-  test('rewrites manifests, SPLICE_VERSION, and links.csv and leaves the proto pin', async () => {
+  test('rewrites manifests, SPLICE_VERSION, and links.csv', async () => {
     const dir = await tempProject(cleaner.dirs);
-    await writeFile(
-      join(dir, '.env'),
-      'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\nDAML_RUNTIME_VERSION=3.5.14\n',
-    );
+    await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
     await mkdir(join(dir, 'daml', 'licensing', '.daml'), { recursive: true });
     await mkdir(join(dir, 'daml', 'other'), { recursive: true });
     await writeFile(join(dir, 'daml', 'licensing', '.daml', 'daml.yaml'), 'sdk-version: 9\n');
@@ -130,12 +127,11 @@ describe('runVersionsSync', () => {
       'sdk-version: 9\n',
     );
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(
-      'SPLICE_VERSION=0.9.3\nDOCKER_NETWORK=quickstart\nDAML_RUNTIME_VERSION=3.5.14\n',
+      'SPLICE_VERSION=0.9.3\nDOCKER_NETWORK=quickstart\n',
     );
     expect(await readFile(join(dir, 'links.csv'), 'utf8')).toContain(
       `${TEST_LOCALNET_REPO},${BUMPED_SHA},cluster/compose/localnet,.cache`,
     );
-    expect(io.noted()).toContain('DAML_RUNTIME_VERSION stays 3.5.14');
     expect(io.noted()).toContain('migration 4');
     expect(io.noted()).toContain(`links.csv: localnet ${TEST_LOCALNET_SHA} -> ${BUMPED_SHA}`);
     expect(io.noted()).not.toContain('Run qs vendor localnet');
