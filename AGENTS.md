@@ -50,7 +50,7 @@ Details: [LocalNet](https://docs.canton.network/sdks-tools/development-tools/loc
 
 ## Versions
 
-`quickstart/.env` pins Splice `0.10.3` (`SPLICE_VERSION`, the LocalNet images). Each `daml.yaml` and the dpm install pin Daml SDK `3.7.3`. The PQS image is `3.7.2` and the daml-shell image is `3.7.0`. These pins follow DevNet and can differ from TestNet and MainNet; check the Version Compatibility Dashboard before deploying there.
+The [Versions](README.md#versions) table in `README.md` lists each pinned version and the file that pins it. These pins follow DevNet and can differ from TestNet and MainNet; check the Version Compatibility Dashboard before deploying there.
 
 ## Changing this repository
 
