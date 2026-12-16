@@ -1,5 +1,6 @@
 import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { t, ValidationError } from 'elysia';
+import type { AuthorizationFailure } from '../../auth/route-authorization.ts';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
 import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { TenantRegistrationError } from '../../modules/tenants/index.ts';
@@ -15,6 +16,13 @@ export function actionProblem(status: number, message: string) {
   const response = problem(status, message);
   response.headers.set('cache-control', 'no-store');
   return response;
+}
+
+/** Maps caller resolution failures to the action response format. */
+export function actionAuthorizationProblem(failure: AuthorizationFailure) {
+  return failure.kind === 'unauthenticated'
+    ? actionProblem(401, 'Unauthorized')
+    : actionProblem(403, 'Forbidden');
 }
 
 /**

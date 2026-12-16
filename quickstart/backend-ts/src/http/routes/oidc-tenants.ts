@@ -1,5 +1,6 @@
 import { Elysia, t } from 'elysia';
 import type { Configuration } from 'openid-client';
+import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { ApplicationConfig } from '../../config/application.ts';
 import {
   assertOidcTenantAvailable,
@@ -8,6 +9,7 @@ import {
   validateOidcTenant,
 } from '../../modules/tenants/index.ts';
 import { problem, tenantRegistrationProblem } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 
 /** Associates the tenant details returned by the admin API with its browser login client. */
 export type OidcRegistration = {
@@ -41,18 +43,13 @@ export function oidcTenantRoutes(
   registrations: Map<string, OidcRegistration>,
   allowHttp: boolean,
   discover: (issuer: URL, clientId: string) => Promise<Configuration>,
-  authorize: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
   revoke: (registration: OidcRegistration) => void,
 ) {
   return new Elysia({ name: 'oidc-tenants', prefix: '/admin/tenant-registrations' })
     .onTransform(async ({ request, cookie, set }) => {
       set.headers['cache-control'] = 'no-store';
-      const access = await authorize(request, cookie.JSESSIONID.value, cookie['XSRF-TOKEN'].value);
-      if (access !== 200) throw problem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+      await requireAdmin(resolveCaller, request, cookie);
     })
     .onError(
       /** Uses the shared mapper to log unexpected OIDC failures and return a generic response. */

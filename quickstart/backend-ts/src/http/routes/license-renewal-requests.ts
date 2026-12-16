@@ -3,6 +3,7 @@
 
 import { Elysia } from 'elysia';
 import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { withdrawLicenseRenewalRequest } from '../../modules/licenses/index.ts';
 import {
@@ -11,6 +12,7 @@ import {
   commandOutcomeProblem,
   problemResponse,
 } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 import { commandIdQuery } from '../schemas.ts';
 
 const renewalRequestsPath = '/license-renewal-requests';
@@ -42,11 +44,7 @@ export function licenseRenewalRequestRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   provider: string,
-  authorizeAppProvider: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
 ) {
   const notFound = 'Allocation request not found';
   return new Elysia({ name: 'license-renewal-requests' }).post(
@@ -72,13 +70,7 @@ export function licenseRenewalRequestRoutes(
       async transform({ request, cookie, params, set }) {
         set.headers['cache-control'] = 'no-store';
         if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
-        const access = await authorizeAppProvider(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
-        if (access !== 200)
-          throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+        await requireAdmin(resolveCaller, request, cookie);
       },
       error: (context) =>
         commandOutcomeProblem(context.error) ??
