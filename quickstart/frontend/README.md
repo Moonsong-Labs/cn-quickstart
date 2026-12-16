@@ -39,6 +39,8 @@ This frontend enables interaction with the backend components of the Canton Netw
 
 Run the script again when you change the price, or when the page says that the offer is out of date.
 
+A new offer does not replace the old one. Users can still buy at the old price until the provider archives the old `LicenseOffer` contract.
+
 ## Built with React, TypeScript, and Vite
 
 This project uses Vite with React and TypeScript. To learn more about Vite with React, visit the [Vite](https://vitejs.dev/guide/).

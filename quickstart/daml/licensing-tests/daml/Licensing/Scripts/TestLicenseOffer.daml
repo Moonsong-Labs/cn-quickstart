@@ -148,6 +148,33 @@ testCheapOfferCannotRenewPremiumLicense = script do
     requestedAt
     payment
 
+-- | Both choices need the authority of the license's own user, also when somebody else pays.
+testOtherPartyCannotActForUser : Script ()
+testOtherPartyCannotActForUser = script do
+  (registry, user, provider) <- setupParties ()
+  stranger <- allocateParty "stranger"
+  _ <- AmuletRegistry.tapFaucet registry stranger 100.0
+  offerCid <- publishOffer registry provider "basic" 20.0
+  licenseCid <- buyLicense registry provider user offerCid
+  licenseDisclosure <- queryDisclosure' provider licenseCid
+  (disclosures, payment) <- preparePayment registry provider stranger offerCid
+  requestedAt <- getTime
+  let expectUnauthorized command = do
+        result <- submitWithError (actAs stranger <> discloseMany' (disclosures <> licenseDisclosure)) command
+        case result of
+          AuthorizationError _ -> pure ()
+          _ -> fail ("Expected an authorization error, got " <> show result)
+  expectUnauthorized $ exerciseCmd offerCid LicenseOffer_Buy with
+    user
+    uuid = "00000000-0000-4000-8000-000000000021"
+    requestedAt
+    payment
+  expectUnauthorized $ exerciseCmd offerCid LicenseOffer_Renew with
+    user = stranger
+    licenseCid
+    requestedAt
+    payment
+
 -- | The license key is not unique on the ledger, so only the offer's own lookup stops a second purchase.
 testSameUuidCannotBuyTwice : Script ()
 testSameUuidCannotBuyTwice = script do
