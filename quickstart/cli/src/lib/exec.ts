@@ -154,7 +154,7 @@ const execFileText = promisify(execFile);
 /**
  * Run `cmd` and collect both streams. Stdin is closed, so a child that reads it sees end of input.
  * ENOENT becomes status 127. A child killed by a signal gives `shellStatus`.
- * Past `timeoutMs` the child is killed and this rejects with code `ETIMEDOUT`.
+ * Past `timeoutMs` the child gets SIGKILL and this rejects with code `ETIMEDOUT`.
  * Any other spawn error, such as EACCES, is rethrown.
  */
 async function captureText(cmd: string[], opts: SpawnOptions): Promise<Captured> {
@@ -165,6 +165,8 @@ async function captureText(cmd: string[], opts: SpawnOptions): Promise<Captured>
     encoding: 'utf8',
     maxBuffer: Number.POSITIVE_INFINITY,
     timeout: opts.timeoutMs ?? 0,
+    /** SIGKILL, so a child that ignores or handles SIGTERM cannot outlive the timeout or exit 0. */
+    killSignal: 'SIGKILL',
   });
   pending.child.stdin?.end();
   try {

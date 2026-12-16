@@ -76,6 +76,15 @@ describe('realRunner capture', () => {
     ).rejects.toMatchObject({ code: 'ETIMEDOUT', message: 'sleep timed out after 0s' });
   });
 
+  test('times out a child that ignores SIGTERM', async () => {
+    const dir = await tempDir();
+    const started = Date.now();
+    await expect(
+      realRunner().capture(['sh', '-c', "trap '' TERM; sleep 5"], { cwd: dir, timeoutMs: 200 }),
+    ).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
   test('maps a missing executable to status 127', async () => {
     const dir = await tempDir();
     expect((await realRunner().capture(['qs-missing-binary-xyz'], { cwd: dir })).code).toBe(127);
