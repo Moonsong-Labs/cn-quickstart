@@ -8,7 +8,7 @@ Overview
 ========
 
 The CN Quickstart provides a complete development environment for building Canton Network applications.
-It combines build tools (Gradle, Make), deployment infrastructure (Docker Compose), and a reference application to accelerate your development.
+It combines build tools (Gradle, the ``qs`` CLI), deployment infrastructure (Docker Compose), and a reference application to accelerate your development.
 
 The project demonstrates Canton development patterns through a licensing application while providing the scaffolding you need for your own applications.
 
@@ -51,7 +51,7 @@ The ``quickstart/`` files and directories fall into one of three categories:
 ::
 
     Build Configuration
-    - Makefile                  # Project orchestration
+    - cli/                      # qs command-line interface
     - build.gradle.kts          # Root build configuration
     - buildSrc/                 # Custom Gradle plugins
     - gradle/                   # Gradle wrapper files
@@ -96,21 +96,23 @@ The backend uses Transcode-generated classes from DAR files to interact with the
    * - ``VersionFiles.kt``
      - Reads ``.env`` and ``daml.yaml`` files
 
-Make
-----
+qs
+--
 
-Make provides a command-line interface to build tools and Docker Compose.
-Run ``make help`` to see available commands.
+``qs`` is the Quickstart command-line interface in ``quickstart/cli/``. It drives the build tools and Docker Compose.
+Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
+You can then run ``pnpm qs`` from the repository root or any directory inside it.
+Run ``pnpm qs --help`` to see available commands.
 
-**Common targets:**
+**Common commands:**
 
-* ``make setup`` - Configure deployment profile
-* ``make build`` - Build all components
-* ``make start`` - Start the application
-* ``make status`` - Show running containers
-* ``make stop`` - Stop the application
+* ``pnpm qs setup`` - Configure deployment profile
+* ``pnpm qs build`` - Build all components
+* ``pnpm qs start`` - Start the application
+* ``pnpm qs status`` - Show running containers
+* ``pnpm qs stop`` - Stop the application
 
-The ``Makefile`` serves as both executable commands and documentation of the development workflow.
+See :ref:`qs-command-reference` for the full list of commands.
 
 Deployment configuration
 ========================
@@ -297,7 +299,7 @@ The backend provides two types of HTTP endpoints:
 * **POST** - Execute choices on contracts (via Ledger API, with contract IDs in URLs)
 
 The backend uses Transcode-generated Java classes from DAR files to provide type-safe ledger interactions.
-Rebuild the backend with ``make build`` to regenerate these classes after updating Daml contracts.
+Rebuild the backend with ``pnpm qs build`` to regenerate these classes after updating Daml contracts.
 
 Frontend application architecture
 ----------------------------------
@@ -355,11 +357,11 @@ Quick Start
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-quick-start-commands-start
 
-    cd quickstart/
-    make setup          # Configure deployment
-    make build          # Build all components
-    make start          # Start LocalNet
-    make status         # Verify containers running
+    pnpm install        # Install the CLI dependencies (repository root, once)
+    pnpm qs setup       # Configure deployment
+    pnpm qs build       # Build all components
+    pnpm qs start       # Start LocalNet
+    pnpm qs status      # Verify containers running
 
 .. cf-docs-snippet-cn-quickstart-project-structure-quick-start-commands-end
 
@@ -369,10 +371,10 @@ Iterative development
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-iterative-development-commands-start
 
-    make build-daml      # Rebuild Daml contracts
-    make build-backend   # Rebuild Java services
-    make build-frontend  # Rebuild React app
-    make restart         # Restart services with new code
+    pnpm qs build daml      # Rebuild Daml contracts
+    pnpm qs build backend   # Rebuild Java services
+    pnpm qs build frontend  # Rebuild React app
+    pnpm qs restart         # Restart services with new code
 
 .. cf-docs-snippet-cn-quickstart-project-structure-iterative-development-commands-end
 
@@ -382,8 +384,8 @@ Debugging and logs
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-debugging-log-commands-start
 
-    make capture-logs    # Start log capture (separate terminal)
-    make shell           # Open Daml Shell for ledger queries
+    pnpm qs logs --capture  # Start log capture (separate terminal)
+    pnpm qs shell           # Open Daml Shell for ledger queries
 
 .. cf-docs-snippet-cn-quickstart-project-structure-debugging-log-commands-end
 

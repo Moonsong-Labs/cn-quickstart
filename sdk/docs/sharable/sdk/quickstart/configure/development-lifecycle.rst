@@ -62,7 +62,7 @@ Experimentation phase
 (1-2 weeks)
 
 In this phase, you’ll reinforce your understanding of the CN Quickstart by experimenting with the configurations, 
-exploring the Ledger and CN app APIs, and modify the Daml code, Java client, and Makefile to test integration patterns.
+exploring the Ledger and CN app APIs, and modify the Daml code, Java client, and ``qs`` CLI to test integration patterns.
 
 At this phase, you may want to establish upstream tracking to selectively incorporate changes.
 

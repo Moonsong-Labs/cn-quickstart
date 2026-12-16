@@ -67,15 +67,15 @@ More detailed instructions are provided below.
 1. `Clone from GitHub <#clone-from-github>`__ and cd into the ``cn-quickstart`` repository: ``git clone https://github.com/digital-asset/cn-quickstart.git``
 2. Verify that the `Docker Desktop <#docker>`__ app is running on your computer: ``docker info``
 3. Login to Docker repositories via the terminal: ``docker login``
-4. **cd** into the ``quickstart`` subdirectory: ``cd quickstart``
-5. `Configure the local development <#deploy-a-validator-on-localnet>`__ environment: ``make setup``
+4. `Install the workspace packages <#install-the-workspace-packages>`__ from the repository root: ``pnpm install``
+5. `Configure the local development <#deploy-a-validator-on-localnet>`__ environment: ``pnpm qs setup``
 6. When prompted, enable OAuth2, disable TEST MODE, and leave the party hint blank to use the default value.
-7. Build the application from the ``quickstart`` subdirectory: ``make build``
-8. In a new terminal window, initiate log collection from the ``quickstart`` subdirectory: ``make capture-logs``
-9. Return to the previous terminal window to start the application and Canton services: ``make start``
-10. Optional - In a separate shell, from the ``quickstart`` subdirectory, run the `Canton Console <#connecting-to-the-local-canton-nodes>`__: ``make canton-console``
-11. Optional - In a fourth shell, from the ``quickstart`` subdirectory, begin the Daml Shell: ``make shell``
-12. When complete, `close the application <#closing-the-application>`__ and other services with: ``make stop && make clean-all``
+7. Build the application: ``pnpm qs build``
+8. In a new terminal window, initiate log collection: ``pnpm qs logs --capture``
+9. Return to the previous terminal window to start the application and Canton services: ``pnpm qs start``
+10. Optional - In a separate shell, run the `Canton Console <#connecting-to-the-local-canton-nodes>`__: ``pnpm qs console``
+11. Optional - In a fourth shell, begin the Daml Shell: ``pnpm qs shell``
+12. When complete, `close the application <#closing-the-application>`__ and other services with: ``pnpm qs stop && pnpm qs clean all``
 13. If applicable, close Canton Console with ``exit`` and close Daml Shell with ``quit``.
 
 Step-by-step instructions
@@ -106,10 +106,23 @@ The last command requires a `Docker Hub <https://app.docker.com/>`__ username an
 
 Commands should return ‘Login Succeeded’.
 
+Install the workspace packages
+------------------------------
+
+From the repository root, install the packages that the ``qs`` command-line interface needs.
+Run this once before the first ``pnpm qs`` command.
+
+::
+
+   pnpm install
+
+You can then run ``pnpm qs`` from the repository root or any directory inside it.
+Run ``pnpm qs --help`` to list the commands.
+
 Deploy a validator on LocalNet
 ------------------------------
 
-Configure the local development environment by running ``make setup``.
+Configure the local development environment by running ``pnpm qs setup``.
 
 Enable OAuth2. 
 Leave the party hint blank to use the default and disable ``TEST MODE``.
@@ -121,9 +134,8 @@ Leave the party hint blank to use the default and disable ``TEST MODE``.
 
 ::
 
-  | % make setup
-  |  Starting local environment setup tool...
-  |  node cli/src/main.ts setup
+  | % pnpm qs setup
+  | $ node quickstart/cli/src/main.ts setup
   | ? Enable OAuth2 (Y/n) y
   |   AUTH_MODE   oauth2
 
@@ -136,7 +148,7 @@ Leave the party hint blank to use the default and disable ``TEST MODE``.
 
   | ✓ Wrote .env.local
 
-You can change these choices any time by running ``make setup`` again.
+You can change these choices any time by running ``pnpm qs setup`` again.
 
    OAuth2 may be unstable if your machine has less than 8 GB of memory to allocate to Docker Desktop.
 
@@ -144,40 +156,40 @@ Build the application.
 
 ::
 
-   make build
+   pnpm qs build
 
 .. image:: images/07-build-success-1.png
    :alt: Build success
 
-In a new terminal window, initiate log collection from the ``quickstart`` subdirectory.
+In a new terminal window, initiate log collection.
 
 ::
 
-   make capture-logs
+   pnpm qs logs --capture
 
 Once complete, return to the previous terminal to start the application and Canton services.
 
 ::
 
-   make start
+   pnpm qs start
 
 Connecting to the Local Canton Nodes
 ------------------------------------
 
-In a separate shell, from the ``quickstart`` subdirectory, run the Canton Console.
+In a separate shell, run the Canton Console.
 
 ::
 
-   make canton-console
+   pnpm qs console
 
 .. image:: images/11-canton-console.png
    :alt: Canton console
 
-In a fourth shell, from the quickstart subdirectory, begin the Daml Shell.
+In a fourth shell, begin the Daml Shell.
 
 ::
 
-   make shell
+   pnpm qs shell
 
 .. image:: images/12-daml-shell.png
    :alt: Daml shell
@@ -205,9 +217,11 @@ Finally, close the application with:
 
 ::
 
-  make stop && make clean-all
+  pnpm qs stop && pnpm qs clean all
 
-It is wise to run make ``clean-all`` during development and at the end of each
+``pnpm qs clean all`` asks for confirmation. Add ``--yes`` to skip the prompt.
+
+It is wise to run ``pnpm qs clean all`` during development and at the end of each
 session to avoid conflict errors on subsequent application builds.
 
 Next steps

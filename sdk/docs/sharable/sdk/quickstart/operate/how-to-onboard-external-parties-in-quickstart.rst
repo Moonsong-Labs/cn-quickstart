@@ -35,9 +35,10 @@ refer to :ref:`quickstart-cnqs-installation`.
 .. code-block:: bash
   :name: cf-docs-snippet-cn-quickstart-external-parties-localnet-setup-start
 
-  # Navigate to Quickstart directory and run setup
+  # Navigate to the Quickstart repository, install its packages and run setup
   cd cn-quickstart
-  make setup
+  pnpm install
+  pnpm qs setup
  
   # When prompted, select:
   # - Enable OAuth2 (Y/n): no
@@ -45,7 +46,7 @@ refer to :ref:`quickstart-cnqs-installation`.
   # - Enable test mode (y/N): no
  
   # Start LocalNet
-  make start
+  pnpm qs start
 
 .. cf-docs-snippet-cn-quickstart-external-parties-localnet-setup-end
 

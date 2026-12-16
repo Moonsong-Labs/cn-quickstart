@@ -21,7 +21,7 @@ Canton Network App Quickstart FAQ
 
    `Database & query access <#database-query-access>`__
 
-`CN App Quickstart Make target reference <#cn-qs-make-target-reference>`__
+`CN App Quickstart qs command reference <#cn-qs-command-reference>`__
 
    `UI opening commands <#ui-opening-commands>`__
 
@@ -68,12 +68,12 @@ If your organization operates behind a web proxy then JVM may not have automatic
 In these instances, JVM must be instructed to trust the certificate.
 Request your corporate CA from your organization’s tech administrator and import it into the trust store of the JDK on your ``PATH``.
 
-**Should I build with make or gradle?**
+**Should I build with qs or gradle?**
 
 The gradle daemon has been disabled to prevent parallel processing of transcodegen.
 
 Gradle tasks had been known to create order and concurrency issues which caused files to get cleaned too early.
-Always prefer to use the make commands.
+Always prefer to use the ``pnpm qs`` commands.
 
 **What Daml SDK version should I use?**
 
@@ -135,7 +135,7 @@ If you’d like to learn more about this issue, visit `JDK Bug System <https://b
 
 **How can I check if my CN App Quickstart deployment is running correctly?**
 
-Use ``make status`` to see all running containers and their health status.
+Use ``pnpm qs status`` to see all running containers and their health status.
 
 **What should I do if containers show as "unhealthy" after startup?**
 
@@ -143,39 +143,34 @@ The most common cause is insufficient memory allocation to Docker. Try:
 
 1. Increase Docker memory allocation to at least 8 GB
 
-2. Run ``make stop; make clean-all; make clean-docker``
+2. Run ``pnpm qs stop; pnpm qs clean all``
 
-3. Restart with ``make start``
+3. Restart with ``pnpm qs start``
 
 **What should I do if I need to completely reset my environment?**
 
 Execute the following commands in order:
 
-1. ``make stop``
+1. ``pnpm qs stop``
 
-2. ``make clean-all``
+2. ``pnpm qs clean all``
 
-3. ``make setup`` (to reconfigure environment options)
+3. ``pnpm qs setup`` (to reconfigure environment options)
 
-4. ``make start``
+4. ``pnpm qs start``
 
-**How do I resolve "Couldn't find env file" in make build?**
+**What should I do if a command stops with "Run qs setup first"?**
 
-If you receive an error message such as:
-
-::
-
-   Couldn't find env file: /Users/USER/development/canton/cn-quickstart/quickstart/.env.local
-   make: \**\* [build-docker-images] Error 15
-
-Run ``make setup`` to create the ``.env.local`` file.
+The command needs the ``.env.local`` file, and it does not exist yet.
+Run ``pnpm qs setup`` to create the ``.env.local`` file.
+In a terminal, ``pnpm qs build`` runs setup itself when no party hint is set.
 
 **Development & testing**
 -------------------------
 
 **How do I access the Daml Shell for debugging?**
 
-Run ``make shell`` from the quickstart directory.
+Run ``pnpm qs shell``.
 This provides access to useful commands like:
 
 -  ``active`` - shows summary of contracts
@@ -186,19 +181,19 @@ This provides access to useful commands like:
 
 **How can I see application logs?**
 
-Use ``make logs`` or ``docker logs <container-name>``.
+Use ``pnpm qs logs`` or ``docker logs <container-name>``.
 
 **Why do backend configurations disappear after restarting the backend service?**
 
 Backend service configurations (including tenant registrations, application state, and service registrations) are stored in memory and lost when the service is restarts.
-Run ``make restart-backend`` to rebuild and restart the backend service with configurations restored.
+Run ``pnpm qs restart backend`` to rebuild and restart the backend service with configurations restored.
 
 Persistent storage is in our roadmap, but has not been implemented yet.
 
 **How can I resolve a backend build failure?**
 
 Build failures may occur if the Daml SDK is not installed, corrupted, or if ``.env`` is misconfigured.
-If you see errors on ``make build`` such as:
+If you see errors on ``pnpm qs build`` such as:
 
 ::
 
@@ -268,7 +263,7 @@ The evaluation license includes VPN access to ``DevNet``.
 **How do I log in with Keycloak?**
 
 The CN App Quickstart uses Keycloak for authentication when ``OAUTH2`` is enabled.
-If you have issues with logging in with Keycloak credentials, you may begin troubleshooting by running make status to verify the Keycloak service is running.
+If you have issues with logging in with Keycloak credentials, you may begin troubleshooting by running ``pnpm qs status`` to verify the Keycloak service is running.
 
 Keycloak should show healthy.
 
@@ -290,7 +285,7 @@ This should be reflected in the default behavior.
 **How can I begin using lnav with the Quickstart application on MacOS?**
 
 On MacOS, ``lnav`` can be installed with ``brew install lnav``.
-Running ``make capture-logs`` requires ``coreutils`` to be installed with ``brew install coreutils``.
+``pnpm qs logs --capture`` needs no extra tools.
 
 **Best practices & common pitfalls**
 ------------------------------------
@@ -305,7 +300,7 @@ Best practices include:
 
 3. Be aware that even incognito mode in the same browser may have session interference
 
-4. Consider using the make commands for testing specific operations (e.g., ``make create-app-install-request``)
+4. Consider using the ``pnpm qs`` commands for testing specific operations (e.g., ``pnpm qs demo install-request``)
 
 **Database & query access**
 ---------------------------
@@ -314,105 +309,136 @@ Best practices include:
 
 The Participant Query Store (PQS) is recommended for querying ledger data.
 
-.. _make-target-reference:
+.. _qs-command-reference:
 
-**CN App Quickstart Make target reference**
-===========================================
+**CN App Quickstart qs command reference**
+==========================================
 
-+---------------------+------------------------------------------------+
-| **Target**          | **Description**                                |
-+=====================+================================================+
-| build               | Build frontend, backend, Daml model and docker |
-|                     | images.                                        |
-+---------------------+------------------------------------------------+
-| build-backend       | Build the backend service.                     |
-+---------------------+------------------------------------------------+
-| build-daml          | Build the Daml model.                          |
-+---------------------+------------------------------------------------+
-| build-frontend      | Build the frontend application.                |
-+---------------------+------------------------------------------------+
-| canton-console      | Start the Canton console. Connects to the      |
-|                     | running app provider, app-user, sv ledgers.    |
-+---------------------+------------------------------------------------+
-| capture-logs        | Consumes Docker events and starts capturing    |
-|                     | logs to ``/logs`` directory for each service   |
-|                     | when a ``start`` Docker event is observed.     |
-|                     | Ideal for diagnostic purposes.                 |
-+---------------------+------------------------------------------------+
-| clean               | Clean the build artifacts.                     |
-+---------------------+------------------------------------------------+
-| clean-all           | Stop and remove all build artifacts, Docker    |
-|                     | containers and volumes.                        |
-+---------------------+------------------------------------------------+
-| clean-application   | Stop and remove the application containers     |
-|                     | and volumes.                                   |
-+---------------------+------------------------------------------------+
-| clean-canton-       | Stop and remove the Canton console container.  |
-| console             |                                                |
-+---------------------+------------------------------------------------+
-| clean-docker        | Stop and remove application Docker containers  |
-|                     | and volumes.                                   |
-+---------------------+------------------------------------------------+
-| clean-shell         | Stop and remove the Daml Shell container.      |
-+---------------------+------------------------------------------------+
-| compose-config      | Displays finalized configuration for each      |
-|                     | service initiated by ``make start``.           |
-|                     | Dynamic environment variables                  |
-|                     | e.g. ``APP_PROVIDER_PARTY`` are resolved at    |
-|                     | run time and not included in this output.      |
-+---------------------+------------------------------------------------+
-| create-             | Submit an App Install Request from the App     |
-| app-install-request | User participant node.                         |
-+---------------------+------------------------------------------------+
-| generate-NOTICES    | Generate the NOTICES.txt file.                 |
-+---------------------+------------------------------------------------+
-| logs                | Show logs of Docker containers.                |
-+---------------------+------------------------------------------------+
-| restart             | Restart the application services.              |
-+---------------------+------------------------------------------------+
-| restart-backend     | Build and restart the backend service.         |
-+---------------------+------------------------------------------------+
-| restart-frontend    | Build and restart the frontend application.    |
-+---------------------+------------------------------------------------+
-| setup               | Configure local development environment.       |
-+---------------------+------------------------------------------------+
-| shell               | Start Daml Shell. Connects to the running      |
-|                     | application PQS database.                      |
-+---------------------+------------------------------------------------+
-| start               | Start the application.                         |
-+---------------------+------------------------------------------------+
-| status              | Show status of Docker containers.              |
-+---------------------+------------------------------------------------+
-| stop                | Stop the application.                          |
-+---------------------+------------------------------------------------+
-| stop-application    | Stop the application containers.               |
-+---------------------+------------------------------------------------+
-| tail                | Tail logs of Docker containers.                |
-+---------------------+------------------------------------------------+
-| update-env-         | Helper to update DAML_RUNTIME_VERSION in .env  |
-| sdk-runtime-version | based on daml/daml.yaml sdk-version.           |
-+---------------------+------------------------------------------------+
+Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
+Run ``pnpm qs`` from the repository root or any directory inside it.
+Run ``pnpm qs --help`` to list the commands, and ``pnpm qs <command> --help`` for the options of one command.
+
++----------------------------------+------------------------------------------------+
+| **Command**                      | **Description**                                |
++==================================+================================================+
+| ``pnpm qs setup``                | Configure the local development environment.   |
+|                                  | Writes the auth mode, party hint and test mode |
+|                                  | to ``.env.local``.                             |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs doctor``               | Check Docker, Docker Compose and the local     |
+|                                  | tools.                                         |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs build``                | Build frontend, backend, Daml model and Docker |
+|                                  | images.                                        |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs build backend``        | Build the backend service.                     |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs build daml``           | Build the Daml model.                          |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs build frontend``       | Build the frontend application.                |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs build images``         | Build the Docker images.                       |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs start``                | Build, then start the application.             |
+|                                  | ``--no-build`` skips the build.                |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs stop``                 | Stop the application.                          |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs restart``              | Restart the application services.              |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs restart backend``      | Build and restart the backend service.         |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs restart frontend``     | Build and restart the frontend application.    |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs restart <service>``    | Restart one Compose service.                   |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs status``               | Show status of Docker containers.              |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs logs``                 | Show logs of Docker containers. Name services  |
+|                                  | to show only those.                            |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs logs -f``              | Follow logs of Docker containers.              |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs logs --capture``       | Consumes Docker events and starts capturing    |
+|                                  | logs to the ``logs/`` directory for each       |
+|                                  | service when a ``start`` Docker event is       |
+|                                  | observed. Ideal for diagnostic purposes.       |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs compose config``       | Displays finalized configuration for each      |
+|                                  | service started by ``pnpm qs start``. Dynamic  |
+|                                  | environment variables e.g.                     |
+|                                  | ``APP_PROVIDER_PARTY`` are resolved at run     |
+|                                  | time and not included in this output.          |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs console``              | Start the Canton console. Connects to the      |
+|                                  | running app provider, app-user, sv ledgers.    |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs shell``                | Start Daml Shell. Connects to the running      |
+|                                  | application PQS database.                      |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs demo install-request`` | Submit an App Install Request from the App     |
+|                                  | User participant node.                         |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs dev frontend``         | Run the Vite dev server. ``--start`` starts    |
+|                                  | the application first.                         |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs test daml``            | Build the Daml model, then run the Daml tests. |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs test integration``     | Run the Playwright integration tests.          |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs test report``          | Serve the last integration test report.        |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs localnet start``       | Start only Splice LocalNet, without building   |
+|                                  | or starting the application.                   |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs localnet stop``        | Stop LocalNet, keeping its data.               |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs localnet clean``       | Stop LocalNet and remove its data.             |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs localnet status``      | Show status of LocalNet.                       |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs clean build``          | Clean the build artifacts.                     |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs clean docker``         | Stop and remove the application Docker         |
+|                                  | containers and volumes.                        |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs clean sweep``          | Remove leftover containers, the project        |
+|                                  | network and its volumes.                       |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs clean all``            | Run ``clean build``, ``clean docker`` and      |
+|                                  | ``clean sweep``. Asks for confirmation first;  |
+|                                  | ``--yes`` skips it.                            |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs clean console``        | Stop and remove the Canton console container.  |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs clean shell``          | Stop and remove the Daml Shell container.      |
++----------------------------------+------------------------------------------------+
+
+To generate the ``NOTICES.txt`` file, run ``./gradlew generateNotices`` from the ``quickstart`` directory.
 
 **UI Opening Commands**
 -----------------------
 
-+------------------+---------------------------------------------------+
-| **Target**       | **Description**                                   |
-+==================+===================================================+
-| open-app-ui      | Open the Application UI in the active browser     |
-+------------------+---------------------------------------------------+
-| open-sv-wallet   | Open the Super Validator wallet UI in the active  |
-|                  | browser                                           |
-+------------------+---------------------------------------------------+
-| o                | Open the Super Validator interface UI in the      |
-| pen-sv-interface | active browser                                    |
-+------------------+---------------------------------------------------+
-| open-sv-scan     | Open the Super Validator Scan UI in the active    |
-|                  | browser                                           |
-+------------------+---------------------------------------------------+
-| open             | Open the App User wallet UI in the active browser |
-| -app-user-wallet |                                                   |
-+------------------+---------------------------------------------------+
++----------------------------------+------------------------------------------------+
+| **Command**                      | **Description**                                |
++==================================+================================================+
+| ``pnpm qs open app``             | Open the Application UI in the active browser  |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs open sv-wallet``       | Open the Super Validator wallet UI in the      |
+|                                  | active browser                                 |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs open sv``              | Open the Super Validator interface UI in the   |
+|                                  | active browser                                 |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs open scan``            | Open the Super Validator Scan UI in the active |
+|                                  | browser                                        |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs open app-user-wallet`` | Open the App User wallet UI in the active      |
+|                                  | browser                                        |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs open swagger``         | Open Swagger UI to view the Canton JSON API V2 |
+|                                  | OpenAPI spec in the active browser             |
++----------------------------------+------------------------------------------------+
 
 **LocalNet URLs**
 =================

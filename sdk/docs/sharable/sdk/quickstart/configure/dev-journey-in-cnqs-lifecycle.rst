@@ -62,34 +62,35 @@ to verify that your Daml models are correctly translated to your target language
 
 Understanding the build system can save extensive time in development efforts compared to creating custom build processes from scratch.
 
-**Makefile command interface**
+**qs command interface**
 
-The ``Makefile`` provides standardized commands for common operations.
+The ``qs`` command-line interface provides standardized commands for common operations.
+Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
 
 +-------------------------+--------------------------------------------+
-| **Target**              | **Description**                            |
-+-------------------------+--------------------------------------------+
-| make setup              | Configure environment variables and        |
-|                         | dependencies                               |
+| **Command**             | **Description**                            |
 +=========================+============================================+
-| make build              | Build all components (Daml, backend,       |
+| pnpm qs setup           | Configure environment variables and        |
+|                         | dependencies                               |
++-------------------------+--------------------------------------------+
+| pnpm qs build           | Build all components (Daml, backend,       |
 |                         | frontend)                                  |
 +-------------------------+--------------------------------------------+
-| make start              | Start the application stack                |
+| pnpm qs start           | Start the application stack                |
 +-------------------------+--------------------------------------------+
 
-The full list of make targets is maintained in the :ref:`make-target-reference`.
-In terminal, see available targets by running ``make help`` from the ``quickstart`` directory.
+The full list of commands is maintained in the :ref:`qs-command-reference`.
+In terminal, see available commands by running ``pnpm qs --help`` from anywhere in the repository.
 
-The Makefile serves as the primary control panel for interacting with the CN Quickstart environment.
+``qs`` serves as the primary control panel for interacting with the CN Quickstart environment.
 
-Run ``make setup`` to configure environment variables in ``.env`` files.
+Run ``pnpm qs setup`` to configure environment variables in ``.env.local``.
 
-``make start`` applies the appropriate environment settings and orchestrates all services through Docker Compose.
+``pnpm qs start`` applies the appropriate environment settings and orchestrates all services through Docker Compose.
 
-``Makefile`` integrates with Gradle to trigger builds and code generation with a single command to avoid mapping complex Gradle tasks, directly.
-Examine ``Makefile`` to understand available commands to streamline development workflows.
-You can extend ``Makefile`` with your own custom commands as your application evolves.
+``qs`` runs Gradle to trigger builds and code generation with a single command, so you don't have to map complex Gradle tasks directly.
+Examine ``quickstart/cli/src/commands/`` to understand the available commands and streamline development workflows.
+You can add your own commands there as your application evolves.
 
 **Configuration files**
 
@@ -176,7 +177,7 @@ Canton console provides direct ledger access for debugging.
 
 Access service logs in terminal using:
 
-``make logs``
+``pnpm qs logs``
 
 Access git logs in terminal with:
 
@@ -281,13 +282,10 @@ Create a basic environment configuration.
 
    Launch with persistent volumes:
 
-   # Set up environment
+   # Add the environment and Compose files, relative to quickstart/,
+   # and launch with volume persistence
 
-   export ENV_FILE=.env.scratchnet
-
-   # Launch with volume persistence
-
-   COMPOSE_FILE=quickstart/compose.yaml:scratchnet.yaml make start
+   QS_EXTRA_ENV_FILES=.env.scratchnet QS_EXTRA_COMPOSE_FILES=scratchnet.yaml pnpm qs start
 
 If your team is interested in setting up a ScratchNet environment,
 be sure to implement a regular, and preferably automated,
