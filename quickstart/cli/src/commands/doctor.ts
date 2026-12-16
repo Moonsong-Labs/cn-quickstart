@@ -325,7 +325,8 @@ async function dpmCliCheck(ctx: CommandContext): Promise<Check> {
   } catch (error) {
     return { kind: 'warn', name, detail: spawnFailure(bin, error) };
   }
-  if (result.code !== 0) return { kind: 'warn', name, detail: 'not found on PATH' };
+  if (result.code === 127) return { kind: 'warn', name, detail: 'not found on PATH' };
+  if (result.code !== 0) return { kind: 'warn', name, detail: failureReason(result, 'version') };
   const have = dpmCliVersion(`${result.stdout}\n${result.stderr}`);
   if (have.length === 0) return { kind: 'warn', name, detail: 'could not read the version' };
   return { kind: 'ok', name, detail: have };
@@ -357,7 +358,10 @@ async function javaCheck(ctx: CommandContext): Promise<Check> {
   } catch (error) {
     return { kind: 'warn', name: 'JDK', detail: spawnFailure('java', error) };
   }
-  if (result.code !== 0) return { kind: 'warn', name: 'JDK', detail: 'not found on PATH' };
+  if (result.code === 127) return { kind: 'warn', name: 'JDK', detail: 'not found on PATH' };
+  if (result.code !== 0) {
+    return { kind: 'warn', name: 'JDK', detail: failureReason(result, 'version') };
+  }
   const major = javaMajor(`${result.stderr}\n${result.stdout}`);
   if (major === null) return { kind: 'warn', name: 'JDK', detail: 'could not read the version' };
   if (major < 21 || major > 22) {

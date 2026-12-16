@@ -45,6 +45,9 @@ const DOCKER_CLI_MISSING = 'CLI not found. See https://docs.docker.com/engine/in
 const DOCKER_DAEMON_STOPPED =
   'daemon is not running. See https://docs.docker.com/engine/daemon/start/';
 
+const DOCKER_SOCKET_DENIED =
+  'permission denied on the Docker socket. See https://docs.docker.com/engine/install/linux-postinstall/';
+
 /**
  * Ask `docker info` whether the CLI and the daemon are available.
  * Does not print. Callers that want to skip the check, such as `--dry-run`, do so themselves.
@@ -57,6 +60,10 @@ export async function dockerStatus(ctx: CommandContext): Promise<DockerStatus> {
   });
   if (result.code === 0) return { ok: true };
   if (result.code === 127) return { ok: false, detail: DOCKER_CLI_MISSING };
+  /** `docker info` prints the server error on stdout, after the client section. */
+  if (/permission denied/i.test(`${result.stdout}\n${result.stderr}`)) {
+    return { ok: false, detail: DOCKER_SOCKET_DENIED };
+  }
   return { ok: false, detail: DOCKER_DAEMON_STOPPED };
 }
 

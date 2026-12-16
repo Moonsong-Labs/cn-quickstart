@@ -177,6 +177,31 @@ describe('runDoctor', () => {
     expect(noted()).toContain('daemon is not running');
   });
 
+  test('names a denied Docker socket instead of a stopped daemon', async () => {
+    const denied = 'ERROR: permission denied while trying to connect to the Docker daemon socket\n';
+    const { context, noted } = await ctx([{ code: 1, stdout: `Server:\n${denied}` }]);
+    expect(await runDoctor(context)).toBe(1);
+    expect(noted()).toContain('✗ Docker        permission denied on the Docker socket');
+    expect(noted()).not.toContain('daemon is not running');
+  });
+
+  test('reports why an installed dpm or JDK failed instead of calling it missing', async () => {
+    const { context, noted } = await ctx([
+      { code: 0 },
+      { stdout: '29.8.2\n' },
+      { stdout: '5.5.0\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
+      installedJson('3.7.1'),
+      { code: 2, stderr: 'dpm: corrupt install\n' },
+      { code: 1, stderr: 'Error: could not find libjvm.so\n' },
+    ]);
+    expect(await runDoctor(context)).toBe(0);
+    expect(noted()).toContain('! dpm CLI       dpm: corrupt install');
+    expect(noted()).toContain('! JDK           could not find libjvm.so');
+    expect(noted()).not.toContain('not found on PATH');
+  });
+
   test('warns for JDK 27 and off-pin Node.js and pnpm, and still succeeds', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
