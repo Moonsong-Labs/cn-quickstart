@@ -41,9 +41,8 @@ gradle-app.setting
 # MacOS
 .DS_Store
 
-# direnv
+# Left over from the removed direnv setup. Kept ignored so local copies stay untracked.
 .direnv/
-
 .envrc.private
 
 # pnpm workspace
