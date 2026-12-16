@@ -68,7 +68,7 @@ export function rewardRoutes(
     rewardsPath,
     async ({ request, cookie, set, status }) => {
       set.headers['cache-control'] = 'no-store';
-      await requireAdmin(resolveCaller, request, cookie);
+      await requireAdmin(resolveCaller, { request, cookie });
       if (!sources) {
         set.headers['content-type'] = problemMediaType;
         return status(503, { message: 'Rewards need SCAN_URL to be set' });

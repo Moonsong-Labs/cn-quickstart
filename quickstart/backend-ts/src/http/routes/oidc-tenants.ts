@@ -49,7 +49,7 @@ export function oidcTenantRoutes(
   return new Elysia({ name: 'oidc-tenants', prefix: '/admin/tenant-registrations' })
     .onTransform(async ({ request, cookie, set }) => {
       set.headers['cache-control'] = 'no-store';
-      await requireAdmin(resolveCaller, request, cookie);
+      await requireAdmin(resolveCaller, { request, cookie });
     })
     .onError(
       /** Uses the shared mapper to log unexpected OIDC failures and return a generic response. */

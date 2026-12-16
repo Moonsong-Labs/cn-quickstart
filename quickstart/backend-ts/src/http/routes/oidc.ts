@@ -127,7 +127,7 @@ export function createOidcAuth(
   }
 
   /** Resolves the caller using the same session state as login and logout. */
-  const resolveCaller: ResolveCaller = async (request, sessionId, csrfCookie) => {
+  const resolveCaller: ResolveCaller = async ({ request, cookie }) => {
     const header = request.headers.get('authorization');
     if (header !== null) {
       const bearer = await authenticateBearer(header);
@@ -135,9 +135,10 @@ export function createOidcAuth(
         ? { kind: 'party', party: bearer.partyId, isAdmin: bearer.isAdmin }
         : { kind: 'unauthenticated' };
     }
-    const session = sessions.read(sessionId);
+    const session = sessions.read(cookie.JSESSIONID.value);
     if (!session) return { kind: 'unauthenticated' };
-    if (!hasValidCsrf(request, csrfCookie, session.csrf)) return { kind: 'forbidden' };
+    if (!hasValidCsrf(request, cookie['XSRF-TOKEN'].value, session.csrf))
+      return { kind: 'forbidden' };
     return { kind: 'party', party: session.party, isAdmin: isAppProviderAdmin(session) };
   };
 

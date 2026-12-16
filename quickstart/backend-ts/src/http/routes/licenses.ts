@@ -179,10 +179,10 @@ export function licenseRoutes(
     .use(licenseRenewalRequestRoutes(pqs, ledger, providerParty, resolveCaller))
     .get(
       licensesPath,
-      async ({ request, cookie: { JSESSIONID }, set }) => {
+      async ({ request, cookie, set }) => {
         set.headers['cache-control'] = 'no-store';
         try {
-          const caller = await resolveCaller(request, JSESSIONID.value);
+          const caller = await resolveCaller({ request, cookie });
           if (caller.kind !== 'party') return actionProblem(401, 'Unauthorized');
           return Response.json(await listLicenses(pqs, caller.party));
         } catch (error) {
@@ -248,11 +248,7 @@ export function licenseRoutes(
           return { licenseId: result.licenseId };
         }
 
-        const caller = await resolveCaller(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
+        const caller = await resolveCaller({ request, cookie });
         if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
 
         const contractId = params.contractAction.slice(0, -expireSuffix.length);
@@ -279,7 +275,7 @@ export function licenseRoutes(
         async transform({ request, cookie, params, set, body }) {
           set.headers['cache-control'] = 'no-store';
           if (isRenewalAction(params.contractAction)) {
-            await requireAdmin(resolveCaller, request, cookie);
+            await requireAdmin(resolveCaller, { request, cookie });
             const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim() ?? '';
             if (!/^application\/(?:json|[^/;+]+\+json)$/i.test(mediaType))
               throw actionProblem(400, 'Invalid request');

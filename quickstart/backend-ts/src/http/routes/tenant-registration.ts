@@ -19,7 +19,7 @@ export function tenantRegistrationRoutes(
     .guard({
       async transform({ request, cookie, set }) {
         set.headers['cache-control'] = 'no-store';
-        await requireAdmin(resolveCaller, request, cookie);
+        await requireAdmin(resolveCaller, { request, cookie });
       },
       /** Logs unexpected shared-secret failures and returns the same problem responses as OIDC. */
       error: ({ error, code }) =>

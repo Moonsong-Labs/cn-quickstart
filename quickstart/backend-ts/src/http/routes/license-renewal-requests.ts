@@ -70,7 +70,7 @@ export function licenseRenewalRequestRoutes(
       async transform({ request, cookie, params, set }) {
         set.headers['cache-control'] = 'no-store';
         if (!params.contractAction.endsWith(withdrawSuffix)) throw actionProblem(404, 'Not found');
-        await requireAdmin(resolveCaller, request, cookie);
+        await requireAdmin(resolveCaller, { request, cookie });
       },
       error: (context) =>
         commandOutcomeProblem(context.error) ??

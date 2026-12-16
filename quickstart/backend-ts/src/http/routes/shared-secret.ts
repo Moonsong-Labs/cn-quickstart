@@ -34,8 +34,8 @@ export function createSharedSecretAuth(provider: SharedSecretTenant) {
   }
 
   /** Resolves the caller using the same session state as login and logout. */
-  const resolveCaller: ResolveCaller = (_request, sessionId) => {
-    const user = sessionUser(sessionId);
+  const resolveCaller: ResolveCaller = ({ cookie }) => {
+    const user = sessionUser(cookie.JSESSIONID.value);
     if (!user) return { kind: 'unauthenticated' };
     return {
       kind: 'party',

@@ -210,15 +210,11 @@ export function appInstallationRoutes(
 ) {
   /** Authenticates before querying PQS and keeps party-specific results out of caches. */
   function listForParty<T>(list: (pqs: Pool, party: string) => Promise<T>, failureMessage: string) {
-    return async ({
-      request,
-      cookie: { JSESSIONID },
-      set,
-    }: Pick<Context, 'request' | 'cookie' | 'set'>) => {
+    return async ({ request, cookie, set }: Pick<Context, 'request' | 'cookie' | 'set'>) => {
       set.headers['cache-control'] = 'no-store';
       try {
         /** Party established by the configured session or trusted OIDC bearer. */
-        const caller = await resolveCaller(request, JSESSIONID.value);
+        const caller = await resolveCaller({ request, cookie });
         if (caller.kind !== 'party') {
           set.headers['content-type'] = problemMediaType;
           return status(401, { message: 'Unauthorized' });
@@ -299,7 +295,7 @@ export function appInstallationRoutes(
           if (!isAccept && !params.contractAction.endsWith(rejectSuffix))
             throw actionProblem(404, 'Not found');
           /** Uses the same provider authentication and CSRF rules as tenant administration. */
-          await requireAdmin(resolveCaller, request, cookie);
+          await requireAdmin(resolveCaller, { request, cookie });
           if (!hasMetadataShape(body?.meta) || (isAccept && !hasMetadataShape(body?.installMeta)))
             throw actionProblem(400, 'Invalid metadata');
           if (!isAccept) delete body.installMeta;
@@ -338,11 +334,7 @@ export function appInstallationRoutes(
         }
 
         /** Resolves a browser session with CSRF protection or a verified bearer. */
-        const caller = await resolveCaller(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
+        const caller = await resolveCaller({ request, cookie });
         if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
 
         /** Waits for the ledger to confirm cancellation before sending no content. */
@@ -365,7 +357,7 @@ export function appInstallationRoutes(
         async transform({ request, params, set, body, cookie }) {
           set.headers['cache-control'] = 'no-store';
           if (params.contractAction.endsWith(createLicenseSuffix)) {
-            await requireAdmin(resolveCaller, request, cookie);
+            await requireAdmin(resolveCaller, { request, cookie });
             const licenseParams = body?.params;
             if (!isJsonObject(licenseParams))
               throw actionProblem(400, 'Invalid license parameters');
