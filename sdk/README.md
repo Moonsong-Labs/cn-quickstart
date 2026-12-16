@@ -17,6 +17,7 @@ Install these tools on the host before you run the targets below:
 - Python 3.11 or a later 3.x release. CI uses Python 3.11.
 - Poetry. CI installs Poetry 2.5.1 with `python -m pip install poetry==2.5.1`. `make poetry-install` uses it to install Sphinx and its plugins into `sdk/.venv`.
 - [Vale](https://vale.sh/docs/install), for the `vale-*` targets only.
+- [Docutils](https://docutils.sourceforge.io/), for the `vale-*` targets only. Vale parses `.rst` files with its `rst2html` command, which must be on `PATH`.
 
 ## Make Targets
 
