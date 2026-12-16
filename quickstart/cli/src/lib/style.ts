@@ -6,8 +6,8 @@ import { styleText } from 'node:util';
 type Style = Parameters<typeof styleText>[0];
 
 /**
- * Colour `text` when stdout is a colour terminal. Otherwise return `text` unchanged.
- * Node decides: `NO_COLOR` and `FORCE_COLOR=0` turn colour off, and any other `FORCE_COLOR` turns it on.
+ * Color `text` when stdout is a color terminal. Otherwise return `text` unchanged.
+ * Node's `styleText` decides from the terminal and the `NO_COLOR` and `FORCE_COLOR` variables.
  */
 export function paint(style: Style, text: string): string {
   return styleText(style, text);
