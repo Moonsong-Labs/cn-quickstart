@@ -52,9 +52,9 @@ your local copy of the CN Quickstart by making a git pull from the main branch.
 
    # Environment customization (only if needed)
 
-   cd quickstart
+   pnpm install
 
-   make setup
+   pnpm qs setup
 
 Experimentation phase
 ---------------------
@@ -143,7 +143,7 @@ Maintain separate build files for application components.
 Environment variables
 ~~~~~~~~~~~~~~~~~~~~~
 
-Use ``quickstart/.env.local`` for local overrides. ``make setup`` writes it, and git ignores it.
+Use ``quickstart/.env.local`` for local overrides. ``pnpm qs setup`` writes it, and git ignores it.
 
 ::
 
