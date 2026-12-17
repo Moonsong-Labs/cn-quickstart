@@ -205,15 +205,11 @@ function versionCheck(name: string, captured: Captured, minimum: string): Check 
 }
 
 /**
- * Advisory version probe. A missing tool is a warning, and so is a tool that fails, with its reason.
- * When `pin` is set, an installed version that `matchesPin` rejects is also a warning.
+ * Advisory probe in `ctx.cwd`.
+ * A spawn error, status 127, or any other non-zero status is a warning.
+ * A zero status returns the capture for the caller to parse.
  */
-async function toolVersion(
-  ctx: CommandContext,
-  name: string,
-  cmd: string[],
-  pin: Pin | null,
-): Promise<Check> {
+async function probe(ctx: CommandContext, name: string, cmd: string[]): Promise<Captured | Check> {
   /** Status 127 means the executable is not on `PATH`. */
   let result: Captured;
   try {
@@ -227,6 +223,21 @@ async function toolVersion(
   if (result.code !== 0) {
     return { kind: 'warn', name, detail: failureReason(result, 'version') };
   }
+  return result;
+}
+
+/**
+ * Advisory version probe. A missing tool is a warning, and so is a tool that fails, with its reason.
+ * When `pin` is set, an installed version that `matchesPin` rejects is also a warning.
+ */
+async function toolVersion(
+  ctx: CommandContext,
+  name: string,
+  cmd: string[],
+  pin: Pin | null,
+): Promise<Check> {
+  const result = await probe(ctx, name, cmd);
+  if ('kind' in result) return result;
   /** Node.js and pnpm print the number alone. */
   const have = (result.stdout || result.stderr).trim().split(/\r?\n/)[0] ?? '';
   if (pin !== null && !matchesPin(have, pin.version)) {
@@ -315,18 +326,8 @@ function failureReason(result: Captured, what: string): string {
  */
 async function dpmCliCheck(ctx: CommandContext): Promise<Check> {
   const name = 'dpm CLI';
-  const bin = dpmExecutable(ctx.env);
-  let result: Captured;
-  try {
-    result = await ctx.runner.capture([bin, '--version'], {
-      cwd: ctx.cwd,
-      timeoutMs: PROBE_TIMEOUT_MS,
-    });
-  } catch (error) {
-    return { kind: 'warn', name, detail: spawnFailure(bin, error) };
-  }
-  if (result.code === 127) return { kind: 'warn', name, detail: 'not found on PATH' };
-  if (result.code !== 0) return { kind: 'warn', name, detail: failureReason(result, 'version') };
+  const result = await probe(ctx, name, [dpmExecutable(ctx.env), '--version']);
+  if ('kind' in result) return result;
   const have = dpmCliVersion(`${result.stdout}\n${result.stderr}`);
   if (have.length === 0) return { kind: 'warn', name, detail: 'could not read the version' };
   return { kind: 'ok', name, detail: have };
@@ -349,19 +350,8 @@ function dpmCliVersion(text: string): string {
  */
 async function javaCheck(ctx: CommandContext): Promise<Check> {
   /** `java -version` writes to stderr and usually exits 0. */
-  let result: Captured;
-  try {
-    result = await ctx.runner.capture(['java', '-version'], {
-      cwd: ctx.cwd,
-      timeoutMs: PROBE_TIMEOUT_MS,
-    });
-  } catch (error) {
-    return { kind: 'warn', name: 'JDK', detail: spawnFailure('java', error) };
-  }
-  if (result.code === 127) return { kind: 'warn', name: 'JDK', detail: 'not found on PATH' };
-  if (result.code !== 0) {
-    return { kind: 'warn', name: 'JDK', detail: failureReason(result, 'version') };
-  }
+  const result = await probe(ctx, 'JDK', ['java', '-version']);
+  if ('kind' in result) return result;
   const major = javaMajor(`${result.stderr}\n${result.stdout}`);
   if (major === null) return { kind: 'warn', name: 'JDK', detail: 'could not read the version' };
   if (major < 21 || major > 22) {
