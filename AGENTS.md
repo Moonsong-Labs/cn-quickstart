@@ -14,7 +14,7 @@ Don't use Daml 2.x documentation (docs.daml.com) or the old `/build`, `/operate`
 
 ## Choose the path for your task
 
-Run Quickstart commands with `pnpm qs <command>` from the repository root or `quickstart/`. Inside a workspace package with its own `package.json`, such as `quickstart/frontend`, use `pnpm -w qs` instead. Run `pnpm install --frozen-lockfile` once after cloning; `qs` cannot start without it.
+Run Quickstart commands with `pnpm qs <command>` from the repository root or `quickstart/`. Inside a workspace package with its own `package.json`, such as `quickstart/frontend`, use `pnpm -w qs` instead. Both install the workspace packages first when they are missing or out of date.
 
 **To deploy and test your own Daml code**, you only need the network. Start LocalNet without building the Quickstart application:
 

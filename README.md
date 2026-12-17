@@ -99,7 +99,7 @@ pnpm install --frozen-lockfile
 pnpm qs doctor
 ```
 
-`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, so run `pnpm install` once after you clone and again after a pull changes `pnpm-lock.yaml`. Without them, `qs` stops and asks you to run it. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning, and `pnpm qs build` needs both.
+`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning, and `pnpm qs build` needs both.
 
 ## Quickstart
 
