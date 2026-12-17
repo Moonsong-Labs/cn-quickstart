@@ -1,20 +1,23 @@
 import type { CSSProperties } from 'react';
+import { parseDuration } from '../utils/duration';
 
 export default function DurationInput({
+  id,
   value,
   onChange,
   inputStyle,
   selectStyle,
   units,
 }: {
+  id?: string;
   value?: string;
   onChange: (v: string) => void;
   inputStyle?: CSSProperties;
   selectStyle?: CSSProperties;
   units?: Map<string, string> | string;
 }) {
-  const m = /^(\d+)([smhd])$/.exec(value || '');
-  const num = m ? Number(m[1]) : 0;
+  const parsed = parseDuration(value ?? '');
+  const num = parsed?.value ?? 0;
 
   const defaultLabels: Record<string, string> = {
     s: 'seconds',
@@ -42,11 +45,12 @@ export default function DurationInput({
   }
 
   // choose unit: use parsed value if valid, otherwise first entry key or 'd'
-  const unit = m ? m[2] : unitOptions[0] ? unitOptions[0][0] : 'd';
+  const unit = parsed?.unit ?? unitOptions[0]?.[0] ?? 'd';
 
   return (
     <>
       <input
+        id={id}
         type="number"
         min={1}
         className="form-control"
