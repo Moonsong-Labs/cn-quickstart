@@ -4,10 +4,10 @@ export function parseDuration(duration: string) {
   return match ? { value: Number(match[1]), unit: match[2] } : undefined;
 }
 
-/** Checks whether the duration has a positive, finite value. */
+/** Checks whether the duration is a positive integer that JavaScript can represent safely. */
 export function isPositiveDuration(duration: string): boolean {
   const parsed = parseDuration(duration);
-  return parsed !== undefined && Number.isFinite(parsed.value) && parsed.value > 0;
+  return parsed !== undefined && Number.isSafeInteger(parsed.value) && parsed.value > 0;
 }
 
 export function toISO_8601(duration: string): string {
