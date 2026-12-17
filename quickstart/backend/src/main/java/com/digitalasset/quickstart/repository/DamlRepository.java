@@ -74,7 +74,9 @@ public class DamlRepository {
     public CompletableFuture<List<LicenseWithRenewalRequests>> findActiveLicenses(String party) {
         var map = new LinkedHashMap<String, LicenseWithRenewalRequests>();
         String sql = """
-                SELECT license.contract_id    AS license_contract_id,
+                -- Multiple allocations can match one renewal. Pick the first by contract ID.
+                SELECT DISTINCT ON (license.contract_id, renewal.contract_id)
+                       license.contract_id    AS license_contract_id,
                        license.payload        AS license_payload,
                        renewal.contract_id    AS renewal_contract_id,
                        renewal.payload        AS renewal_payload,
