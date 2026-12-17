@@ -56,4 +56,4 @@ The [Versions](README.md#versions) table in `README.md` lists each pinned versio
 
 - Build: `pnpm qs build`. Daml tests: `pnpm qs test daml`. Integration tests: `pnpm qs test integration`.
 - Run `pnpm qs --help` for all commands.
-- New source files carry the header used in existing files, for example in `quickstart/compose.yaml`.
+- New source files carry the header used in existing files, for example in `quickstart/cli/src/main.ts`.
