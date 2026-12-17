@@ -1,7 +1,6 @@
 .daml/
 /log
 navigator.log
-/external-test-sources/splice-token-standard-test/target/
 
 # Playwright
 node_modules/

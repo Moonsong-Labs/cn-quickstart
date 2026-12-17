@@ -1,4 +1,4 @@
--- Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+-- Copyright (c) 2024 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 -- SPDX-License-Identifier: Apache-2.0
 
 -- | Default configuration paramaters for the amulet registry used for testing.
@@ -19,7 +19,7 @@ defaultTransferConfig : TransferConfig USD
 defaultTransferConfig = TransferConfig with
     -- Fee to create a new amulet.
     -- Set to the fixed part of the transfer fee.
-    createFee = FixedFee 0.03
+    createFee = FixedFee 0.0
 
     -- Fee for keeping a amulet around.
     -- This is roughly equivalent to 1.05$/365 days but expressed as rounds
@@ -31,12 +31,12 @@ defaultTransferConfig = TransferConfig with
     -- Fee per lock holder.
     -- Chosen to match the update to cover the cost of informing lock-holders about
     -- actions on the locked amulet.
-    lockHolderFee = FixedFee 0.005
+    lockHolderFee = FixedFee 0.0
 
     -- Fee for transferring some amount of amulet to a new owner.
     transferFee = SteppedRate with
-      initialRate = 0.01
-      steps = [(100.0, 0.001), (1000.0, 0.0001), (1000000.0, 0.00001)]
+      initialRate = 0.0
+      steps = []
 
     -- Extra reward amount for featured apps in USD
     extraFeaturedAppRewardAmount = 1.0
@@ -49,6 +49,10 @@ defaultTransferConfig = TransferConfig with
     -- Maximum number of lock holders.
     -- Chosen conservatively, but high enough to invite thinking about what's possible.
     maxNumLockHolders = 10
+
+    -- Time to live for token standard state contracts (allocations and transfer instructions).
+    -- Not set by default so that default is used and downgrades are possible.
+    tokenStandardMaxTTL = None
 
 -- | Decentralized synchronizer config to use for testing.
 defaultAmuletDecentralizedSynchronizerConfig : AmuletDecentralizedSynchronizerConfig
@@ -87,6 +91,21 @@ defaultAmuletConfig = AmuletConfig with
 
   -- Amount of the AppRewardCoupon contract that a FeaturedAppActivityMarker is converted to.
   featuredAppActivityMarkerAmount = Some defaultFeaturedAppActivityMarkerAmount
+  externalPartyConfigStateTickDuration = None
+
+  optDevelopmentFundManager = None
+
+  developmentFundManagerBlacklist = None
+
+  rewardConfig = None
+
+  transferPreapprovalBaseDuration = None
+
+  minDevelopmentFundMintingDelay = None
+
+  amuletSwitchOverTimes = None
+
+  governanceLockConfig = None
 
 -- | Default configuration schedule with single current amulet config
 defaultAmuletConfigSchedule : Schedule Time (AmuletConfig USD)
@@ -131,6 +150,7 @@ issuanceConfig_10plus = IssuanceConfig with
   featuredAppRewardCap = 100.0
   unfeaturedAppRewardCap = 0.6
   optValidatorFaucetCap = None -- We use the default of 2.85 USD introduced in the upgrade for CIP-3
+  optDevelopmentFundPercentage = Some 0.0
 
 
 defaultIssuanceCurve : Schedule RelTime IssuanceConfig
@@ -160,5 +180,5 @@ defaultSynchronizerFeesConfig : SynchronizerFeesConfig
 defaultSynchronizerFeesConfig = SynchronizerFeesConfig with
     baseRateTrafficLimits = defaultBaseRateTrafficLimits
     minTopupAmount = 1_000_000 -- 1MB
-    extraTrafficPrice = 1.0
+    extraTrafficPrice = 1.0 -- USD/MB
     readVsWriteScalingFactor = 4 -- charge 4 per 10,000, i.e., 0.04% of write cost for every read
