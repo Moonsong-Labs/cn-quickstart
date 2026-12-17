@@ -739,7 +739,7 @@ components:
           description: "Positive ISO-8601 duration of at least one microsecond (e.g. 'P30D' for 30 days)."
         settleBeforeDuration:
           type: string
-          description: "ISO-8601 duration until the provider must settle the renewal fee."
+          description: "Positive ISO-8601 duration of at least one microsecond until the settlement deadline."
         description:
           type: string
           description: Human-readable explanation of the renewal request.

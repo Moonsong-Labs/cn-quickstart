@@ -23,9 +23,9 @@ import com.digitalasset.transcode.java.Party;
 import daml_stdlib_da_time_types.da.time.types.RelTime;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -111,7 +111,8 @@ public class LicenseApiImpl implements LicensesApi {
             if (fee == null || fee.signum() <= 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "licenseFeeCc must be greater than zero");
             }
-            var extension = parseRenewalExtension(request.getLicenseExtensionDuration());
+            var extension = parsePositiveDuration(request.getLicenseExtensionDuration(), "licenseExtensionDuration");
+            var settleIn = parsePositiveDuration(request.getSettleBeforeDuration(), "settleBeforeDuration");
             var registryAdminIdFut = tokenStandardProxy.getRegistryAdminId();
             var licenseFut = damlRepository.findLicenseById(contractId);
             return registryAdminIdFut.thenCombine(licenseFut, (adminId, optLicense) -> {
@@ -123,7 +124,7 @@ public class LicenseApiImpl implements LicensesApi {
                         fee,
                         extension,
                         now,
-                        now.plus(Duration.parse(request.getSettleBeforeDuration())),
+                        now.plus(settleIn.getMicroseconds, ChronoUnit.MICROS),
                         request.getDescription()
                 );
                 return ledger.exerciseAndGetResult(license.contractId, choice, commandId)
@@ -132,19 +133,19 @@ public class LicenseApiImpl implements LicensesApi {
         }));
     }
 
-    private static RelTime parseRenewalExtension(String duration) {
+    private static RelTime parsePositiveDuration(String duration, String field) {
         if (duration == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "licenseExtensionDuration is required");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " is required");
         }
         try {
-            var extension = parseRelTime(duration);
-            if (extension.getMicroseconds <= 0) {
+            var parsed = parseRelTime(duration);
+            if (parsed.getMicroseconds <= 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "licenseExtensionDuration must be at least one microsecond");
+                        field + " must be at least one microsecond");
             }
-            return extension;
+            return parsed;
         } catch (DateTimeParseException | ArithmeticException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid licenseExtensionDuration", e);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid " + field, e);
         }
     }
 
