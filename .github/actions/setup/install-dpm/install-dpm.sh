@@ -20,8 +20,7 @@ version='3.7.6'
 dest="${RUNNER_TEMP}/dpm"
 
 # SHA-256 of dpm-${version}-linux-amd64.tar.gz.
-# IMPORTANT: Keep it in lockstep with nix/dpm.nix's x86_64-linux hash.
-# Bump both together when changing 'version'.
+# Update it whenever 'version' changes.
 expected_dpm_sha256='dab89a466401cdff5586856a008e594097f59e29139a0a4527023a59fceb5ac8'
 
 # Scratch directory for the installer, its download and the extracted SDK. Removed at the end.

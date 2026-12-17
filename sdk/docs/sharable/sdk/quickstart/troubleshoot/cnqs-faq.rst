@@ -56,55 +56,17 @@ For testing multiple users, use separate browsers or one browser in standard mod
 
 **Where can I install CN App Quickstart dependencies?**
 
-This repository uses ``direnv``, ``nix``, and ``docker-compose`` to provide development dependencies:
+Install them on the host: Docker with Docker Compose, Node.js with pnpm, a JDK 21, and dpm.
+The `Setup section of the repository README <https://github.com/digital-asset/cn-quickstart#setup>`__ lists the versions and install commands.
+From ``quickstart/``, ``make check-docker`` runs ``qs doctor``, which reports a missing or mismatched tool.
 
-* how to `install direnv <https://direnv.net/docs/installation.html>`__
-* how to `install nix <https://nix.dev/install-nix.html>`__
-* how to `install docker-compose <https://docs.docker.com/compose/install/>`__
-
-**Do I need to install Nix?**
-
-You can use the project files in the ``quickstart`` directory as a standalone project without nix, but you will need to provide binary dependencies manually.
-We do not offer guidance on how to do this, but you can find the required binaries in the ``quickstart/compose.yaml`` file.
-
-**Why is Nix-shell unable to download my SSL certificate?**
-
-The Nix prerequisite may introduce hurdles to installation if your enterprise runs behind a corporate proxy.
-If nix-shell is not found, then verify that ``/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt``
-contains your corporate CA.
+**Why can't the JVM download through my corporate proxy?**
 
 CN, PQS, Daml Shell and other CN App Quickstart related services run on a user-supplied JVM.
 CN App Quickstart assumes that you have access to JVM v17+ with access to the internet.
 If your organization operates behind a web proxy then JVM may not have automatic knowledge of the corporate certificate.
 In these instances, JVM must be instructed to trust the certificate.
-
-If Nix-related errors occur, verify that the correct certificates exist by looking at the log file.
-
-::
-
-   $ sudo HOME=/var/root
-   NIX_SSL_CERT_FILE=/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt
-   /nix/store/dfqs9x0l0r4dn7zjp1hymmv9wvpp9x2k-nix-2.26.2/bin/nix-channel
-   --update nixpkgs
-
-If the log returns an error message such as:
-
-::
-
-   error: unable to download 'https://nixos.org/channels/nixpkgs-unstable':
-   SSL peer certificate or SSH remote key was not OK (60)
-
-Then the required corporate CA does not exist.
-Request your corporate CA from your organization’s tech administrator and merge the certificate into the Nix ``certs ca-bundle.crt``.
-
-If you need additional support, the `Nix reference manual <https://nix.dev/manual/nix/2.24/command-ref/conf-file.html#conf-ssl-cert-file>`__
-offers guidance regarding the order at which cert files are detected and used on the host, as well as environment variables to override default file locations.
-
-Graham Christensen’s Determinate Systems blog offers a solution for Nix
-`corporate TLS certificates <https://determinate.systems/posts/zscaler-macos-and-nix-on-corporate-networks/>`__
-problems on MacOS.
-The NixOS team forked this solution as an `experimental installer <https://github.com/NixOS/experimental-nix-installer>`__
-that is stable on most operating systems.
+Request your corporate CA from your organization’s tech administrator and import it into the trust store of the JDK on your ``PATH``.
 
 **Should I build with make or gradle?**
 

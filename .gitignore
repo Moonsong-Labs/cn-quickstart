@@ -41,10 +41,13 @@ gradle-app.setting
 # MacOS
 .DS_Store
 
-# direnv
+# Left over from the removed direnv setup. Kept ignored so local copies stay untracked.
 .direnv/
-
 .envrc.private
+
+# Left over from the removed Vagrant setup. The volume image can be tens of GB.
+.vagrant/
+.vagrant.volume.img
 
 # pnpm workspace
 node_modules/

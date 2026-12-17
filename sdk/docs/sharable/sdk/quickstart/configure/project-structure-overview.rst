@@ -30,18 +30,17 @@ This four-party model shapes the project. The Splice container runs all three va
 
 Work through the :ref:`quickstart-explore-the-demo` guide for the complete workflow walkthrough.
 
-Development environment (Nix + Direnv)
----------------------------------------
+Development environment
+-----------------------
 
-The repository uses Nix and Direnv to provide consistent, cross-platform development dependencies including JDK, Node.js, and TypeScript.
-If you prefer not to use Nix, you can work directly in ``quickstart/`` but will need to manage dependencies manually.
+You install the development dependencies on the host: Node.js with pnpm, a JDK 21, and dpm.
+The `Setup section of the repository README <https://github.com/digital-asset/cn-quickstart#setup>`__ lists the versions and install commands.
 Review the `Canton Utility Setup <https://docs.digitalasset.com/utilities/devnet/setup/index.html#canton-utility-setup>`__ if you require utility deployment support.
 
 **Key files:**
 
-* ``.envrc`` - Activates Nix environment via Direnv
-* ``nix/shell.nix`` - Defines development dependencies
-* ``nix/sources.json`` - Pins Nix release for reproducible builds
+* ``package.json`` - Pins the pnpm version in its ``packageManager`` field
+* ``.nvmrc`` - Pins the Node.js version
 * ``quickstart/`` - The main project directory
 
 Quickstart directory structure

@@ -45,35 +45,18 @@ Allocate additional resources if you witness unhealthy containers, if possible.
 Other requirements include:
   -  `Curl <https://curl.se/download.html>`__
 
-  -  `Direnv <https://direnv.net/docs/installation.html>`__
+  -  `Node.js 24 <https://nodejs.org/en/download>`__, with pnpm enabled through Corepack (``corepack enable pnpm``)
 
-  -  `Nix <https://nixos.org/download/>`__
+  -  A JDK 21, such as `Eclipse Temurin 21 <https://adoptium.net/temurin/releases/?version=21>`__
+
+  -  dpm, with the Daml SDK version pinned in ``quickstart/daml/licensing/daml.yaml``
 
   -  Windows users must install and use
      `WSL 2 <https://learn.microsoft.com/en-us/windows/wsl/install>`__ with
      administrator privileges.
 
-Nix download support
---------------------
-
-   Check for Nix on your machine.
-
-   ``nix --version``
-
-   If the command returns something like:
-
-   ``Nix (Nix) 2.25.2``
-
-   Congratulations, you’re done.
-
-   Recommended installation for MacOS.
-
-   ``sh <(curl -L https://nixos.org/nix/install)``
-
-   | Recommended installation for Linux.
-   | (Windows users should run this and all following commands in WSL 2).
-
-   ``sh <(curl -L https://nixos.org/nix/install) --daemon``
+Install these tools on the host and put them on your ``PATH``.
+The `Setup section of the repository README <https://github.com/digital-asset/cn-quickstart#setup>`__ lists the exact versions and install commands.
 
 Fast path installation
 ======================
@@ -107,11 +90,6 @@ Clone and **cd** into the ``cn-quickstart`` repository into your local machine.
 
    git clone https://github.com/digital-asset/cn-quickstart.git
    cd cn-quickstart
-   direnv allow
-
-.. image:: images/01-allow-direnv.png
-   :alt: allow direnv
-
 
 Docker
 ------
@@ -258,12 +236,10 @@ Resources
 =========
 
   * `Curl <https://curl.se/download.html>`__
-  * `Direnv <https://direnv.net/docs/installation.html>`__
   * `Docker Desktop <https://www.docker.com/products/docker-desktop/>`__
   * `Docker Hub <https://app.docker.com/>`__
   * `GSF list of SV Nodes <https://sync.global/sv-network/>`__
   * `Digital Asset Docker <https://console.cloud.google.com/artifacts/docker/da-images/europe/public>`__
-  * `Nix <https://nixos.org/download/>`__
   * `Quickstart GitHub repository <https://github.com/digital-asset/cn-quickstart>`__
   * `Validator onboarding documentation <https://docs.dev.sync.global/validator_operator/validator_onboarding.html>`__
   * `WSL 2 <https://learn.microsoft.com/en-us/windows/wsl/install>`__
