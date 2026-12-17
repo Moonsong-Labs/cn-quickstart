@@ -35,8 +35,8 @@ refer to :ref:`quickstart-cnqs-installation`.
 .. code-block:: bash
   :name: cf-docs-snippet-cn-quickstart-external-parties-localnet-setup-start
 
-  # Navigate to the Quickstart repository, install its packages and run setup
-  cd cn-quickstart
+  # Navigate to the Quickstart directory, install the workspace packages and run setup
+  cd cn-quickstart/quickstart
   pnpm install
   pnpm qs setup
  
