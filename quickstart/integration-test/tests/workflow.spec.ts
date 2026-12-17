@@ -223,7 +223,7 @@ test.describe('AppInstall and Licensing workflow', () => {
       await licenses.withRowMatching(licenseId, async () => {
         await licenses.clickButton(LicenseButton.Renewals);
         const renewals = licenses.renewalsModal;
-        await renewals.withRowMatching(RenewalsModalStatus.AwaitingAcceptance, async () => {
+        await renewals.withRowMatching(RenewalsModalStatus.AwaitingFunding, async () => {
           renewalRequestId = await renewals.getRequestId();
           const wallet = await renewals.clickLink(RenewalsModalLink.WalletLink);
           await wallet.waitForURL(/.*wallet.localhost.*allocations/);

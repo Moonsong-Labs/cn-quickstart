@@ -14,7 +14,7 @@ export enum Link {
 }
 
 export enum Status {
-  AwaitingAcceptance = 'AWAITING_ACCEPTANCE',
+  AwaitingFunding = 'AWAITING_FUNDING',
   Expired = 'EXPIRED',
 }
 
