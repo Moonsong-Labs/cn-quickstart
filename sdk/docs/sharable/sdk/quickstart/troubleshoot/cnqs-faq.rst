@@ -21,7 +21,7 @@ Canton Network App Quickstart FAQ
 
    `Database & query access <#database-query-access>`__
 
-`CN App Quickstart qs command reference <#cn-qs-command-reference>`__
+`CN App Quickstart qs command reference <#qs-command-reference>`__
 
    `UI opening commands <#ui-opening-commands>`__
 
