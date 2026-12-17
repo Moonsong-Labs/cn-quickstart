@@ -282,16 +282,19 @@ Create a basic environment configuration.
 
    Launch with persistent volumes:
 
-   # Add the environment and Compose files, relative to quickstart/,
-   # and launch with volume persistence. Keep these variables exported
-   # in this shell, so later commands such as pnpm qs restart use them too.
-   # qs reads DOCKER_NETWORK from the shell, not from .env.scratchnet.
+   # Add these lines to quickstart/.env.local, which pnpm qs setup creates.
+   # Every later pnpm qs command, such as restart or clean sweep, then uses them.
+   # The paths are relative to quickstart/.
+   # DOCKER_NETWORK is here too, because qs does not read it from .env.scratchnet.
    # pnpm qs clean sweep uses it to pick the containers on that network
    # and the volumes whose names start with it.
 
-   export DOCKER_NETWORK=scratchnet
-   export QS_EXTRA_ENV_FILES=.env.scratchnet
-   export QS_EXTRA_COMPOSE_FILES=scratchnet.yaml
+   DOCKER_NETWORK=scratchnet
+   QS_EXTRA_ENV_FILES=.env.scratchnet
+   QS_EXTRA_COMPOSE_FILES=scratchnet.yaml
+
+   # Launch with volume persistence
+
    pnpm qs start
 
 If your team is interested in setting up a ScratchNet environment,
