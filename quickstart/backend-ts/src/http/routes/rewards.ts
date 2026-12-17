@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: 0BSD
 
 import { Elysia, t } from 'elysia';
+import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
 import { ScanError } from '../../integrations/scan/error.ts';
 import { loadRewards, type RewardSources } from '../../modules/rewards/index.ts';
 import { errorResponse, problemMediaType } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 
 /** Path of the App Provider's rewards. */
 export const rewardsPath = '/rewards';
@@ -57,25 +59,16 @@ const rewardsResponse = t.Object({
 export function rewardRoutes(
   provider: string,
   sources: RewardSources | undefined,
-  authorizeAppProvider: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
 ) {
   /** The licensing step of each update already read in the window. `loadRewards` drops older ones. */
   const stepCache = new Map<string, string | null>();
 
   return new Elysia({ name: 'rewards' }).get(
     rewardsPath,
-    async ({ request, cookie: { JSESSIONID, 'XSRF-TOKEN': csrf }, set, status }) => {
+    async ({ request, cookie, set, status }) => {
       set.headers['cache-control'] = 'no-store';
-      /** 200 for the App Provider, otherwise the status to answer with. */
-      const access = await authorizeAppProvider(request, JSESSIONID.value, csrf?.value);
-      if (access !== 200) {
-        set.headers['content-type'] = problemMediaType;
-        return status(access, { message: access === 401 ? 'Unauthorized' : 'Forbidden' });
-      }
+      await requireAdmin(resolveCaller, { request, cookie });
       if (!sources) {
         set.headers['content-type'] = problemMediaType;
         return status(503, { message: 'Rewards need SCAN_URL to be set' });

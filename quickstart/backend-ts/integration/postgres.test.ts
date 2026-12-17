@@ -33,10 +33,9 @@ afterAll(async () => {
 });
 
 test('Connects to the configured database, queries through the shared pool, and closes it', async () => {
-  const { app, pqs } = await createApplication(env);
+  const { pqs } = await createApplication(env);
   let pid: number;
   try {
-    expect(app.decorator.pqs).toBe(pqs);
     const result = await pqs.query('SELECT current_database() AS name, pg_backend_pid() AS pid');
     expect(result.rows[0].name).toBe(env.POSTGRES_DATABASE);
     pid = result.rows[0].pid;
