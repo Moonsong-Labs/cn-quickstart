@@ -1,15 +1,15 @@
 { pkgs ? import <nixpkgs> {} }:
 
 let
-  dpmVersion = "3.7.6";
+  dpmVersion = "3.7.7";
   system = pkgs.stdenv.hostPlatform.system;
   os = if pkgs.stdenv.isDarwin then "darwin" else "linux";
   arch = if pkgs.stdenv.isAarch64 then "arm64" else "amd64";
 
   dpmHashes = {
-    "x86_64-linux" = "sha256:1j2sxgy5jfh24x2hm6hk56ggb5s0b6700sl5hrazzk81ci39mf6s";
-    "aarch64-linux" = "sha256:0mbgfk09kndag9r0gm7791nqlisxq8a011qac5g3f5wmgij62m2d";
-    "aarch64-darwin" = "sha256:0m7xlbkv2isyvx4axzl3wshfbyymnkcl1x3gf0xmhayn3c9ns7x9";
+    "x86_64-linux" = "sha256:0fv7b74scbkh9j7jcbvfd4r3fq7qp028cyy1vycqghhcnm4zb8d9";
+    "aarch64-linux" = "sha256:1d1c9mw905a74459pd2rgq9z98ravfzvn9gb7507kr6nbsyzqcv5";
+    "aarch64-darwin" = "sha256:1asza882wcm35g7prk6glnw22vi15f9571b744gd13f1hbjz46v1";
   };
   dpmHash = dpmHashes.${system} or (throw "Unsupported system: ${system}");
 in
