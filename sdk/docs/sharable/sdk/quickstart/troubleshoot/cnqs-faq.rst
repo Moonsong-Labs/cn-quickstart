@@ -58,7 +58,7 @@ For testing multiple users, use separate browsers or one browser in standard mod
 
 Install them on the host: Docker with Docker Compose, Node.js with pnpm, a JDK 21, and dpm.
 The `Setup section of the repository README <https://github.com/digital-asset/cn-quickstart#setup>`__ lists the versions and install commands.
-From ``quickstart/``, ``make check-docker`` runs ``qs doctor``, which reports a missing or mismatched tool.
+From the repository root or ``quickstart/``, ``pnpm qs doctor`` reports a missing or mismatched tool.
 
 **Why can't the JVM download through my corporate proxy?**
 
