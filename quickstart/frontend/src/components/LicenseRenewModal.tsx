@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { License, LicenseRenewRequest } from '../openapi';
-import { toISO_8601 } from '../utils/duration';
+import { isPositiveDuration, toISO_8601 } from '../utils/duration';
 import { formatDateTime } from '../utils/format';
 import DurationInput from './DurationInput';
 import Modal from './Modal.tsx';
@@ -8,7 +8,6 @@ import Modal from './Modal.tsx';
 type RenewData = {
   extension: string;
   feeAmount: number;
-  prepareIn: string;
   settleIn: string;
   description: string;
 };
@@ -16,7 +15,6 @@ type RenewData = {
 const defaultData: RenewData = {
   extension: '30d',
   feeAmount: 100,
-  prepareIn: '10m',
   settleIn: '20m',
   description: '',
 };
@@ -37,20 +35,19 @@ export default function LicenseRenewModal({ show, license, onClose, onIssueRenew
     [],
   );
 
+  const validFee = Number.isFinite(renewData.feeAmount) && renewData.feeAmount > 0;
+  const validExtension = isPositiveDuration(renewData.extension);
+  const validSettleIn = isPositiveDuration(renewData.settleIn);
+  const description = renewData.description.trim();
+  const canSubmit = validFee && validExtension && validSettleIn && !!description;
+
   const handleRenew = async () => {
-    if (
-      !renewData.description.trim() &&
-      !renewData.prepareIn.trim() &&
-      !renewData.settleIn.trim() &&
-      !renewData.extension
-    )
-      return;
+    if (!canSubmit) return;
     const request: LicenseRenewRequest = {
       licenseExtensionDuration: toISO_8601(renewData.extension),
       licenseFeeCc: renewData.feeAmount,
-      prepareUntilDuration: toISO_8601(renewData.prepareIn),
       settleBeforeDuration: toISO_8601(renewData.settleIn),
-      description: renewData.description.trim(),
+      description,
     };
     setRenewData(defaultData);
     void onIssueRenewal(request);
@@ -62,7 +59,7 @@ export default function LicenseRenewModal({ show, license, onClose, onIssueRenew
       title="Renew License"
       confirmButtonLabel="Issue License Renewal Request"
       confirmButtonClassName="btn-success"
-      confirmButtonDisabled={!renewData.description.trim()}
+      confirmButtonDisabled={!canSubmit}
       onClose={onClose}
       onConfirm={handleRenew}
       backdrop="static"
@@ -89,17 +86,24 @@ export default function LicenseRenewModal({ show, license, onClose, onIssueRenew
           }}
         >
           <label className="text-end pe-2 mb-0">Extension:</label>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <DurationInput
-              units="dhm"
-              value={renewData.extension}
-              onChange={updateField('extension')}
-            />
+          <div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <DurationInput
+                id="renew-extension"
+                units="dhm"
+                value={renewData.extension}
+                onChange={updateField('extension')}
+              />
+            </div>
+            {!validExtension && (
+              <div className="text-danger small">Enter a positive whole duration.</div>
+            )}
           </div>
 
           <label className="text-end pe-2 mb-0">Fee:</label>
           <div>
             <input
+              id="renew-fee"
               type="number"
               min={0}
               className="form-control"
@@ -107,24 +111,22 @@ export default function LicenseRenewModal({ show, license, onClose, onIssueRenew
               onChange={(e) => updateField('feeAmount')(Number(e.target.value) || 0)}
               style={{ width: '120px' }}
             />
-          </div>
-
-          <label className="text-end pe-2 mb-0">Prepare in:</label>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <DurationInput
-              units="smhd"
-              value={renewData.prepareIn}
-              onChange={updateField('prepareIn')}
-            />
+            {!validFee && <div className="text-danger small">Enter a fee greater than zero.</div>}
           </div>
 
           <label className="text-end pe-2 mb-0">Settle in:</label>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <DurationInput
-              units="smhd"
-              value={renewData.settleIn}
-              onChange={updateField('settleIn')}
-            />
+          <div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <DurationInput
+                id="renew-settle"
+                units="smhd"
+                value={renewData.settleIn}
+                onChange={updateField('settleIn')}
+              />
+            </div>
+            {!validSettleIn && (
+              <div className="text-danger small">Enter a positive whole duration.</div>
+            )}
           </div>
 
           <label className="text-end pe-2 mb-0">Description:</label>
