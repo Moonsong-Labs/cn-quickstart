@@ -37,24 +37,24 @@ runs:
     - name: Configure Quickstart
       shell: bash
       working-directory: quickstart
-      run: node cli/src/main.ts setup --auth-mode oauth2 --party-hint quickstart-ci-1 --test-mode on --yes
+      run: pnpm qs setup --auth-mode oauth2 --party-hint quickstart-ci-1 --test-mode on --yes
     - name: Install Playwright
       shell: bash
       working-directory: quickstart
-      run: make ci-install-playwright
+      run: pnpm qs test browsers --with-deps
     - name: Start
       shell: bash
       working-directory: quickstart
-      run: make start
+      run: pnpm qs start
     - name: Integration test
       shell: bash
       working-directory: quickstart
-      run: make integration-test
+      run: pnpm qs test integration
     - name: Capture compose logs
       if: failure()
       shell: bash
       working-directory: quickstart
-      run: make logs > "${RUNNER_TEMP}/compose-logs.txt" || true
+      run: pnpm --silent qs logs > "${RUNNER_TEMP}/compose-logs.txt" || true
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:

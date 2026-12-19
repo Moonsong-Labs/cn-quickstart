@@ -81,7 +81,7 @@ export async function ensureDocker(ctx: CommandContext): Promise<number> {
 export async function dockerVersions(
   ctx: CommandContext,
 ): Promise<{ docker: Captured; compose: Captured }> {
-  /** Docker client version, from the Go template the Makefile uses. */
+  /** Docker client version alone, from a Go template. */
   const docker = await ctx.runner.capture(
     ['docker', 'version', '--format', '{{.Client.Version}}'],
     { cwd: ctx.cwd, timeoutMs: PROBE_TIMEOUT_MS },

@@ -256,7 +256,7 @@ export async function runIntegration(
   try {
     console.info('Checking Docker and stopping the current Quickstart LocalNet...');
     await run(['docker', 'info'], { capture: true });
-    if (existsSync(join(quickstart, '.env.local'))) await run(['make', 'stop']);
+    if (existsSync(join(quickstart, '.env.local'))) await run(['pnpm', 'qs', 'stop']);
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     console.info('Building licensing DAR and regenerating bindings...');

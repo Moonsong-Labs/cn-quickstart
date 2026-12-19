@@ -53,15 +53,15 @@ Now you're ready to navigate CN logs with ``lnav``.
 Capture Quickstart logs
 =======================
 
-To capture logs for all the quickstart containers, from the ``quickstart/`` directory, run ``make capture-logs``.
-Allow the terminal running ``capture-logs`` to operate in the background.
-Then, in a separate terminal run ``make start`` to launch the containers.
+To capture logs for all the quickstart containers, run ``pnpm qs logs --capture``.
+Allow the terminal running ``pnpm qs logs --capture`` to operate in the background.
+Then, in a separate terminal run ``pnpm qs start`` to launch the containers.
 
 .. image:: images/lnav-make-capture-logs.png
    :alt: Capture logs
    :width: 25%
 
-Start ``make capture-logs`` in terminal 1
+Start ``pnpm qs logs --capture`` in terminal 1
 
 Find the logs
 =============
@@ -87,7 +87,7 @@ The clogs show a live stream of logs emanating from Canton, Splice, and backend 
 Navigating events
 =================
 
-In the terminal, create a business event to trace by running ``make create-app-install-request`` from the ``quickstart/`` directory.
+In the terminal, create a business event to trace by running ``pnpm qs demo install-request``.
 
 Return to ``lnav``.
 Pause and unpause the stream as needed while working through this guide by pressing “=”.
@@ -294,7 +294,7 @@ You can prune all logs and start with a fresh logs subdirectory with:
    
    docker rm -f $(docker ps -qa); docker system prune -f; docker volume prune -f; rm -r logs; mkdir logs
 
-You need to run ``make start`` to resume operations after running this command.
+You need to run ``pnpm qs start`` to resume operations after running this command.
 
 .. image:: images/lnav-prune-logs.png
    :alt: lnav prune logs
@@ -308,7 +308,7 @@ If ``lnav`` crashes it may also force quit the capture logs script and delete al
    :alt: lnav troubleshooting
 
 To rebuild ``logs/`` and its ``*.clogs`` files, 
-you need to ``make stop && make clean-all`` and then ``make start`` from the ``quickstart/`` directory.
+you need to run ``pnpm qs stop && pnpm qs clean all`` and then ``pnpm qs start``.
 
 Appendix
 ========

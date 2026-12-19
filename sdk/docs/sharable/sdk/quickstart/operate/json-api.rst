@@ -51,10 +51,10 @@ LocalNet env & auth
 Env verification
 ~~~~~~~~~~~~~~~~
 
-The Quickstart application should be built and running. Verify that all services are operational in the terminal with ``make status``.
+The Quickstart application should be built and running. Verify that all services are operational in the terminal with ``pnpm qs status``.
 
 .. image:: images/terminal-make-status.png
-   :alt: Make status
+   :alt: qs status
 
 Port mappings
 ~~~~~~~~~~~~~
@@ -103,14 +103,14 @@ Start the application and tools from the ``quickstart/`` directory.
 Begin capture logs
 ~~~~~~~~~~~~~~~~~~
 
-``make capture-logs``
+``pnpm qs logs --capture``
 
 Allow capture logs to run in its terminal window.
-In a new terminal window, run the Quickstart application with ``make start``.
+In a new terminal window, run the Quickstart application with ``pnpm qs start``.
 Once complete, this can become your working terminal window.
-After ``make start`` completes, open a new terminal window to initiate lnav.
+After ``pnpm qs start`` completes, open a new terminal window to initiate lnav.
 Start lnav with ``lnav logs/*.clog`` to capture and analyze logs.
-If there are no clogs you might try running ``make stop && make clean-all`` then rerunning ``make start``.
+If there are no clogs you might try running ``pnpm qs stop && pnpm qs clean all`` then rerunning ``pnpm qs start``.
 Alternatively, you can begin this guide to make transactions on the ledger.
 This should cause clogs to self-generate.
 This command launches lnav to trace transactions, debug issues, and monitor system behavior as you work.
@@ -493,7 +493,7 @@ Access the contract in daml shell
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Open ``daml shell`` to query for the created contract.
-In a new terminal window, from the ``quickstart/`` directory run ``make shell``
+In a new terminal window, run ``pnpm qs shell``
 
 Query the ``AppInstallRequest`` contract:
 
@@ -946,7 +946,7 @@ Fund the renewal in the Canton Wallet
 The ``LicenseRenewalRequest`` implements the Token Standard V2
 ``AllocationRequest`` interface. The user needs 100 Amulet available to fund the
 fee. To inspect holdings in ``daml shell``, enable the AppUser PQS and run
-``SHELL_DB=pqs-app-user make shell`` from the Quickstart directory, then query
+``SHELL_DB=pqs-app-user pnpm qs shell``, then query
 the V2 holding interface. Exit the provider shell before opening the user shell.
 You can also check the available balance in the wallet.
 
@@ -972,7 +972,7 @@ Look up the active request and funded allocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Run the active renewal request query again in the provider's ``daml shell``.
-If you switched to the AppUser shell, exit it and run ``make shell`` to return
+If you switched to the AppUser shell, exit it and run ``pnpm qs shell`` to return
 to the provider's PQS.
 Use the active contract with the ``settlementReference`` you noted. If the
 ``AllocationRequest_Accept`` choice was exercised on the request, it replaced
