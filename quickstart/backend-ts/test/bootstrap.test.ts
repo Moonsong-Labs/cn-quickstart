@@ -44,7 +44,7 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
-test('Waits for the Ledger API before creating the app and exposes its dependencies', async () => {
+test('Waits for the Ledger API and serves authenticated installations through the startup pool', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const query = vi.spyOn(Pool.prototype, 'query').mockResolvedValue({
     rows: [],
@@ -78,11 +78,20 @@ test('Waits for the Ledger API before creating the app and exposes its dependenc
     { path: '/v2/authenticated-user', authorization: `Bearer ${TOKEN}` },
   ]);
   expect(config).toEqual({ port: 8081, apiDocsEnabled: false });
-  expect(app.decorator.ledger.ledgerUserId).toBe('backend-service');
-  expect(app.decorator.application.appProvider.partyId).toBe('provider-party');
-  expect(app.decorator.pqs).toBe(pqs);
   expect(query).toHaveBeenCalledTimes(1);
-  expect((await app.decorator.ledger.client.get('/v2/version')).version).toBe('3.5.2');
+
+  const login = await app.handle(
+    new Request('http://localhost/login', {
+      method: 'POST',
+      body: new URLSearchParams({ username: 'app-provider' }),
+    }),
+  );
+  const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
+  const get = (path: string) =>
+    app.handle(new Request(`http://localhost${path}`, { headers: { cookie } }));
+  expect(await (await get('/user')).json()).toMatchObject({ party: 'provider-party' });
+  expect((await get('/app-installs')).status).toBe(200);
+  expect(query.mock.contexts[1]).toBe(pqs);
   expect((await app.handle(new Request('http://localhost/health'))).status).toBe(200);
   expect(warn).toHaveBeenCalledWith('TOKEN_REGISTRY_URL is not set, so license renewals will fail');
   await pqs.end();

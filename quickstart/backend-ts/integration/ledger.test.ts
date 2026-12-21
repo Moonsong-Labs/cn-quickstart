@@ -148,8 +148,6 @@ test(
   async () => {
     const { app, pqs } = await createApplication();
     try {
-      expect(app.decorator.application.appProvider.partyId).toBe(application.appProvider.partyId);
-      expect(app.decorator.ledger.ledgerUserId).toBe(connection.ledgerUserId);
       const health = await app.handle(new Request('http://localhost/health'));
       expect(health.status).toBe(200);
       expect((await pqs.query('SELECT current_database() AS name')).rows[0].name).toBe(
