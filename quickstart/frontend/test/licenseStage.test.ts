@@ -113,7 +113,7 @@ test('after the deadline, nobody can pay or complete a request, even when it is 
 test('the newest request comes first, but a request past its deadline comes after the live ones', () => {
   const item = license(
     true,
-    request('oldest', { requestedAt: '2026-12-21T10:00:00Z' }),
+    request('oldest', { requestedAt: '2026-12-21T10:00:00Z', allocationCid: 'allocation' }),
     request('older', { requestedAt: '2026-12-21T10:05:00.5Z' }),
     request('newest', { requestedAt: '2026-12-21T10:10:00Z', settleDeadlinePassed: true }),
   );
