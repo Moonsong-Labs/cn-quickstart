@@ -6,6 +6,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { definedEnv, loggedRun } from './exec.ts';
+import { isMissing } from './fs.ts';
 
 /**
  * `sdk-version` from `daml/licensing/daml.yaml`.
@@ -25,6 +26,7 @@ export function damlSdkVersion(projectDir: string): string {
 /**
  * Paths of `daml.yaml` files under `dir`.
  * `.daml` and `node_modules` are not entered. A missing `dir` returns an empty list.
+ * Throws when a directory cannot be read, so a caller never acts on a partial list.
  */
 export async function damlYamlFiles(dir: string): Promise<string[]> {
   const found: string[] = [];
@@ -32,8 +34,9 @@ export async function damlYamlFiles(dir: string): Promise<string[]> {
     let entries: Dirent[];
     try {
       entries = await readdir(current, { withFileTypes: true });
-    } catch {
-      return;
+    } catch (error) {
+      if (isMissing(error)) return;
+      throw error;
     }
     for (const entry of entries) {
       if (entry.name === '.daml' || entry.name === 'node_modules') continue;

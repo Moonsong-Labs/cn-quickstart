@@ -304,6 +304,15 @@ describe('runClean', () => {
     for (const file of files) await expect(readFile(file, 'utf8')).rejects.toThrow();
   });
 
+  test('clean build fails when the Daml packages cannot be listed', async () => {
+    const fake = fakeRunner();
+    const { context, dir } = await ctx(fake.runner);
+    /** A file in place of `daml/`, because root can still read a directory with mode 000. */
+    await rm(join(dir, 'daml'), { recursive: true });
+    await writeFile(join(dir, 'daml'), '');
+    await expect(runClean(context, 'build', false)).rejects.toThrow('ENOTDIR');
+  });
+
   test('clean build --dry-run prints the paths and deletes nothing', async () => {
     const fake = fakeRunner();
     const { context, dir, noted } = await ctx(fake.runner);
