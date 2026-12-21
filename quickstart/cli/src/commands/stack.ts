@@ -1,9 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { type Dirent, existsSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import { Argument, type Command, CommanderError } from 'commander';
 import {
   type ComposeCall,
@@ -14,9 +14,9 @@ import {
 } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
+import { damlYamlFiles } from '../lib/dpm.ts';
 import type { Captured } from '../lib/exec.ts';
 import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
-import { isMissing } from '../lib/fs.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
 import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
@@ -342,7 +342,11 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
       env: definedEnv(ctx.env),
     });
     if (status !== 0) return status;
-    const extra = await buildOutputDirs(project.dir);
+    const packages = await damlYamlFiles(join(project.dir, 'daml'));
+    const extra = [
+      join(project.dir, 'frontend', 'dist'),
+      ...packages.map((file) => join(dirname(file), '.daml', 'dist')),
+    ];
     if (ctx.dryRun) {
       for (const path of extra) {
         /** Same line `loggedRun` prints, so a dry run shows the deletion it will not perform. */
@@ -354,38 +358,6 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
     for (const path of extra) await rm(path, { recursive: true, force: true });
     return 0;
   });
-}
-
-/**
- * Directories removed after `./gradlew clean`: `frontend/dist`, then each `.daml/dist`
- * one and two levels under `daml/`. Two levels covers the external test packages.
- * Files are skipped, and a missing `daml/` contributes no Daml paths.
- * The directories need not exist; `rm` ignores a missing one.
- */
-async function buildOutputDirs(projectDir: string): Promise<string[]> {
-  const paths = [join(projectDir, 'frontend', 'dist')];
-  let entries: Dirent[];
-  try {
-    entries = await readdir(join(projectDir, 'daml'), { withFileTypes: true });
-  } catch (error) {
-    if (isMissing(error)) return paths;
-    throw error;
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    paths.push(join(projectDir, 'daml', entry.name, '.daml', 'dist'));
-    let nested: Dirent[] = [];
-    try {
-      nested = await readdir(join(projectDir, 'daml', entry.name), { withFileTypes: true });
-    } catch {
-      nested = [];
-    }
-    for (const child of nested) {
-      if (!child.isDirectory()) continue;
-      paths.push(join(projectDir, 'daml', entry.name, child.name, '.daml', 'dist'));
-    }
-  }
-  return paths;
 }
 
 /**
