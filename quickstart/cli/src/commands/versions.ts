@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: 0BSD
 
 import { randomUUID } from 'node:crypto';
-import type { Dirent } from 'node:fs';
 import { access, cp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
+import { damlYamlFiles } from '../lib/dpm.ts';
 import { parseDotEnv } from '../lib/env.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
@@ -502,30 +502,6 @@ async function copyExistingDars(source: string, dest: string): Promise<void> {
     }
     await cp(join(source, name), target);
   }
-}
-
-/**
- * Paths of `daml.yaml` files under `dir`.
- * `.daml` and `node_modules` are not entered. A missing `dir` returns an empty list.
- */
-async function damlYamlFiles(dir: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(current: string): Promise<void> {
-    let entries: Dirent[];
-    try {
-      entries = await readdir(current, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.name === '.daml' || entry.name === 'node_modules') continue;
-      const path = join(current, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.name === 'daml.yaml') found.push(path);
-    }
-  }
-  await walk(dir);
-  return found;
 }
 
 /**

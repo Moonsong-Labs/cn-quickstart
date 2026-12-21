@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { definedEnv, loggedRun } from './exec.ts';
 import { isMissing } from './fs.ts';
@@ -106,18 +106,6 @@ export function assertRepoPath(label: string, value: string): void {
 }
 
 /**
- * Throw when `target` is not `root` and not a path inside it.
- * Comparison is on resolved paths, so `..` and absolute joins cannot slip past.
- */
-export function assertInside(root: string, target: string): void {
-  const base = resolve(root);
-  const dest = resolve(target);
-  // Compare with a separator, so a sibling such as `/repo-other` does not match `/repo`.
-  if (dest === base || dest.startsWith(base + sep)) return;
-  throw new Error(`Vendor path '${target}' escapes the checkout.`);
-}
-
-/**
  * Cache directory `<project>/<destDir>/<name>/<sha>` for `row`, without validating it.
  * Safe for reading settings; anything that fetches must call `vendorDest` instead.
  */
@@ -141,7 +129,6 @@ export function vendorDest(
   assertRepoPath('destination', row.destDir);
   const destParent = resolve(projectDir, row.destDir, row.name);
   const dest = join(destParent, row.sha);
-  assertInside(projectDir, dest);
   return { destParent, dest };
 }
 
@@ -304,47 +291,6 @@ export async function localnetCacheStale(cacheDir: string, modulesDir: string): 
 }
 
 /**
- * Replace `dest` with `source` on the same filesystem.
- * The old directory is moved aside first and put back when the new name cannot be moved in.
- * `source` is left in place when the replacement fails.
- */
-async function replaceDest(
-  dest: string,
-  source: string,
-  destParent: string,
-  leafName: string,
-): Promise<void> {
-  let aside: string | undefined;
-  let hadDest = false;
-  try {
-    await access(dest);
-    hadDest = true;
-  } catch (error) {
-    if (!isMissing(error)) throw error;
-  }
-  if (hadDest) {
-    aside = await mkdtemp(join(destParent, '.qs-vendor-old-'));
-    try {
-      await rename(dest, join(aside, leafName));
-    } catch (error) {
-      await rm(aside, { recursive: true, force: true });
-      throw error;
-    }
-  }
-  try {
-    await rename(source, dest);
-  } catch (error) {
-    if (aside !== undefined) {
-      await rm(dest, { recursive: true, force: true });
-      await rename(join(aside, leafName), dest);
-      await rm(aside, { recursive: true, force: true });
-    }
-    throw error;
-  }
-  if (aside !== undefined) await rm(aside, { recursive: true, force: true });
-}
-
-/**
  * Fetch one `links.csv` row into its commit-keyed cache directory and apply any patches
  * from `<modulesDir>/<name>-overrides/patches/*.patch`.
  * Returns the failing git exit status, or 0 when the cache directory was populated.
@@ -373,7 +319,6 @@ export async function fetchVendorRow(
       if (status !== 0) return status;
     }
     const source = join(tmp, row.source);
-    assertInside(tmp, source);
     try {
       await access(source);
     } catch (error) {
@@ -398,7 +343,14 @@ export async function fetchVendorRow(
         );
       }
     }
-    await replaceDest(dest, source, destParent, row.sha);
+    // Move the old tree away in one step, because a partly deleted cache counts as current.
+    // `finally` deletes it. If the second rename fails, the next run fetches again.
+    try {
+      await rename(dest, join(tmp, '.qs-old'));
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+    await rename(source, dest);
     await writeFile(patchStampPath(dest), stamp);
     ctx.io.note(`Cached ${dest}\n`);
     return 0;

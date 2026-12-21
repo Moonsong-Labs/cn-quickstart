@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { runCli } from '../src/cli.ts';
@@ -192,6 +192,30 @@ describe('runVersionsSync', () => {
     await expect(
       runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
     ).rejects.toThrow("Could not find Splice tag '0.11.0'");
+    expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
+  });
+
+  test('fails without writing any files when the Daml packages cannot be listed', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    const envBefore = await readFile(join(dir, '.env'), 'utf8');
+    const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
+    /** A file in place of `daml/`, because root can still read a directory with mode 000. */
+    await rm(join(dir, 'daml'), { recursive: true });
+    await writeFile(join(dir, 'daml'), '');
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.11.0')]).runner,
+      fetch: fetchVersions('0.11.0'),
+    };
+    await expect(
+      runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+    ).rejects.toThrow('ENOTDIR');
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
     expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
   });
