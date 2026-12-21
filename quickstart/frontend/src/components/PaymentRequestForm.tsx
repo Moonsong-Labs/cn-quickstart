@@ -33,7 +33,7 @@ export function PaymentRequestForm({
 
   return (
     <>
-      <div className="rounded-xl border border-border p-5">
+      <div className="@container rounded-xl border border-border p-5">
         <div className="mb-3 flex items-center justify-between gap-4">
           <h4 className="font-semibold">Renewal terms</h4>
           <button
@@ -49,7 +49,7 @@ export function PaymentRequestForm({
           </button>
         </div>
         {isEditing ? (
-          <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr] sm:items-start sm:gap-y-4">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-2 @md:grid-cols-[10rem_1fr] @md:items-start @md:gap-y-4">
             <TermField
               id="renew-fee"
               label="Amount in CC"
@@ -134,7 +134,7 @@ function TermField({
 }) {
   return (
     <>
-      <div className="sm:pt-2">
+      <div className="@md:pt-2">
         <Label htmlFor={id}>{label}</Label>
       </div>
       <div>
