@@ -85,7 +85,7 @@ const LicensesView: React.FC = () => {
     return () => clearInterval(intervalId);
   }, [fetchUser, fetchLicenses]);
 
-  const selected = selectedLicense(licenses, pickedUuid);
+  const selected = selectedLicense(licenses ?? [], pickedUuid);
   // Keep the shown license selected when a refresh puts another one first.
   if (selected && selected.uuid !== pickedUuid) setPickedUuid(selected.uuid);
 
@@ -110,7 +110,11 @@ const LicensesView: React.FC = () => {
       title="Licenses"
       subtitle="Licensing Demo"
     >
-      {selected === undefined ? (
+      {licenses === undefined ? (
+        <PageBody>
+          <p className="text-muted-foreground">Loading licenses…</p>
+        </PageBody>
+      ) : selected === undefined ? (
         <PageBody>
           <p className="mb-1 font-medium">No licenses yet.</p>
           <p className="text-sm text-subtle-foreground">

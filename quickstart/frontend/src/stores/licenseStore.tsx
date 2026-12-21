@@ -21,7 +21,8 @@ import { useToast } from './toastStore';
  * The core shape of the License-related application state.
  */
 interface LicenseState {
-  licenses: License[];
+  /** `undefined` until the first read succeeds. */
+  licenses: License[] | undefined;
 }
 
 /**
@@ -56,7 +57,7 @@ const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
  * Provides shared License state and actions to manage Licenses and their renewals.
  */
 export const LicenseProvider = ({ children }: { children: React.ReactNode }) => {
-  const [licenses, setLicenses] = useState<License[]>([]);
+  const [licenses, setLicenses] = useState<License[]>();
   /** Command IDs of renewals whose outcome is unknown, by license contract ID. */
   const pendingRenewals = useRef(new Map<string, string>());
   const { displaySuccess } = useToast();
@@ -87,7 +88,7 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
     (contractId: string, request: LicenseRenewRequest) =>
       reportRenewLicense(async () => {
         const client: Client = await api.getClient();
-        const known = new Set(renewalRequestIds(licenses));
+        const known = new Set(renewalRequestIds(licenses ?? []));
         await withRetryCommandId(pendingRenewals.current, contractId, (commandId) =>
           client.renewLicense({ contractId, commandId }, request),
         );
