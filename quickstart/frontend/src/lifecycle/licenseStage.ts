@@ -54,7 +54,9 @@ export function licenseStage(license: License, viewer: Role): LicenseStage {
   const payments = paymentRequests(license.renewalRequests ?? [], viewer);
   const actions: LicenseAction[] = [];
   if (viewer === 'provider') actions.push('requestPayment');
-  if (status === 'expired') actions.push('archive');
+  // Completing a payment request needs its license, so an open request blocks the archive.
+  const isRenewalOpen = payments.some((payment) => payment.status !== 'expired');
+  if (status === 'expired' && !isRenewalOpen) actions.push('archive');
   return { status, ...nextStep(status, payments[0], viewer), actions, payments };
 }
 

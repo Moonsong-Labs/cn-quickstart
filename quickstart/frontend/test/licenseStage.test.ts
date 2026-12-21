@@ -66,6 +66,16 @@ test('only the provider requests payments, and both roles archive a license only
   expect(licenseStage(license(false), 'user').actions).toEqual([]);
 });
 
+test('nobody archives a license while a payment request is open', () => {
+  const open = [request('a'), request('a', { allocationCid: 'allocation' })];
+  for (const item of open) {
+    expect(licenseStage(license(true, item), 'provider').actions).toEqual(['requestPayment']);
+    expect(licenseStage(license(true, item), 'user').actions).toEqual([]);
+  }
+  const late = request('a', { settleDeadlinePassed: true });
+  expect(licenseStage(license(true, late), 'user').actions).toEqual(['archive']);
+});
+
 test('the user pays a due request, and the provider can only withdraw it', () => {
   const item = license(true, request('a'));
   const forUser = licenseStage(item, 'user');
