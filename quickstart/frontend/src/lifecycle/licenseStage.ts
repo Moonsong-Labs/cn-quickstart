@@ -1,0 +1,107 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
+import type { License, LicenseRenewalRequest } from '../openapi';
+import type { Role } from './role';
+
+/**
+ * Where one payment request stands. `paid` means that the user reserved the fee in their wallet,
+ * and the provider can collect it. `expired` means that the deadline passed first.
+ */
+export type PaymentStatus = 'due' | 'paid' | 'expired';
+
+/** An action a viewer can take on one payment request. */
+export type PaymentAction = 'pay' | 'completeRenewal' | 'withdraw';
+
+/** A renewal request with its status and what the viewer can do with it. */
+export interface PaymentRequest {
+  request: LicenseRenewalRequest;
+  status: PaymentStatus;
+  actions: PaymentAction[];
+}
+
+/** An action a viewer can take on the license itself. */
+export type LicenseAction = 'requestPayment' | 'archive';
+
+/** Why the license reads as it does. The view turns it into the sentence next to the license. */
+export type LicenseNote =
+  | 'requestPayment'
+  | 'extendLicense'
+  | 'awaitingPayment'
+  | 'completeRenewal'
+  | 'requestAgain'
+  | 'awaitingRequest'
+  | 'nothingDue'
+  | 'pay'
+  | 'awaitingRenewal'
+  | 'deadlineMissed'
+  | 'reclaimPayment';
+
+/** Where a license stands, who acts next, and what the viewer can do. */
+export interface LicenseStage {
+  status: 'active' | 'expired';
+  /** The role that acts next, or `null` when nothing waits on anyone. */
+  turn: Role | null;
+  note: LicenseNote;
+  actions: LicenseAction[];
+  /** The first request decides `turn` and `note`. Requests past their deadline come last, and the newest comes first in each group. */
+  payments: PaymentRequest[];
+}
+
+/** Derives the stage of a license for a viewer. */
+export function licenseStage(license: License, viewer: Role): LicenseStage {
+  const status = license.isExpired ? 'expired' : 'active';
+  const payments = paymentRequests(license.renewalRequests ?? [], viewer);
+  const actions: LicenseAction[] = [];
+  if (viewer === 'provider') actions.push('requestPayment');
+  if (status === 'expired') actions.push('archive');
+  return { status, ...nextStep(status, payments[0], viewer), actions, payments };
+}
+
+function nextStep(
+  status: LicenseStage['status'],
+  payment: PaymentRequest | undefined,
+  viewer: Role,
+): Pick<LicenseStage, 'turn' | 'note'> {
+  const isProvider = viewer === 'provider';
+  if (payment?.status === 'due') {
+    return { turn: 'user', note: isProvider ? 'awaitingPayment' : 'pay' };
+  }
+  if (payment?.status === 'paid') {
+    return { turn: 'provider', note: isProvider ? 'completeRenewal' : 'awaitingRenewal' };
+  }
+  const turn = status === 'expired' ? 'provider' : null;
+  if (payment) {
+    if (isProvider) return { turn, note: 'requestAgain' };
+    return { turn, note: payment.request.allocationCid ? 'reclaimPayment' : 'deadlineMissed' };
+  }
+  if (status === 'expired') {
+    return { turn, note: isProvider ? 'requestPayment' : 'awaitingRequest' };
+  }
+  return { turn, note: isProvider ? 'extendLicense' : 'nothingDue' };
+}
+
+function paymentRequests(
+  requests: readonly LicenseRenewalRequest[],
+  viewer: Role,
+): PaymentRequest[] {
+  // The API repeats a request for each allocation that funds it. Any one of them can settle it.
+  const unique = new Map(requests.map((request) => [request.contractId, request]));
+  return [...unique.values()]
+    .sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))
+    .map((request) => {
+      const status = paymentStatus(request);
+      return { request, status, actions: paymentActions(status, viewer) };
+    })
+    .sort((a, b) => Number(a.status === 'expired') - Number(b.status === 'expired'));
+}
+
+function paymentStatus(request: LicenseRenewalRequest): PaymentStatus {
+  if (request.settleDeadlinePassed) return 'expired';
+  return request.allocationCid ? 'paid' : 'due';
+}
+
+function paymentActions(status: PaymentStatus, viewer: Role): PaymentAction[] {
+  if (viewer === 'user') return status === 'due' ? ['pay'] : [];
+  return status === 'paid' ? ['completeRenewal', 'withdraw'] : ['withdraw'];
+}
