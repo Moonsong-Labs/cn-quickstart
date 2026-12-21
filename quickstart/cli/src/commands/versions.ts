@@ -7,12 +7,14 @@ import { access, cp, readdir, readFile, rename, rm, writeFile } from 'node:fs/pr
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
+import { compareVersions } from '../lib/docker.ts';
 import { parseDotEnv } from '../lib/env.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
 import { projectFromContext } from '../lib/project.ts';
 import { askYesNo, EndOfInputError } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
+import { warn } from '../lib/style.ts';
 
 /** What `qs versions sync` should do beyond printing the versions. */
 export type SyncOptions = {
@@ -105,7 +107,7 @@ export function rewriteEnvAssignment(text: string, key: string, value: string): 
  * `SPLICE_VERSION` is still written, and a Splice bump still updates the localnet commit in
  * `links.csv`. When every pin already matches, this does not ask and does not rewrite.
  * `DAML_RUNTIME_VERSION` is left as it is, because it is the ledger API proto version.
- * `--dry-run` fetches, asks the same question, prints what that answer would do, and writes nothing.
+ * `--dry-run` fetches, prints the pins that differ without asking, and writes nothing.
  * An existing tag without `--force`, and a missing sibling checkout for `--copy`, are refused
  * before any of those writes.
  */
@@ -245,7 +247,7 @@ async function readManifestPins(projectDir: string): Promise<ManifestPin[]> {
  */
 async function askToUpdateSdk(ctx: CommandContext, sdk: string): Promise<boolean> {
   try {
-    return await askYesNo(ctx.io, `Update sdk-version to ${sdk} in daml.yaml`, false);
+    return await askYesNo(ctx.io, `Change sdk-version to ${sdk} in daml.yaml`, false);
   } catch (error) {
     /** Closed stdin takes the default answer, which is no. Any other failure still propagates. */
     if (error instanceof EndOfInputError) return false;
@@ -255,11 +257,12 @@ async function askToUpdateSdk(ctx: CommandContext, sdk: string): Promise<boolean
 
 /**
  * Rewrite `sdk-version` in each `daml.yaml` under `daml/` whose pin differs from `sdk`.
- * Asks first, defaulting to no, when any pin differs. An empty answer, `n`, or end of input
- * leaves every manifest unchanged and prints a note. A manifest that already matches is not written,
- * so its comments stay, even when another manifest is updated. When every pin already matches,
- * this does not ask and does not write. Directories named `.daml` or `node_modules` are not walked.
- * `--dry-run` asks the same question, prints the lines for the files that would change, and writes nothing.
+ * Prints each current and new version first, and warns when `sdk` is older than a current pin.
+ * Then asks, defaulting to no. An empty answer, `n`, or end of input leaves every manifest unchanged
+ * and prints a note. A manifest that already matches is not written, so its comments stay, even when
+ * another manifest is updated. When every pin already matches, this prints nothing and does not ask.
+ * Directories named `.daml` or `node_modules` are not walked.
+ * `--dry-run` prints the same lines, does not read an answer, and writes nothing.
  */
 async function rewriteManifests(
   ctx: CommandContext,
@@ -270,17 +273,25 @@ async function rewriteManifests(
   /** Manifests whose pin is not already `sdk`. Matching files stay out of the preview and the write. */
   const outdated = manifests.filter((manifest) => manifest.current !== sdk);
   if (outdated.length === 0) return;
-  /** True when the user accepts the rewrite. A decline includes an empty answer and end of input. */
+  for (const { file, current } of outdated) {
+    ctx.io.note(`${file}: sdk-version ${current ?? '(none)'} -> ${sdk}\n`);
+  }
+  if (outdated.some(({ current }) => current !== undefined && compareVersions(sdk, current) < 0)) {
+    ctx.io.note(`${warn(`! SDK ${sdk} is older than a current pin. The Daml build may fail.`)}\n`);
+  }
+  if (ctx.dryRun) {
+    ctx.io.note('Would ask before changing sdk-version.\n');
+    return;
+  }
   const update = await askToUpdateSdk(ctx, sdk);
   if (!update) {
     ctx.io.note('Left sdk-version unchanged.\n');
     return;
   }
-  for (const manifest of outdated) {
-    const current = manifest.current ?? '(none)';
-    ctx.io.note(`${manifest.file}: sdk-version ${current} -> ${sdk}\n`);
-    if (!ctx.dryRun) await writeFile(manifest.file, rewriteSdkVersion(manifest.text, sdk));
+  for (const { file, text } of outdated) {
+    await writeFile(file, rewriteSdkVersion(text, sdk));
   }
+  ctx.io.note(`Changed sdk-version to ${sdk}.\n`);
 }
 
 /**
@@ -519,7 +530,7 @@ async function damlYamlFiles(dir: string): Promise<string[]> {
 
 /**
  * Register `qs versions sync`.
- * The network defaults to `dev`. `--dry-run` fetches and asks, then writes nothing.
+ * The network defaults to `dev`. `--dry-run` fetches and writes nothing.
  */
 export function registerVersions(program: Command, deps: CommandDeps): void {
   const versions = deps

@@ -136,10 +136,11 @@ describe('runVersionsSync', () => {
     expect(await readFile(join(dir, 'links.csv'), 'utf8')).toContain(
       `${TEST_LOCALNET_REPO},${BUMPED_SHA},cluster/compose/localnet,.cache`,
     );
-    expect(io.output()).toContain('Update sdk-version to 3.5.2 in daml.yaml');
+    expect(io.output()).toContain('Change sdk-version to 3.5.2 in daml.yaml');
     expect(io.output()).toContain('(y/N)');
     expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.5.2');
     expect(io.noted()).toContain('sdk-version 1.0.0 -> 3.5.2');
+    expect(io.noted()).toContain('Changed sdk-version to 3.5.2.');
     expect(io.noted()).not.toContain('Left sdk-version unchanged');
     expect(io.noted()).toContain('DAML_RUNTIME_VERSION stays 3.5.14');
     expect(io.noted()).toContain('migration 4');
@@ -296,7 +297,7 @@ describe('runVersionsSync', () => {
     expect(io.output()).toContain('(y/N)');
     expect(io.noted()).toContain('SDK 3.5.2');
     expect(io.noted()).toContain('Left sdk-version unchanged.');
-    expect(io.noted()).not.toContain('sdk-version 3.7.1 ->');
+    expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.5.2');
   });
 
   test('an empty answer keeps the default and leaves daml.yaml unchanged', async () => {
@@ -321,7 +322,7 @@ describe('runVersionsSync', () => {
     expect(await readFile(join(dir, '.env'), 'utf8')).toContain('SPLICE_VERSION=0.9.3\n');
     expect(io.output()).toContain('(y/N)');
     expect(io.noted()).toContain('Left sdk-version unchanged.');
-    expect(io.noted()).not.toContain('sdk-version 3.7.1 ->');
+    expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.5.2');
   });
 
   test('does not ask or rewrite when every sdk-version already matches', async () => {
@@ -373,18 +374,63 @@ describe('runVersionsSync', () => {
     expect(code).toBe(0);
     expect(await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8')).toBe(before);
     expect(await readFile(join(dir, '.env'), 'utf8')).toContain('SPLICE_VERSION=0.9.3\n');
-    expect(io.output()).toContain('Update sdk-version to 3.5.2 in daml.yaml');
+    expect(io.output()).toContain('Change sdk-version to 3.5.2 in daml.yaml');
     expect(io.output()).toContain('(y/N)');
     expect(io.noted()).toContain('Left sdk-version unchanged.');
     expect(io.noted()).not.toContain('End of input');
   });
 
-  test('dry-run fetches and writes nothing', async () => {
+  test('shows the current pins and a downgrade warning before asking', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    const io = scriptedIo([]);
+    /** Notes printed by the time the answer is read. */
+    let notedAtPrompt = '';
+    const context: CommandContext = {
+      io: {
+        ...io.io,
+        readLine() {
+          notedAtPrompt = io.noted();
+          return Promise.resolve('n');
+        },
+      },
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
+      fetch: fetchVersions('0.9.3'),
+    };
+    await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false });
+    expect(notedAtPrompt).toContain('sdk-version 3.7.1 -> 3.5.2');
+    expect(notedAtPrompt).toContain('SDK 3.5.2 is older than a current pin');
+  });
+
+  test('does not warn when the published SDK is newer', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    const io = scriptedIo(['n']);
+    const context: CommandContext = {
+      io: io.io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
+      fetch: fetchVersions('0.9.3', 'sdk-version: 3.10.0\n'),
+    };
+    await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false });
+    expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.10.0');
+    expect(io.noted()).not.toContain('is older than');
+  });
+
+  test('dry-run shows the SDK change without asking and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
     const before = await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8');
     /** Env file before the command. A dry run must not apply the fetched Splice pin either. */
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
+    /** A yes is queued, so a prompt would accept the change instead of hitting end of input. */
     const io = scriptedIo(['y']);
     const context: CommandContext = {
       io: io.io,
@@ -402,12 +448,11 @@ describe('runVersionsSync', () => {
     expect(await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8')).toBe(before);
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
     expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
-    expect(io.output()).toContain('Update sdk-version to 3.5.2 in daml.yaml');
-    expect(io.output()).toContain('(y/N)');
+    expect(io.output()).toBe('');
     expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.5.2');
     expect(io.noted()).toContain('.env: SPLICE_VERSION -> 0.9.3');
     expect(io.noted()).toContain(`links.csv: localnet ${TEST_LOCALNET_SHA} -> ${BUMPED_SHA}`);
-    expect(io.noted()).not.toContain('Left sdk-version unchanged');
+    expect(io.noted()).toContain('Would ask before changing sdk-version.');
     expect(io.noted()).toContain('Would tag splice-0.9.3');
     expect(io.noted()).toContain('Would copy DARs');
     expect(io.noted()).not.toContain('No sibling');
@@ -431,7 +476,7 @@ describe('runVersionsSync', () => {
     await expect(
       runVersionsSync(context, { network: 'dev', tag: true, force: false, copy: false }),
     ).rejects.toThrow('already exists');
-    expect(io.output()).not.toContain('Update sdk-version');
+    expect(io.output()).not.toContain('Change sdk-version');
     expect(await readFile(join(dir, '.env'), 'utf8')).toContain('SPLICE_VERSION=0.10.2');
     expect(existing.calls.some((call) => call.cmd[0] === 'git' && call.cmd[1] === 'tag')).toBe(
       false,
@@ -542,7 +587,7 @@ describe('runVersionsSync', () => {
     await expect(
       runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: true }),
     ).rejects.toThrow('No sibling Splice checkout');
-    expect(io.output()).not.toContain('Update sdk-version');
+    expect(io.output()).not.toContain('Change sdk-version');
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(before);
   });
 
