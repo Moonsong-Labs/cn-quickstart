@@ -15,7 +15,7 @@ import {
   TEST_LOCALNET_SHA,
   tempProject,
 } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { type Call, fakeRunner } from './runner.ts';
 
 const cleaner = projectCleaner();
 
@@ -36,19 +36,21 @@ async function writePins(dir: string): Promise<void> {
 }
 
 /**
- * Context whose captures come from `script`.
+ * Context whose captures come from `script`, plus every call the runner recorded.
  * The checkout is a real temp directory so `.env` can be read.
  */
 async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
   context: CommandContext;
   noted(): string;
+  calls: Call[];
 }> {
   const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
   await writePins(dir);
   const io = scriptedIo([]);
-  const { runner } = fakeRunner(script);
+  const { runner, calls } = fakeRunner(script);
   return {
     noted: io.noted,
+    calls,
     context: {
       io: io.io,
       env: {},
@@ -117,9 +119,7 @@ describe('runDoctor', () => {
   });
 
   test('probes DPM_PATH when it is set', async () => {
-    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    const io = scriptedIo([]);
-    const fake = fakeRunner([
+    const { context, noted, calls } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
@@ -129,26 +129,17 @@ describe('runDoctor', () => {
       { stdout: 'version: 1.0.21\n' },
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
+    context.env = { DPM_PATH: '/opt/dpm' };
     expect(dpmExecutable({ DPM_PATH: '/opt/dpm' })).toBe('/opt/dpm');
-    expect(
-      await runDoctor({
-        io: io.io,
-        env: { DPM_PATH: '/opt/dpm' },
-        cwd: dir,
-        cliDir: dir,
-        dryRun: false,
-        project: dir,
-        runner: fake.runner,
-      }),
-    ).toBe(0);
-    const dpmCalls = fake.calls.filter((call) => call.cmd[0] === '/opt/dpm');
+    expect(await runDoctor(context)).toBe(0);
+    const dpmCalls = calls.filter((call) => call.cmd[0] === '/opt/dpm');
     expect(dpmCalls.map((call) => call.cmd)).toEqual([
       ['/opt/dpm', 'version', '-o', 'json'],
       ['/opt/dpm', '--version'],
     ]);
-    expect(dpmCalls[0]?.cwd).toBe(join(dir, 'daml', 'licensing'));
-    expect(io.noted()).toContain('✓ Daml SDK');
-    expect(io.noted()).toContain('3.7.1');
+    expect(dpmCalls[0]?.cwd).toBe(join(context.cwd, 'daml', 'licensing'));
+    expect(noted()).toContain('✓ Daml SDK');
+    expect(noted()).toContain('3.7.1');
   });
 
   test('fails when the Docker CLI is missing, and reports pnpm as not on PATH', async () => {
@@ -268,10 +259,7 @@ describe('runDoctor', () => {
   });
 
   test('warns when the SDK listing cannot be started and still prints the other checks', async () => {
-    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    await writePins(dir);
-    const io = scriptedIo([]);
-    const fake = fakeRunner([
+    const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
       { stdout: '5.5.0\n' },
@@ -282,36 +270,23 @@ describe('runDoctor', () => {
     ]);
     /** Listing spawn. A non-ENOENT startup error is what `capture` rethrows. */
     const runner: Runner = {
-      ...fake.runner,
+      ...context.runner,
       capture(cmd, opts) {
         if (cmd.includes('-o')) {
           return Promise.reject(Object.assign(new Error('spawn EACCES'), { code: 'EACCES' }));
         }
-        return fake.runner.capture(cmd, opts);
+        return context.runner.capture(cmd, opts);
       },
     };
-    expect(
-      await runDoctor({
-        io: io.io,
-        env: {},
-        cwd: dir,
-        cliDir: dir,
-        dryRun: false,
-        project: dir,
-        runner,
-      }),
-    ).toBe(0);
-    expect(io.noted()).toContain('! Daml SDK      could not run dpm (EACCES)');
-    expect(io.noted()).toContain('✓ Docker');
-    expect(io.noted()).toContain('✓ JDK');
-    expect(io.noted()).toContain('✓ dpm CLI');
+    expect(await runDoctor({ ...context, runner })).toBe(0);
+    expect(noted()).toContain('! Daml SDK      could not run dpm (EACCES)');
+    expect(noted()).toContain('✓ Docker');
+    expect(noted()).toContain('✓ JDK');
+    expect(noted()).toContain('✓ dpm CLI');
   });
 
   test('fails a Docker probe that times out and still prints the other checks', async () => {
-    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
-    await writePins(dir);
-    const io = scriptedIo([]);
-    const fake = fakeRunner([
+    const { context, noted } = await ctx([
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
@@ -319,27 +294,18 @@ describe('runDoctor', () => {
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     const runner: Runner = {
-      ...fake.runner,
+      ...context.runner,
       capture(cmd, opts) {
         if (cmd[0] === 'docker') {
           const error = new Error('docker timed out after 10s');
           return Promise.reject(Object.assign(error, { code: 'ETIMEDOUT' }));
         }
-        return fake.runner.capture(cmd, opts);
+        return context.runner.capture(cmd, opts);
       },
     };
-    const context = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    };
-    expect(await runDoctor(context)).toBe(1);
-    expect(io.noted()).toContain('✗ Docker        docker timed out after 10s');
-    expect(io.noted()).toContain('✓ JDK');
+    expect(await runDoctor({ ...context, runner })).toBe(1);
+    expect(noted()).toContain('✗ Docker        docker timed out after 10s');
+    expect(noted()).toContain('✓ JDK');
   });
 
   test('warns when the SDK listing fails or has no active SDK', async () => {
