@@ -6,6 +6,16 @@ import type { Role } from '../lifecycle/role';
 import { Badge } from './Badge';
 import { PageBody } from './Page';
 
+const DETAIL_ID = 'list-detail-panel';
+
+/** Scrolls to the top of the panel if a pick would otherwise change nothing on the screen. */
+function revealDetail() {
+  const panel = document.getElementById(DETAIL_ID);
+  if (!panel) return;
+  const { top } = panel.getBoundingClientRect();
+  if (top < 0 || top > window.innerHeight / 2) panel.scrollIntoView();
+}
+
 /** A list beside a panel for the selected item. Below `lg`, the list sits above the panel. */
 export function ListDetail({
   listLabel,
@@ -25,7 +35,7 @@ export function ListDetail({
 }) {
   return (
     <div className="flex flex-1 flex-col lg:flex-row">
-      <div className="flex shrink-0 flex-col border-b border-border p-5 lg:w-96 lg:border-r lg:border-b-0">
+      <div className="flex shrink-0 flex-col border-b border-border p-5 lg:sticky lg:top-0 lg:max-h-screen lg:w-96 lg:self-start lg:overflow-y-auto lg:border-b-0">
         <ul
           aria-label={listLabel}
           className="flex flex-col gap-2"
@@ -35,8 +45,9 @@ export function ListDetail({
         {footer && <div className="mt-6 px-1">{footer}</div>}
       </div>
       <section
+        id={DETAIL_ID}
         aria-label={detailLabel}
-        className="min-w-0 flex-1"
+        className="min-w-0 flex-1 border-border lg:border-l"
       >
         <PageBody>
           <div className="max-w-3xl">{children}</div>
@@ -70,7 +81,10 @@ export function ListDetailItem({
       <button
         type="button"
         aria-current={isSelected ? 'true' : undefined}
-        onClick={onSelect}
+        onClick={() => {
+          onSelect();
+          revealDetail();
+        }}
         className={`focus-ring flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg border-l-4 px-4 py-3 text-left transition-colors ${
           isSelected
             ? 'border-primary bg-primary-subtle'
