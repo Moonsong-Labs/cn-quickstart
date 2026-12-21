@@ -15,14 +15,15 @@ type LicenseSnapshot = {
   renewalRequests: { requestId: string }[];
 };
 
+/** The badges in the detail panel, for the license and for its payment requests. */
 export enum Status {
   Active = 'Active',
-  Expired = 'Expired',
   PaymentNotRequested = 'Payment not requested',
   PaymentDue = 'Payment due',
   Paid = 'Paid, renewal pending',
 }
 
+/** The actions in the detail panel. */
 export enum Button {
   EditTerms = 'Edit terms',
   RequestPayment = 'Request payment',
@@ -65,10 +66,12 @@ export default class Licenses extends RowOps {
     });
   }
 
+  /** Finds an action in the panel of the selected license. */
   button = (name: Button): Locator => {
     return this.detail().getByRole('button', { name, exact: true });
   };
 
+  /** Clicks an action in the panel of the selected license. */
   public async clickButton(name: Button): Promise<void> {
     await this.button(name).click();
   }

@@ -11,10 +11,12 @@ export default class ArchiveDialog {
     this.dialog = page.getByRole('dialog', { name: 'Archive license' });
   }
 
+  /** Fills the optional reason for the archive. */
   public async fillReason(reason: string): Promise<void> {
     await this.dialog.getByRole('textbox', { name: 'Reason' }).fill(reason);
   }
 
+  /** Archives the license. */
   public async confirm(): Promise<void> {
     await this.dialog.getByRole('button', { name: 'Archive', exact: true }).click();
   }
