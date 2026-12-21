@@ -13,11 +13,9 @@ import type {
 } from '../openapi.d.ts';
 import { generateCommandId } from '../utils/commandId';
 import { useWithErrorHandling } from '../utils/error';
+import { refreshUntil } from '../utils/refreshUntil';
 import { withRetryCommandId } from '../utils/retryCommandId';
 import { useToast } from './toastStore';
-
-const REFRESH_ATTEMPTS = 20;
-const REFRESH_DELAY_MS = 250;
 
 /**
  * The core shape of the License-related application state.
@@ -83,21 +81,6 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
   );
 
   /**
-   * Fetches the licenses until they show the effect of a command. The backend's query store follows the
-   * ledger with a delay, and a stale list still offers the command that just succeeded.
-   */
-  const refreshUntil = useCallback(
-    async (showsEffect: (licenses: License[]) => boolean) => {
-      for (let attempt = 0; attempt < REFRESH_ATTEMPTS; attempt++) {
-        const current = await fetchLicenses();
-        if (!current || showsEffect(current)) return;
-        await new Promise((resolve) => setTimeout(resolve, REFRESH_DELAY_MS));
-      }
-    },
-    [fetchLicenses],
-  );
-
-  /**
    * Requests a payment that renews a specific License, and refreshes the License list on success.
    */
   const renewLicense = useCallback(
@@ -108,14 +91,14 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         await withRetryCommandId(pendingRenewals.current, contractId, (commandId) =>
           client.renewLicense({ contractId, commandId }, request),
         );
-        await refreshUntil((current) =>
+        await refreshUntil(fetchLicenses, (current) =>
           renewalRequestIds(current.filter((license) => license.contractId === contractId)).some(
             (id) => !known.has(id),
           ),
         );
         displaySuccess('Payment requested');
       })(),
-    [reportRenewLicense, licenses, refreshUntil, displaySuccess],
+    [reportRenewLicense, licenses, fetchLicenses, displaySuccess],
   );
 
   /**
@@ -127,10 +110,10 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.expireLicense({ contractId, commandId }, { meta });
-        await refreshUntil((current) => !hasLicense(current, contractId));
+        await refreshUntil(fetchLicenses, (current) => !hasLicense(current, contractId));
         displaySuccess('License archived successfully');
       })(),
-    [reportExpireLicense, refreshUntil, displaySuccess],
+    [reportExpireLicense, fetchLicenses, displaySuccess],
   );
 
   /**
@@ -148,10 +131,10 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         };
 
         await client.completeLicenseRenewal({ contractId, commandId }, request);
-        await refreshUntil((current) => !hasLicense(current, contractId));
+        await refreshUntil(fetchLicenses, (current) => !hasLicense(current, contractId));
         displaySuccess('License renewal completed successfully');
       })(),
-    [reportCompleteRenewal, refreshUntil, displaySuccess],
+    [reportCompleteRenewal, fetchLicenses, displaySuccess],
   );
 
   /**
@@ -163,10 +146,13 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.withdrawLicenseRenewalRequest({ contractId, commandId });
-        await refreshUntil((current) => !renewalRequestIds(current).includes(contractId));
+        await refreshUntil(
+          fetchLicenses,
+          (current) => !renewalRequestIds(current).includes(contractId),
+        );
         displaySuccess('Payment request withdrawn');
       })(),
-    [reportWithdrawRenewal, refreshUntil, displaySuccess],
+    [reportWithdrawRenewal, fetchLicenses, displaySuccess],
   );
 
   return (
