@@ -8,7 +8,13 @@ import { ArchiveLicenseDialog } from '../components/ArchiveLicenseDialog';
 import { Badge } from '../components/Badge';
 import { Button, ButtonLink } from '../components/Button';
 import { DescriptionItem, DescriptionList } from '../components/DescriptionList';
-import { ListDetail, ListDetailItem, TechnicalDetails, TurnBadge } from '../components/ListDetail';
+import {
+  ListDetail,
+  ListDetailItem,
+  restoreDetailFocus,
+  TechnicalDetails,
+  TurnBadge,
+} from '../components/ListDetail';
 import { Page, PageBody } from '../components/Page';
 import { PaymentRequestForm } from '../components/PaymentRequestForm';
 import { RenewalSteps } from '../components/RenewalSteps';
@@ -103,6 +109,7 @@ const LicensesView: React.FC = () => {
     setIsSubmitting(true);
     await command;
     setIsSubmitting(false);
+    restoreDetailFocus();
   };
 
   return (

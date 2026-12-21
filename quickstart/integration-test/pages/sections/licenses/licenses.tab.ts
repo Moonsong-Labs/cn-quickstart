@@ -81,6 +81,11 @@ export default class Licenses extends RowOps {
     await expect(this.detail(licenseId).getByText(status, { exact: true })).toBeVisible();
   }
 
+  /** Checks that the panel has the focus, so that a keyboard user continues from it. */
+  public async assertPanelFocused(): Promise<void> {
+    await expect(this.page.getByRole('region', { name: 'License details' })).toBeFocused();
+  }
+
   /** The ID of the license's only payment request, from the folded technical details. */
   public async getRequestId(): Promise<string> {
     const requestId = this.detail().getByTestId('renewal-request-id');

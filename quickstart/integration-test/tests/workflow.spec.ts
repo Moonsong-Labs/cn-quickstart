@@ -151,6 +151,7 @@ test.describe('AppInstall and Licensing workflow', () => {
       await provider.licenses.clickButton(LicenseButton.Archive);
       await provider.licenses.archiveDialog.fillReason('Testing license archival');
       await provider.licenses.archiveDialog.confirm();
+      await provider.licenses.assertPanelFocused();
       await provider.waitForSuccessMessage('License archived successfully');
       await provider.licenses.assertNoMatchingRowExists();
     });

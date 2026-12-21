@@ -6,7 +6,13 @@ import { useEffect, useState } from 'react';
 import { Badge } from '../components/Badge';
 import { Button, type ButtonVariant } from '../components/Button';
 import { DescriptionItem, DescriptionList } from '../components/DescriptionList';
-import { ListDetail, ListDetailItem, TechnicalDetails, TurnBadge } from '../components/ListDetail';
+import {
+  ListDetail,
+  ListDetailItem,
+  restoreDetailFocus,
+  TechnicalDetails,
+  TurnBadge,
+} from '../components/ListDetail';
 import { Page, PageBody } from '../components/Page';
 import {
   type InstallAction,
@@ -97,6 +103,7 @@ const AppInstallsView: React.FC = () => {
     setIsSubmitting(true);
     await submit(action, item);
     setIsSubmitting(false);
+    restoreDetailFocus();
   };
 
   return (
