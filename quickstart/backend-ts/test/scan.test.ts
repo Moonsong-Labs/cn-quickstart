@@ -253,20 +253,62 @@ test('listEventsSince keeps paging when consecutive cursors differ only by micro
   ]);
 });
 
-test('listEventsSince stops when Scan returns a non-advancing pre-window cursor', async () => {
-  const stale = eventsFrom('2026-12-01T00:00:00Z', 500, 1);
+test.each([
+  { page: 'pre-window', start: '2026-12-01T00:00:00Z' },
+  { page: 'in-window', start: '2026-12-14T16:00:01Z' },
+])('listEventsSince rejects when Scan repeats a full $page page', async ({ start }) => {
+  const repeated = eventsFrom(start, 500, 1);
   let calls = 0;
   const fetchRequest = async () => {
     calls += 1;
     if (calls > 5) throw new Error('pagination did not terminate');
-    return Response.json({ events: stale });
+    return Response.json({ events: repeated });
   };
+  const scan = createScanClient(env, fetchRequest);
+
+  const error = await scan
+    .listEventsSince(new Date('2026-12-14T16:00:00Z'))
+    .catch((cause: unknown) => cause);
+
+  expect(error).toBeInstanceOf(ScanError);
+  expect((error as ScanError).message).toBe('Scan v0/events returned a page that does not advance');
+  expect(calls).toBe(2);
+});
+
+/** Migrations 1 to `count`, each with one full page of events from before the window. */
+function oldMigrations(count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    eventsFrom(new Date(Date.UTC(2026, 9, 1 + index)).toISOString(), 500, index + 1),
+  ).flat();
+}
+
+test('listEventsSince reaches the window behind 32 old migrations', async () => {
+  const recent = eventsFrom('2026-12-14T16:00:01Z', 3, 33);
+  const { requests, fetchRequest } = scanHistory([...oldMigrations(32), ...recent]);
   const scan = createScanClient(env, fetchRequest);
 
   const events = await scan.listEventsSince(new Date('2026-12-14T16:00:00Z'));
 
-  expect(events).toEqual([]);
-  expect(calls).toBe(2);
+  expect(events.map((item) => item.verdict?.update_id)).toEqual(
+    recent.map((item) => item.verdict.update_id),
+  );
+  expect(requests).toHaveLength(33);
+});
+
+test('listEventsSince rejects when more than 32 old migrations precede the window', async () => {
+  const recent = eventsFrom('2026-12-14T16:00:01Z', 3, 34);
+  const { requests, fetchRequest } = scanHistory([...oldMigrations(33), ...recent]);
+  const scan = createScanClient(env, fetchRequest);
+
+  const error = await scan
+    .listEventsSince(new Date('2026-12-14T16:00:00Z'))
+    .catch((cause: unknown) => cause);
+
+  expect(error).toBeInstanceOf(ScanError);
+  expect((error as ScanError).message).toBe(
+    'Scan v0/events returned more than 32 pages from before the window',
+  );
+  expect(requests).toHaveLength(33);
 });
 
 test('a failed request is a ScanError without the response body', async () => {

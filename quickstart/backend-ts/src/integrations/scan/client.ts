@@ -23,7 +23,8 @@ const PAGE_SIZE = 500;
 
 /**
  * The most pre-window pages that may jump a migration's cursor to `since`. Each hop covers one
- * migration whose history starts before the window. The bound stops a stuck Scan from paging forever.
+ * migration whose history starts before the window. One more is a `ScanError`, so a faulty Scan cannot
+ * keep the client paging.
  */
 const MAX_MIGRATION_HOPS = 32;
 
@@ -230,6 +231,9 @@ export function createScanClient(
      * can return events recorded before `since`. Those pages jump that migration's cursor to `since` and do
      * not count toward `maxPages`. In-window pages continue from the last event. Reads at most `maxPages`
      * in-window pages, so a busy network returns the oldest events of the window and leaves out the rest.
+     * Rejects with a `ScanError` when a full page does not advance the cursor, or when more than
+     * `MAX_MIGRATION_HOPS` full pages come from before the window, because the events read so far would be
+     * incomplete or repeated.
      */
     async listEventsSince(since: Date, maxPages = 10): Promise<ScanEvent[]> {
       const events: ScanEvent[] = [];
@@ -267,9 +271,15 @@ export function createScanClient(
           after_migration_id: lastPosition.migration_id,
           after_record_time: skipping ? since.toISOString() : lastPosition.record_time,
         };
-        if (!cursorAdvances(after, next)) break;
+        if (!cursorAdvances(after, next)) {
+          throw new ScanError('Scan v0/events returned a page that does not advance');
+        }
         if (skipping) {
-          if (hops === MAX_MIGRATION_HOPS) break;
+          if (hops === MAX_MIGRATION_HOPS) {
+            throw new ScanError(
+              `Scan v0/events returned more than ${MAX_MIGRATION_HOPS} pages from before the window`,
+            );
+          }
           hops += 1;
         } else {
           pages += 1;
