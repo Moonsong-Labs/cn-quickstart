@@ -339,4 +339,24 @@ describe('runVendor', () => {
     await expect(runVendor(context, 'localnet')).rejects.toThrow('relative path');
     expect(fake.calls).toEqual([]);
   });
+
+  test('rejects a source that leaves the checkout', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await writeFile(
+      join(dir, 'links.csv'),
+      LINKS.replace('cluster/compose/localnet/', '../../outside/localnet'),
+    );
+    const fake = fakeRunner();
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fake.runner,
+    };
+    await expect(runVendor(context, 'localnet')).rejects.toThrow('relative path');
+    expect(fake.calls).toEqual([]);
+  });
 });
