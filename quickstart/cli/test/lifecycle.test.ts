@@ -290,6 +290,7 @@ async function plantBuildOutput(dir: string): Promise<string[]> {
     await mkdir(join(file, '..'), { recursive: true });
     await writeFile(file, 'keep');
   }
+  await writeFile(join(dir, 'daml', 'external-test-sources', 'pkg', 'daml.yaml'), 'name: pkg\n');
   return files;
 }
 
@@ -303,6 +304,15 @@ describe('runClean', () => {
     for (const file of files) await expect(readFile(file, 'utf8')).rejects.toThrow();
   });
 
+  test('clean build fails when the Daml packages cannot be listed', async () => {
+    const fake = fakeRunner();
+    const { context, dir } = await ctx(fake.runner);
+    /** A file in place of `daml/`, because root can still read a directory with mode 000. */
+    await rm(join(dir, 'daml'), { recursive: true });
+    await writeFile(join(dir, 'daml'), '');
+    await expect(runClean(context, 'build', false)).rejects.toThrow('ENOTDIR');
+  });
+
   test('clean build --dry-run prints the paths and deletes nothing', async () => {
     const fake = fakeRunner();
     const { context, dir, noted } = await ctx(fake.runner);
@@ -313,6 +323,7 @@ describe('runClean', () => {
     expect(noted()).toContain('rm -rf frontend/dist');
     expect(noted()).toContain('rm -rf daml/licensing/.daml/dist');
     expect(noted()).toContain('rm -rf daml/external-test-sources/pkg/.daml/dist');
+    expect(noted()).not.toContain('daml/external-test-sources/.daml/dist');
   });
 
   test('clean all --dry-run does not prompt and leaves build output in place', async () => {
