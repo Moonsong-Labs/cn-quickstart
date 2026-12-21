@@ -1,56 +1,165 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { type ComposeCall, composeArgs, composeEnv } from '../src/lib/compose.ts';
-import type { Project, Settings } from '../src/lib/project.ts';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  composeArgs,
+  composeEnv,
+  composeExisting,
+  composeFetched,
+  composeProjectName,
+} from '../src/lib/compose.ts';
+import type { CommandContext } from '../src/lib/context.ts';
+import type { Runner } from '../src/lib/exec.ts';
+import { type Project, readProject, type Settings } from '../src/lib/project.ts';
+import { scriptedIo } from './io.ts';
+import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { fakeRunner } from './runner.ts';
 
-/** Captured `make -n compose-config` argument lists, keyed by the five Makefile variables. */
-const cases = JSON.parse(
-  readFileSync(new URL('./fixtures/make-compose-args.json', import.meta.url), 'utf8'),
-) as Record<string, string[]>;
+const cleaner = projectCleaner();
+
+afterEach(() => cleaner.cleanup());
 
 /**
- * Settings for one fixture key. Paths use the `<project>` prefix the fixture was normalised to.
+ * Java backend with OAuth2, PQS for the App Provider only, and constraints on. `overrides` replaces fields.
+ * Short `/m` and `/l` paths keep the expected argument lists readable.
  */
-function settingsFor(key: string): Settings {
-  /** `name=value` pairs from the fixture key. */
-  const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
+function settingsWith(overrides: Partial<Settings> = {}): Settings {
   return {
-    authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
+    backend: 'java',
+    authMode: 'oauth2',
     partyHint: undefined,
     testMode: undefined,
-    resourceConstraints: parts.constraints === 'true',
-    debug: parts.debug === 'true',
-    pqsAppUser: parts.pqsUser === 'on',
-    pqsSv: parts.pqsSv === 'on',
+    resourceConstraints: true,
+    debug: false,
+    pqsAppUser: false,
+    pqsSv: false,
     splice: '0.8.4',
     dockerNetwork: 'quickstart',
-    modulesDir: '<project>/docker/modules',
-    localnetDir: '<project>/docker/modules/localnet',
+    modulesDir: '/m',
+    localnetDir: '/l',
+    composeProjectName: undefined,
+    localnetProject: 'localnet',
     extraComposeFiles: [],
     extraEnvFiles: [],
+    ...overrides,
   };
 }
 
+/** `flag` followed by each value, as Compose takes repeated options. */
+function repeated(flag: string, values: string[]): string[] {
+  return values.flatMap((value) => [flag, value]);
+}
+
+/** Env files every stack loads with OAuth2, in order. */
+const OAUTH2_ENV = repeated('--env-file', [
+  '.env',
+  '.env.local',
+  '/l/compose.env',
+  '/l/env/common.env',
+  '/m/localnet-overrides/localnet.env',
+  '/m/keycloak/compose.env',
+  '/m/pqs/compose.env',
+]);
+
 describe('composeArgs', () => {
-  test('matches make -n compose-config for every profile combination', () => {
-    for (const [key, expected] of Object.entries(cases)) {
-      /** Arguments our builder produces, wrapped the way Make invokes Compose. */
-      const actual = ['docker', 'compose', ...composeArgs(settingsFor(key)), 'config'];
-      expect(actual, key).toEqual(expected);
-    }
+  test('lists files, env files, profiles, then constraint files, in merge order', () => {
+    expect(composeArgs(settingsWith({ debug: true, pqsAppUser: true, pqsSv: true }))).toEqual([
+      ...repeated('-f', [
+        'compose.yaml',
+        '/l/compose.yaml',
+        '/m/localnet-overrides/compose.yaml',
+        '/m/keycloak/compose.yaml',
+        '/m/splice-onboarding/compose.yaml',
+        '/m/pqs/compose.yaml',
+        './docker/backend-service/compose.java.yaml',
+        './docker/backend-service/debug.yaml',
+      ]),
+      ...OAUTH2_ENV,
+      ...repeated('--profile', [
+        'app-provider',
+        'app-user',
+        'sv',
+        'swagger-ui',
+        'keycloak',
+        'pqs-app-provider',
+        'pqs-app-user',
+        'pqs-sv',
+      ]),
+      ...repeated('-f', [
+        '/l/resource-constraints.yaml',
+        '/m/keycloak/resource-constraints.yaml',
+        '/m/splice-onboarding/resource-constraints.yaml',
+        '/m/pqs/resource-constraints.yaml',
+        './docker/backend-service/resource-constraints.java.yaml',
+      ]),
+    ]);
+  });
+
+  test('leaves out Keycloak, debug, optional PQS and constraints when they are off', () => {
+    expect(
+      composeArgs(settingsWith({ authMode: 'shared-secret', resourceConstraints: false })),
+    ).toEqual([
+      ...repeated('-f', [
+        'compose.yaml',
+        '/l/compose.yaml',
+        '/m/localnet-overrides/compose.yaml',
+        '/m/splice-onboarding/compose.yaml',
+        '/m/pqs/compose.yaml',
+        './docker/backend-service/compose.java.yaml',
+      ]),
+      ...repeated('--env-file', [
+        '.env',
+        '.env.local',
+        '/l/compose.env',
+        '/l/env/common.env',
+        '/m/localnet-overrides/localnet.env',
+        '/m/pqs/compose.env',
+      ]),
+      ...repeated('--profile', [
+        'app-provider',
+        'app-user',
+        'sv',
+        'swagger-ui',
+        'pqs-app-provider',
+      ]),
+    ]);
+  });
+
+  test('constraints: false drops the constraint files even when the settings enable them', () => {
+    expect(composeArgs(settingsWith(), { constraints: false })).not.toContain(
+      '/l/resource-constraints.yaml',
+    );
+  });
+
+  /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
+  test('loads only the TypeScript backend files, before user overrides', () => {
+    /** Enable debug so an accidental Java debugger override is visible in the result. */
+    const settings = settingsWith({ debug: true });
+    settings.backend = 'ts';
+    settings.extraComposeFiles = ['./mine.yaml'];
+    /** Compose applies these arguments in order, with later files taking precedence. */
+    const args = composeArgs(settings);
+    const override = './docker/backend-service/compose.ts.yaml';
+    expect(args).toContain(override);
+    expect(args.indexOf(override)).toBeGreaterThan(
+      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
+    );
+    expect(args.indexOf(override)).toBeLessThan(args.indexOf('./mine.yaml'));
+    expect(args).not.toContain('./docker/backend-service/debug.yaml');
+    expect(args).not.toContain('./docker/backend-service/compose.java.yaml');
+    expect(args).toContain('./docker/backend-service/resource-constraints.ts.yaml');
+    expect(args).not.toContain('./docker/backend-service/resource-constraints.java.yaml');
+    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
+    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
   });
 
   test('appends extra files after the built-in lists', () => {
-    /** Base settings with one extra compose file and one extra env file. */
-    const settings = settingsFor(
-      'auth=shared-secret,constraints=false,debug=false,pqsUser=off,pqsSv=off',
-    );
+    const settings = settingsWith({ authMode: 'shared-secret', resourceConstraints: false });
     settings.extraComposeFiles = ['./mine.yaml'];
     settings.extraEnvFiles = ['./mine.env'];
-    /** Built argument list. */
     const args = composeArgs(settings);
     expect(args.indexOf('./mine.yaml')).toBeGreaterThan(
       args.indexOf('./docker/backend-service/debug.yaml') === -1
@@ -76,7 +185,7 @@ describe('composeEnv', () => {
       ]),
       fileKeys: new Set(['SPLICE_VERSION', 'AUTH_MODE']),
       hasEnvLocal: true,
-      settings: settingsFor('auth=oauth2,constraints=true,debug=false,pqsUser=off,pqsSv=off'),
+      settings: settingsWith(),
     } satisfies Project;
     project.settings.modulesDir = '/work/quickstart/docker/modules';
     project.settings.localnetDir = '/work/quickstart/docker/modules/localnet';
@@ -99,7 +208,7 @@ describe('composeEnv', () => {
       fileEnv: new Map([['TEST_MODE', 'on']]),
       fileKeys: new Set(['TEST_MODE']),
       hasEnvLocal: true,
-      settings: settingsFor('auth=oauth2,constraints=true,debug=false,pqsUser=off,pqsSv=off'),
+      settings: settingsWith(),
     } satisfies Project;
     /** Child environment. The non-empty TEST_MODE override stays; the other Playwright keys stay too. */
     const env = composeEnv(
@@ -126,75 +235,297 @@ describe('composeEnv', () => {
       fileEnv: new Map([['AUTH_MODE', 'oauth2']]),
       fileKeys: new Set(['AUTH_MODE']),
       hasEnvLocal: true,
-      settings: settingsFor('auth=oauth2,constraints=true,debug=false,pqsUser=off,pqsSv=off'),
+      settings: settingsWith(),
     } satisfies Project;
     expect(composeEnv({ AUTH_MODE: '' }, project).AUTH_MODE).toBeUndefined();
   });
 });
 
-/** Captured `make -n` argument lists for the console, shell, and install request. */
-const oneshot = JSON.parse(
-  readFileSync(new URL('./fixtures/make-oneshot-args.json', import.meta.url), 'utf8'),
-) as Record<string, string[]>;
+describe('composeArgs shell and install request', () => {
+  test('the shell uses its own Compose file and env file, with no profiles or constraints', () => {
+    expect(composeArgs(settingsWith(), { stack: 'daml-shell' })).toEqual([
+      '-f',
+      '/m/daml-shell/compose.yaml',
+      ...OAUTH2_ENV,
+      '--env-file',
+      '/m/daml-shell/compose.env',
+    ]);
+  });
 
-/**
- * Settings for one console, shell, or install-request fixture key.
- * Constraints default to on, matching the Makefile.
- */
-function oneshotSettings(key: string): Settings {
-  /** `name=value` pairs from the fixture key. */
-  const parts = Object.fromEntries(key.split(',').map((item) => item.split('=')));
-  return {
-    authMode: parts.auth === 'oauth2' ? 'oauth2' : 'shared-secret',
-    partyHint: undefined,
-    testMode: undefined,
-    resourceConstraints: parts.constraints !== 'false',
-    debug: false,
-    pqsAppUser: false,
-    pqsSv: false,
-    splice: '0.8.4',
-    dockerNetwork: 'quickstart',
-    modulesDir: '<project>/docker/modules',
-    localnetDir: '<project>/docker/modules/localnet',
-    extraComposeFiles: [],
-    extraEnvFiles: [],
-  };
-}
-
-/**
- * Stack options for a fixture key.
- * The console uses the app stack. The shell and install request use their own files.
- */
-function oneshotCall(key: string): ComposeCall {
-  /** Target name from the fixture key. */
-  const target = key
-    .split(',')
-    .find((item) => item.startsWith('target='))
-    ?.slice('target='.length);
-  if (target === 'shell') return { stack: 'daml-shell', constraints: false };
-  if (target === 'install-request') return { stack: 'install-request', constraints: false };
-  return {};
-}
-
-describe('composeArgs console, shell, and install request', () => {
-  test('matches make -n up to the run subcommand', () => {
-    for (const [key, expected] of Object.entries(oneshot)) {
-      /** Index of `run`. The container name is added by the command, not by composeArgs. */
-      const runAt = expected.indexOf('run');
-      /** Arguments our builder produces, wrapped the way Make invokes Compose. */
-      const actual = ['docker', 'compose', ...composeArgs(oneshotSettings(key), oneshotCall(key))];
-      expect(actual, key).toEqual(expected.slice(0, runAt));
-    }
+  test('the install request uses its own Compose file and the shared env files', () => {
+    expect(composeArgs(settingsWith(), { stack: 'install-request' })).toEqual([
+      '-f',
+      'docker/create-app-install-request/compose.yaml',
+      ...OAUTH2_ENV,
+    ]);
   });
 
   test('appends extra env files after the shell env file', () => {
-    /** Shared-secret shell settings plus one user env file. */
-    const settings = oneshotSettings('target=shell,auth=shared-secret');
+    const settings = settingsWith({ authMode: 'shared-secret' });
     settings.extraEnvFiles = ['./mine.env'];
-    /** Built argument list. */
     const args = composeArgs(settings, { stack: 'daml-shell' });
     expect(args.indexOf('./mine.env')).toBeGreaterThan(
       args.indexOf(`${settings.modulesDir}/daml-shell/compose.env`),
+    );
+  });
+});
+
+describe('composeFetched', () => {
+  test('fetches LocalNet into the cache before running docker compose when missing', async () => {
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
+    /** Expected commit-keyed cache directory, deleted to simulate a cold cache. */
+    const cacheDir = join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA);
+    await rm(cacheDir, { recursive: true, force: true });
+    const calls: string[][] = [];
+    /** Temporary sparse checkout created by `git init`, populated on `checkout`. */
+    let tmp = '';
+    const runner: Runner = {
+      async run(cmd) {
+        calls.push(cmd);
+        if (cmd[0] === 'git' && cmd[1] === 'init') tmp = cmd.at(-1) ?? '';
+        if (cmd[0] === 'git' && cmd.includes('checkout')) {
+          const source = join(tmp, 'cluster/compose/localnet');
+          await mkdir(source, { recursive: true });
+          await writeFile(join(source, 'compose.yaml'), 'services: {}\n');
+        }
+        return 0;
+      },
+      capture() {
+        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+      },
+      lines() {
+        return (async function* empty() {})();
+      },
+      background() {
+        return Promise.resolve({ stop() {} });
+      },
+    };
+    const project = readProject(dir, {});
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner,
+    };
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
+    expect(calls.some((cmd) => cmd[0] === 'git' && cmd.includes('fetch'))).toBe(true);
+    expect(calls.at(-1)?.slice(0, 2)).toEqual(['docker', 'compose']);
+    expect(calls.at(-1)).toContain(`${cacheDir}/compose.yaml`);
+    expect(calls.at(-1)).toContain(`${dir}/docker/modules/localnet-overrides/compose.yaml`);
+  });
+
+  test('refreshes an existing cache directory when override patches change', async () => {
+    /** Temporary quickstart checkout with a warm cache before a new patch is added. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
+    const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
+    await mkdir(patchesDir, { recursive: true });
+    await writeFile(join(patchesDir, '01-change.patch'), 'patch-v1\n');
+    const calls: string[][] = [];
+    /** Temporary sparse checkout created by `git init`, populated on `checkout`. */
+    let tmp = '';
+    const runner: Runner = {
+      async run(cmd) {
+        calls.push(cmd);
+        if (cmd[0] === 'git' && cmd[1] === 'init') tmp = cmd.at(-1) ?? '';
+        if (cmd[0] === 'git' && cmd.includes('checkout')) {
+          const source = join(tmp, 'cluster/compose/localnet');
+          await mkdir(source, { recursive: true });
+          await writeFile(join(source, 'compose.yaml'), 'services: {}\n');
+        }
+        return 0;
+      },
+      capture() {
+        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+      },
+      lines() {
+        return (async function* empty() {})();
+      },
+      background() {
+        return Promise.resolve({ stop() {} });
+      },
+    };
+    const project = readProject(dir, {});
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner,
+    };
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
+    expect(calls.some((cmd) => cmd[0] === 'git' && cmd.includes('apply'))).toBe(true);
+    calls.length = 0;
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
+    expect(calls.map((cmd) => cmd[0])).toEqual(['docker']);
+    await writeFile(join(patchesDir, '01-change.patch'), 'patch-v2\n');
+    calls.length = 0;
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
+    expect(calls.some((cmd) => cmd[0] === 'git' && cmd.includes('apply'))).toBe(true);
+  });
+
+  test('does not fetch when LOCALNET_DIR is explicitly set', async () => {
+    const dir = await tempProject(cleaner.dirs, 'LOCALNET_DIR=/custom/offline/localnet\n');
+    const fake = fakeRunner();
+    const project = readProject(dir, {});
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fake.runner,
+    };
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker']);
+    expect(fake.calls[0]?.cmd).toContain('/custom/offline/localnet/compose.yaml');
+  });
+
+  test('stops before docker compose when the LocalNet fetch fails', async () => {
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    const calls: string[][] = [];
+    const runner: Runner = {
+      run(cmd) {
+        calls.push(cmd);
+        return Promise.resolve(cmd.includes('fetch') ? 1 : 0);
+      },
+      capture() {
+        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+      },
+      lines() {
+        return (async function* empty() {})();
+      },
+      background() {
+        return Promise.resolve({ stop() {} });
+      },
+    };
+    const project = readProject(dir, {});
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner,
+    };
+    expect(await composeFetched(context, project, ['up', '-d'])).toBe(1);
+    expect(calls.some((cmd) => cmd[0] === 'docker')).toBe(false);
+  });
+});
+
+/** Command context for `dir` with a recording runner and captured notes. */
+function existingContext(dir: string, env: Record<string, string> = {}) {
+  const fake = fakeRunner();
+  const io = scriptedIo([]);
+  const context: CommandContext = {
+    io: io.io,
+    env,
+    cwd: dir,
+    cliDir: dir,
+    dryRun: false,
+    project: dir,
+    runner: fake.runner,
+  };
+  return { context, fake, io };
+}
+
+describe('composeExisting', () => {
+  test('runs by project name without fetching when the LocalNet cache is missing', async () => {
+    /** Checkout whose pinned cache directory is removed, as after a commit bump. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    const { context, fake } = existingContext(dir);
+    expect(await composeExisting(context, readProject(dir, {}), ['down'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd)).toEqual([
+      ['docker', 'compose', '-p', 'quickstart', 'down'],
+    ]);
+  });
+
+  test('finds containers named by COMPOSE_PROJECT_NAME in .env.local when the cache is missing', async () => {
+    const dir = await tempProject(
+      cleaner.dirs,
+      'AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n',
+    );
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    const { context, fake } = existingContext(dir);
+    expect(await composeExisting(context, readProject(dir, {}), ['down'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd)).toEqual([
+      ['docker', 'compose', '-p', 'fromlocal', 'down'],
+    ]);
+  });
+
+  test('uses the install-request project name for that stack', async () => {
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    const { context, fake } = existingContext(dir);
+    expect(
+      await composeExisting(context, readProject(dir, {}), ['down', '-v'], {
+        stack: 'install-request',
+        constraints: false,
+      }),
+    ).toBe(0);
+    expect(fake.calls[0]?.cmd).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'create-app-install-request',
+      'down',
+      '-v',
+    ]);
+  });
+
+  test('uses the full file list without fetching when the cache exists but its patches changed', async () => {
+    /** Checkout with a warm cache and a patch it was not built with. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
+    await mkdir(patchesDir, { recursive: true });
+    await writeFile(join(patchesDir, '01-change.patch'), 'patch\n');
+    const { context, fake } = existingContext(dir);
+    expect(await composeExisting(context, readProject(dir, {}), ['ps'])).toBe(0);
+    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker']);
+    expect(fake.calls[0]?.cmd).toContain(
+      join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA, 'compose.yaml'),
+    );
+  });
+});
+
+describe('composeProjectName', () => {
+  test('names each stack after the directory of its first Compose file', async () => {
+    /** Checkout whose directory is named `quickstart`. */
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    const project = readProject(dir, {});
+    expect(composeProjectName(project)).toBe('quickstart');
+    expect(composeProjectName(project, { stack: 'install-request' })).toBe(
+      'create-app-install-request',
+    );
+    expect(composeProjectName(project, { stack: 'daml-shell' })).toBe('daml-shell');
+  });
+
+  test('prefers a non-empty COMPOSE_PROJECT_NAME from the shell', async () => {
+    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'mine' }))).toBe('mine');
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: '' }))).toBe('quickstart');
+  });
+
+  test('reads COMPOSE_PROJECT_NAME from .env.local, which the shell still overrides', async () => {
+    /** Checkout whose `.env.local` names the project, as Compose reads it from that env file. */
+    const dir = await tempProject(
+      cleaner.dirs,
+      'AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n',
+    );
+    expect(composeProjectName(readProject(dir, {}))).toBe('fromlocal');
+    expect(composeProjectName(readProject(dir, {}), { stack: 'install-request' })).toBe(
+      'fromlocal',
+    );
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
+      'fromshell',
     );
   });
 });

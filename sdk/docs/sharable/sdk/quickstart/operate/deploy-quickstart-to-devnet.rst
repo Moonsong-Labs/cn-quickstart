@@ -293,9 +293,9 @@ Party Hint
 ^^^^^^^^^^
 
 Set a Party Hint.
-The party hint must match the expected hint that is established when running ``make setup`` from ``cn-quickstart/quickstart``.
+The party hint must match the expected hint that is established when running ``pnpm qs setup``.
 
-If you don't remember your party hint, you can open a terminal and navigate to ``cn-quickstart/quickstart/``, then run ``make setup``.
+If you don't remember your party hint, you can open a terminal in the ``cn-quickstart`` repository, then run ``pnpm qs setup``.
 
 The default party hint is ``quickstart-USERNAME-1``
 
@@ -461,7 +461,7 @@ Then build the Daml code.
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-make-build-daml-start
 
-   make build-daml
+   pnpm qs build daml
 
 .. cf-docs-snippet-cn-quickstart-devnet-make-build-daml-end
 
@@ -538,7 +538,7 @@ Build the backend from the ``/quickstart`` directory:
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-make-build-backend-start
 
-   make build-backend
+   pnpm qs build backend
 
 .. cf-docs-snippet-cn-quickstart-devnet-make-build-backend-end
 
@@ -555,7 +555,7 @@ Build the frontend from the ``/quickstart`` directory:
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-make-build-frontend-start
 
-   make build-frontend
+   pnpm qs build frontend
 
 .. cf-docs-snippet-cn-quickstart-devnet-make-build-frontend-end
 
@@ -564,7 +564,7 @@ Start the Vite development server.
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-make-vite-dev-start
 
-   make vite-dev
+   pnpm qs dev frontend
 
 .. cf-docs-snippet-cn-quickstart-devnet-make-vite-dev-end
 
@@ -599,7 +599,7 @@ Congratulations! You've launched Quickstart to ``DevNet``!
 
    Quickstart won't immediately operate as it does on ``LocalNet``.
    You'll need to refactor to resolve connectivity issues.
-   Perhaps begin with ``make create-app-install-request``.
+   Perhaps begin with ``pnpm qs demo install-request``.
 
 Appendix
 ========

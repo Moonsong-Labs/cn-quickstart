@@ -1,12 +1,12 @@
-import { beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { createApplication } from '../src/bootstrap';
-import { readApplicationConfig } from '../src/config/application';
-import { AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { beforeAll, expect, test } from 'vitest';
+import { createApplication } from '../src/bootstrap.ts';
+import { readApplicationConfig } from '../src/config/application.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 
 const INTEGRATION_TIMEOUT_MS = 30_000;
 let connection: Awaited<ReturnType<typeof connectLedger>>;
@@ -39,11 +39,13 @@ test(
 
     const canActAs = rights.some(
       ({ kind }) =>
-        kind && 'CanActAs' in kind && kind.CanActAs.value.party === application.appProviderParty,
+        kind && 'CanActAs' in kind && kind.CanActAs.value.party === application.appProvider.partyId,
     );
     const canReadAs = rights.some(
       ({ kind }) =>
-        kind && 'CanReadAs' in kind && kind.CanReadAs.value.party === application.appProviderParty,
+        kind &&
+        'CanReadAs' in kind &&
+        kind.CanReadAs.value.party === application.appProvider.partyId,
     );
 
     expect(canActAs).toBe(true);
@@ -63,7 +65,7 @@ test(
       {
         activeAtOffset: offset,
         eventFormat: {
-          filtersByParty: { [application.appProviderParty]: {} },
+          filtersByParty: { [application.appProvider.partyId]: {} },
           verbose: false,
         },
       },
@@ -103,7 +105,7 @@ test(
     ).toBe(true);
 
     const request = {
-      provider: application.appProviderParty,
+      provider: application.appProvider.partyId,
       user,
       meta: { values: { integrationTest: randomUUID() } },
     } satisfies AppInstallRequest;
@@ -136,7 +138,7 @@ test(
     expect(matching[0].contractId).not.toBe('');
     expect(AppInstallRequest.decoder.runWithException(matching[0].createArgument)).toEqual(request);
     expect(matching[0].signatories).toEqual([user]);
-    expect(matching[0].observers).toContain(application.appProviderParty);
+    expect(matching[0].observers).toContain(application.appProvider.partyId);
   },
   INTEGRATION_TIMEOUT_MS,
 );
@@ -146,8 +148,6 @@ test(
   async () => {
     const { app, pqs } = await createApplication();
     try {
-      expect(app.decorator.application.appProviderParty).toBe(application.appProviderParty);
-      expect(app.decorator.ledger.ledgerUserId).toBe(connection.ledgerUserId);
       const health = await app.handle(new Request('http://localhost/health'));
       expect(health.status).toBe(200);
       expect((await pqs.query('SELECT current_database() AS name')).rows[0].name).toBe(

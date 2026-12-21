@@ -4,18 +4,18 @@ This frontend enables interaction with the backend components of the Canton Netw
 
 ## Development Server Setup
 
-1. In the parent directory, run.
+1. From this directory, run:
 
     ```sh
-    make start-vite-dev
+    pnpm -w qs dev frontend --start
     ```
    
-    This is the equivalent of `make start`, but with a vite live reload server.
+    This is the equivalent of `pnpm qs start`, but with a vite live reload server.
     
     2. In this directory, start the frontend development server, which will reverse proxy requests to the backend.
     
     ```sh
-    bun run dev
+    pnpm run dev
     ```
 
     The development server will proxy requests to the backend, which is configured through docker-compose.

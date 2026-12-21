@@ -14,12 +14,12 @@ Do not comment on formatting or import order. Biome enforces both in CI.
 
 ## Showing the bug
 
-For a blocker or a should-fix, show how the bug happens when that is clearer than describing it: the input or sequence of steps that triggers it, what happens, and what should happen instead. Where the area has a test suite, write it as a test that fails on this PR: a Daml Script in `quickstart/daml/licensing-tests`, a `bun test` case in `quickstart/cli/test`, or a Playwright step. Keep it to the few lines that reproduce the bug. Skip it for nits, and when a one-line explanation already makes the bug obvious.
+For a blocker or a should-fix, show how the bug happens when that is clearer than describing it: the input or sequence of steps that triggers it, what happens, and what should happen instead. Where the area has a test suite, write it as a test that fails on this PR: a Daml Script in `quickstart/daml/licensing-tests`, a Vitest case in `quickstart/cli/test`, or a Playwright step. Keep it to the few lines that reproduce the bug. Skip it for nits, and when a one-line explanation already makes the bug obvious.
 
 ## Whole repository
 
 - American English in prose, comments, and user-facing strings.
-- Every added or edited function, method, class, type, or variable has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript and Java, `#` in shell. Flag a comment that restates the name or describes old behavior.
+- Every added or edited exported function, method, class, type, or constant has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript and Java, `#` in shell. So does a private one whose behavior is not clear from its name and signature. Local variables need a comment only when they hide something a reader needs, such as a reason, a unit, or an ordering constraint. Flag a comment that restates the code or describes old behavior.
 - No credentials, tokens, or private keys in the tree. The LocalNet defaults in `quickstart/.env` are intended.
 
 ## Daml: `quickstart/daml/licensing/**`
@@ -43,7 +43,7 @@ Copied from upstream Splice. Only check that the versions match the Splice relea
 
 ## CLI: `quickstart/cli/**`
 
-- Bun and TypeScript. External processes go through `src/lib/exec.ts`, never a raw `Bun.spawn` or `child_process`.
+- Node.js and TypeScript. External processes go through `src/lib/exec.ts`, never a raw `child_process` call.
 - Exit codes are part of the interface: `0` success, `1` failure, `2` bad usage. Flag a changed exit code that no test covers.
 - New commands and flags need tests in `quickstart/cli/test/`. Snapshot fixtures change only when the output is meant to change.
 
@@ -66,8 +66,9 @@ Scheduled for deletion once the TypeScript backend passes the Playwright suite. 
 
 ## LocalNet and Docker: `quickstart/docker/**`, `quickstart/compose.yaml`, `quickstart/config/**`
 
-- Image versions stay consistent with the targeted Splice release (0.10.x) and its Canton version.
-- `quickstart/docker/modules/localnet/**` is LocalNet vendored from upstream Splice. Check only that a re-vendor matches the upstream release, not its contents.
+- Image versions stay consistent with the targeted Splice release (0.11.x) and its Canton version.
+- Splice LocalNet is fetched from the commit pinned in `quickstart/links.csv` into the git-ignored cache `quickstart/.cache/localnet/<sha>/`. QuickStart-specific overrides live in `quickstart/docker/modules/localnet-overrides/` and are reviewed like any other QuickStart code.
+- A change to the commit in `quickstart/links.csv` must be the commit of the Splice tag for `SPLICE_VERSION` in `quickstart/.env`. Check it with `git ls-remote --tags https://github.com/canton-network/splice.git refs/tags/<version> 'refs/tags/<version>^{}'`. For an annotated tag, take the `^{}` line.
 - New shell scripts start with `set -euo pipefail` and quote their variables. Existing scripts keep at least `set -e`.
 - Flag a port, hostname, or volume change that `README.md` or the integration tests still rely on.
 
@@ -79,10 +80,16 @@ A reviewer should understand the description without already knowing the change.
 - **What & Why.** One bullet per point. Start with what changes in plain words, then the paths, commands, and versions.
 - Flag a decision or a What & Why bullet that a person cannot follow: a pile of hashes, component names, or labels where a short sentence would do.
 
+## Pull request titles
+
+A title is a Conventional Commit: `type(optional-scope)!: subject`. The type is `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`. The scope and the breaking-change `!` are optional. The subject after `: ` must be non-empty. A gitmoji at the start of the subject is the usual style and is not required.
+
+`.github/workflows/pr-description.yml` checks the title in the same job as the description. The `edited` event reruns that job when the title changes. The rule is `.github/scripts/pr-title.ts`.
+
 ## CI: `.github/**`
 
 - Actions are pinned to a commit SHA with the version in a trailing comment.
 - `permissions` stay at `contents: read` unless a job needs more, and the extra permission is set on that job only.
 - A new job in `.github/workflows/ci.yml` must appear in the `needs` of `ci-ok`. Otherwise its failure never blocks a merge.
-- `.github/workflows/pr-description.yml` is the one required check outside `ci-ok`, because it reruns on every description edit. A change to `.github/scripts/pr-description.ts` that loosens a rule needs a reason in the description.
+- `.github/workflows/pr-description.yml` is the one required check outside `ci-ok`. It reruns on `edited`, which is a description edit or a title edit, and that rerun must not restart CI. Description rules live in `.github/scripts/pr-description.ts`. The title must be a Conventional Commit, checked by `.github/scripts/pr-title.ts`. A change that loosens either rule needs a reason in the description. Leave this job out of `ci-ok`'s `needs`: Dependabot skips it, and a skip has to satisfy the required check by itself.
 - Pull-request runs cancel superseded runs. Runs on `msl` never do.

@@ -4,7 +4,7 @@ description: Starts an OAuth2 LocalNet, runs the backend ledger tests, and clean
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup/bun
+    - uses: ./.github/actions/setup/pnpm
     - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
       with:
         distribution: temurin
@@ -17,31 +17,37 @@ runs:
       shell: bash
       working-directory: quickstart/backend-ts
       run: |
-        bun --no-env-file - <<'TS'
+        node --input-type=module - <<'TS'
         import assert from 'node:assert/strict';
-        import { $ } from 'bun';
+        import { execFileSync, spawnSync } from 'node:child_process';
         import { run, runIntegration } from './integration/run.ts';
+
+        const docker = (...args) => run(['docker', ...args], { capture: true });
 
         // Check the image while the test participant and its populated PQS are still running.
         await runIntegration(async (project, credentialsFile) => {
           const container = `${project}-backend`;
-          await $`docker run -d --name ${container} --network ${project + '-default'} --env-file ${credentialsFile} -p 127.0.0.1::8081 cn-quickstart-backend:ci`;
           try {
-            const address = (await $`docker port ${container} 8081/tcp`.text()).trim();
+            // Not through docker(): it drops stderr, and Docker's error message is the diagnosis.
+            await run(['docker', 'run', '-d', '--name', container, '--network', `${project}-default`,
+              '--env-file', credentialsFile, '-p', '127.0.0.1::8081', 'cn-quickstart-backend:ci']);
+            const address = (await docker('port', container, '8081/tcp')).trim();
             const response = await run(['curl', '--fail', '--silent', '--show-error',
               '--retry', '15', '--retry-all-errors', '--retry-delay', '1', '--retry-max-time', '30',
               '--max-time', '5', `http://${address}/health`], { capture: true });
             assert.deepEqual(JSON.parse(response), { status: 'ok' });
 
             // The production image disables API docs and runs as an unprivileged user.
-            const docs = await $`curl -sS -o /dev/null -w '%{http_code}' --max-time 5 ${'http://' + address + '/openapi'}`.text();
+            const docs = await run(['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
+              '--max-time', '5', `http://${address}/openapi`], { capture: true });
             assert.equal(docs, '404');
-            assert.notEqual((await $`docker exec ${container} id -u`.text()).trim(), '0');
-            await $`docker stop --timeout 10 ${container}`;
-            assert.equal((await $`docker inspect -f '{{.State.ExitCode}}' ${container}`.text()).trim(), '0');
+            assert.notEqual((await docker('exec', container, 'id', '-u')).trim(), '0');
+            await run(['docker', 'stop', '--timeout', '10', container]);
+            assert.equal((await docker('inspect', '-f', '{{.State.ExitCode}}', container)).trim(), '0');
           } finally {
-            await $`docker logs ${container}`.nothrow();
-            await $`docker rm -f ${container}`;
+            // Not through run(): it starts nothing after SIGINT, and the container must still go.
+            spawnSync('docker', ['logs', container], { stdio: 'inherit' });
+            execFileSync('docker', ['rm', '-f', container], { stdio: ['ignore', 'ignore', 'inherit'] });
           }
         });
         TS

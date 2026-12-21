@@ -32,21 +32,29 @@ gradle-app.setting
 # backups
 *.bak
 
-# IDEs
+# IDEs & local agent configs
 .vscode/
 .cursor/
+.agents/
+.claude/
 
 # MacOS
 .DS_Store
 
-# direnv
+# Left over from the removed direnv setup. Kept ignored so local copies stay untracked.
 .direnv/
-
 .envrc.private
 
-# Bun workspace install at the repository root
+# Left over from the removed Vagrant setup. The volume image can be tens of GB.
+.vagrant/
+.vagrant.volume.img
+
+# pnpm workspace
 node_modules/
 
 logs
 
 plan/
+
+# Cached upstream LocalNet checkouts fetched from quickstart/links.csv
+quickstart/.cache/

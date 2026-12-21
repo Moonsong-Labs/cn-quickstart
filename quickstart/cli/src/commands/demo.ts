@@ -6,6 +6,7 @@ import { composeArgs, composeEnv } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { formatCommand } from '../lib/exec.ts';
+import { ensureLocalnet } from '../lib/localnet.ts';
 import { composeProject } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { bad, paint } from '../lib/style.ts';
@@ -20,12 +21,12 @@ const MISSING_NETWORK = 'declared as external, but could not be found';
  * `Start Quickstart first: qs start.` after Compose's own error.
  */
 export async function runInstallRequest(ctx: CommandContext): Promise<number> {
-  /** Checkout whose auth and party settings the container reads. */
   const project = composeProject(ctx);
-  /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  /** Full command. Output is collected so a missing network can be recognised. */
+  const fetched = await ensureLocalnet(ctx, project);
+  if (fetched !== 0) return fetched;
+  /** Output is collected so a missing network can be recognized. */
   const cmd = [
     'docker',
     'compose',
@@ -36,7 +37,7 @@ export async function runInstallRequest(ctx: CommandContext): Promise<number> {
   ];
   ctx.io.note(`${paint('dim', `$ ${formatCommand(cmd)}`)}\n`);
   if (ctx.dryRun) return 0;
-  /** Container result. Stdout is the script's progress; stderr is Compose. */
+  /** Stdout is the script's progress; stderr is Compose. */
   const result = await ctx.runner.capture(cmd, {
     cwd: project.dir,
     env: composeEnv(ctx.env, project),
@@ -58,7 +59,6 @@ export async function runInstallRequest(ctx: CommandContext): Promise<number> {
  * The group exists so later demo steps can sit beside this one.
  */
 export function registerDemo(program: Command, deps: CommandDeps): void {
-  /** Demo group. The install request is the only demo command. */
   const demo = deps
     .addSharedOptions(program.command('demo'))
     .description('Run a quickstart demo step');

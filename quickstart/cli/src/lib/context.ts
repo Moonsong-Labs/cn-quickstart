@@ -11,9 +11,7 @@ import type { PromptIo } from './prompts.ts';
 export type FetchLike = (input: string | URL | Request) => Promise<{
   /** True for a 2xx response. */
   ok: boolean;
-  /** Parse the body as JSON. */
   json: () => Promise<unknown>;
-  /** Read the body as text. */
   text: () => Promise<string>;
 }>;
 
@@ -26,7 +24,6 @@ export type CommandContext = {
   io: PromptIo;
   /** Environment used for defaults and passed to children. Defaults to `process.env`. */
   env: Record<string, string | undefined>;
-  /** Working directory the project search starts from. */
   cwd: string;
   /** CLI source directory, used when the working directory is not a project. */
   cliDir: string;
@@ -34,7 +31,6 @@ export type CommandContext = {
   dryRun: boolean;
   /** `--project`, when the user passed one. Relative paths are resolved against `cwd`. */
   project?: string;
-  /** How host commands are spawned. */
   runner: Runner;
   /**
    * HTTP fetch for the published Splice version.

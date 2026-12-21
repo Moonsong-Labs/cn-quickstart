@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { readLedgerConfig } from '../src/config/ledger';
+import { expect, test } from 'vitest';
+import { readLedgerConfig } from '../src/config/ledger.ts';
 
 const environment = {
   LEDGER_API_URL: 'http://localhost:3975',

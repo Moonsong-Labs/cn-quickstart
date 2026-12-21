@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider';
+import { expect, test } from 'vitest';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
 
 test('Provides the configured token and service identity without decoding the token', async () => {
   const provider = createStaticTokenProvider({

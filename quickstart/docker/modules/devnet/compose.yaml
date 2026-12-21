@@ -28,7 +28,7 @@ services:
   ### Keycloak Services (Identity Provider for cn-quickstart)
   ###############################################################################################################
   postgres-keycloak:
-    image: "postgres:${POSTGRES_VERSION:-14}"
+    image: "postgres:${POSTGRES_VERSION}"
     container_name: postgres-keycloak
     volumes:
       - postgres-keycloak:/var/lib/postgresql/data
@@ -37,7 +37,8 @@ services:
       POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
       POSTGRES_DB: ${KEYCLOAK_DB_NAME:-keycloakdb}
     ports:
-      - "${KEYCLOAK_DB_PORT:-5433}:5432"
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:${KEYCLOAK_DB_PORT:-5433}:5432"
     healthcheck:
       test: "pg_isready -U ${KEYCLOAK_DB_USER:-keycloak} -d ${KEYCLOAK_DB_NAME:-keycloakdb}"
       interval: 10s
@@ -48,7 +49,7 @@ services:
       - devnet
 
   keycloak:
-    image: "${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak}:${KEYCLOAK_VERSION:-26.1.0}"
+    image: "${KEYCLOAK_IMAGE}:${KEYCLOAK_VERSION}"
     container_name: keycloak
     volumes:
       - ./conf/keycloak:/opt/keycloak/data/import
@@ -94,12 +95,13 @@ services:
   # nginx-keycloak proxies external requests to keycloak and handles CORS
   # This matches the localnet configuration pattern
   nginx-keycloak:
-    image: "nginx:${NGINX_VERSION:-1.27.1}"
+    image: "nginx:${NGINX_VERSION}"
     container_name: nginx-keycloak
     volumes:
       - ./conf/nginx/nginx-keycloak.conf:/etc/nginx/nginx.conf
     ports:
-      - "8082:8082"
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:8082:8082"
     depends_on:
       keycloak:
         condition: service_healthy
@@ -115,7 +117,7 @@ services:
   ### PQS Services (Contract Streaming from splice-node to PostgreSQL)
   ###############################################################################################################
   postgres-pqs:
-    image: "postgres:${POSTGRES_VERSION:-14}"
+    image: "postgres:${POSTGRES_VERSION}"
     container_name: postgres-pqs
     volumes:
       - postgres-pqs:/var/lib/postgresql/data
@@ -124,7 +126,8 @@ services:
       POSTGRES_PASSWORD: ${PQS_DB_PASSWORD:-supersafe}
       POSTGRES_DB: ${PQS_DB_NAME:-pqs-app-provider}
     ports:
-      - "${PQS_DB_PORT:-5434}:5432"
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:${PQS_DB_PORT:-5434}:5432"
     healthcheck:
       test: "pg_isready -U ${PQS_DB_USER:-cnadmin} -d ${PQS_DB_NAME:-pqs-app-provider}"
       interval: 10s
@@ -135,7 +138,7 @@ services:
       - devnet
 
   pqs-app-provider:
-    image: ${PQS_IMAGE:-europe-docker.pkg.dev/da-images/public/docker/participant-query-store}:${PQS_VERSION:-3.7.0}
+    image: ${PQS_IMAGE}:${PQS_VERSION}
     container_name: pqs-app-provider
     environment:
       # Connect directly to splice-node's participant gRPC API (bypassing nginx)
@@ -229,7 +232,7 @@ services:
   ### Backend Service (connects to splice-node validator and PQS database)
   ###############################################################################################################
   backend-service:
-    image: "eclipse-temurin:${JAVA_VERSION:-21-jdk}"
+    image: "eclipse-temurin:${JAVA_VERSION}"
     container_name: backend-service
     working_dir: /app
     environment:
@@ -265,7 +268,8 @@ services:
       - splice-validator
     command: /app/start.sh
     ports:
-      - "${BACKEND_PORT:-8089}:${BACKEND_PORT:-8089}"
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-8089}:${BACKEND_PORT:-8089}"
     depends_on:
       pqs-app-provider:
         condition: service_started
@@ -280,7 +284,7 @@ services:
   ### Nginx (serves frontend and proxies to backend - optional for dev mode)
   ###############################################################################################################
   nginx:
-    image: "nginx:${NGINX_VERSION:-1.27.1}"
+    image: "nginx:${NGINX_VERSION}"
     container_name: nginx-devnet
     volumes:
       - ../../../frontend/dist/:/usr/share/nginx/html
@@ -289,7 +293,8 @@ services:
     environment:
       - BACKEND_PORT=${BACKEND_PORT:-8089}
     ports:
-      - "80:80"
+      # Published on 127.0.0.1 unless HOST_BIND_IP is set.
+      - "${HOST_BIND_IP:-127.0.0.1}:80:80"
     depends_on:
       backend-service:
         condition: service_started

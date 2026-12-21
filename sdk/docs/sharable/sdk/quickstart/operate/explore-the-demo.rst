@@ -73,23 +73,23 @@ Walkthrough
 ===========
 
 The CN App Quickstart can run with or without authorization, based on your business needs.
-Toggle authorization with the ``make setup`` command in the ``quickstart`` subdirectory.
-``make setup`` asks to enable OAUTH2 and specify a party hint.
+Toggle authorization with the ``pnpm qs setup`` command, run from the repository root.
+``pnpm qs setup`` asks to enable OAUTH2 and specify a party hint.
 In this demo, we disable ``TEST MODE``, use the default party hint, and show OAUTH2 as enabled and disabled.
 When OAUTH2 makes a difference, we display both paths, one after the other. 
 You can follow your path and ignore the other.
 
 **Choose your adventure:**
 
-``make setup`` **without** OAUTH2:
+``pnpm qs setup`` **without** OAUTH2:
 
 .. image:: images/make-setup-noauth.png
-   :alt: Make setup no auth
+   :alt: qs setup no auth
 
-``make setup`` **with** OAUTH2:
+``pnpm qs setup`` **with** OAUTH2:
 
 .. image:: images/make-setup-with-oauth.png
-   :alt: Make setup with auth
+   :alt: qs setup with auth
 
 Build Quickstart
 ----------------
@@ -101,7 +101,7 @@ Build and start App Quickstart:
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-explore-demo-make-build-and-start-start
    
-   make build; make start
+   pnpm qs build; pnpm qs start
 
 .. cf-docs-snippet-cn-quickstart-explore-demo-make-build-and-start-end
 
@@ -111,11 +111,11 @@ Open an incognito browser and navigate to:
 
    app-provider.localhost:3000
 
-Alternatively, in the terminal, from quickstart/ run:
+Alternatively, in the terminal, from the repository root, run:
 
 ::
 
-  ``make open-app-ui``
+  pnpm qs open app
 
 .. note:: Safari users may need to manually map the ``app-provider`` subdomain in ``/etc/hosts``.
    Use the terminal command ``sudo nano /etc/hosts`` to add:
@@ -156,21 +156,21 @@ Fill in the login credentials: username: app-provider, password: abc123
    :alt: AppProvider login screen
    :width: 60%
 
-The App Installs Menu
----------------------
+The Installations Menu
+----------------------
 
-Once you are logged in select **AppInstalls** in the menu.
+Once you are logged in select **Installations** in the menu.
 
 .. image:: images/qs-demo-app-installs-view.png
-   :alt: App Installs view
+   :alt: Installations view
 
 Open a terminal to create an app install request.
 
-From ``/quickstart/`` run:
+From the repository root, run:
 
 ::
 
-  make create-app-install-request
+  pnpm qs demo install-request
 
 This command creates an App Installation Request on behalf of the Participant.
 
@@ -187,7 +187,8 @@ Return to the browser.
 AppInstallRequest
 -----------------
 
-The install request appears in the list.
+The install request appears in the list with the status **Requested**.
+Select it to show its details next to the list.
 
 Click **Accept**.
 
@@ -200,13 +201,13 @@ The ``AppInstallRequest`` is Accepted.
    :alt: accepted request
    :width: 60%
 
-The actions update to Cancel and Create license.
+The status changes to **Installed**, and the actions change to **Create license** and **Cancel installation**.
 
 Create a license
 ----------------
 
-Click **Create License**.
-The license is created and the “# Licenses” field is updated.
+Click **Create license**.
+The app creates the license, and the **Licenses** count of the installation changes to 1.
 
 .. image:: images/created-license.png
    :alt: create license
@@ -226,12 +227,11 @@ Click **New** to open the "Renew License" modal.
 .. image:: images/renew-license-modal.png
    :alt: renew license modal
 
-In the modal, set the number of days to renew the license, the fee, time to prepare the license, and time to settle the license.
+In the modal, set the number of days to extend the license, the fee, and the time allowed for settlement.
 You must add a description to proceed.
 
-"Prepare in" is an indication for the sender (app-user) that they are expected to accept allocation before that time.
-"Settle in" is a time that the provider has to ``completeRenewal``. 
-After that, the allocation will be expired.
+"Settle in" determines the deadline by which the app-user must accept the request
+and the provider must complete the renewal.
 
 Click **Issue License Renewal Request**.
 
@@ -307,7 +307,7 @@ If OAUTH2 is disabled, simply log in as ``app-user``.
 
 .. image:: images/login-app-user-noauth.png
    :alt: AppUser login screen without Auth
-   :width: 40%
+   :width: 60%
 
 **OAUTH2 enabled**
 
@@ -323,7 +323,7 @@ Login as ``AppUser`` with “app-user" as the username and the password is “ab
    :alt: AppUser login screen
    :width: 60%
 
-The AppInstall now shows as accepted.
+The **Applications** menu shows the installation with the status **Installed**.
 
 .. image:: images/accepted-app-install.png
    :alt: accepted AppInstall
@@ -344,12 +344,12 @@ The :externalref:`Canton Console <canton_console>` connects to the running appli
 The console allows a developer to bypass the UI to interact with the CN in a more direct manner.
 For example, in Canton Console you can connect to the Participant to see the location of the Participant and their synchronizer domain.
 
-Activate the :externalref:`Canton Console <canton_remote_console>` in a terminal from the ``quickstart/`` directory.
+Activate the :externalref:`Canton Console <canton_remote_console>` in a terminal, from the repository root.
 Run:
 
 ::
 
-  make canton-console
+  pnpm qs console
 
 After the console initiates, run the ``participants`` and ``participants.all`` commands, respectively.
 
@@ -418,11 +418,11 @@ Daml Shell
 The :externalref:`Daml Shell <build_daml_shell_component_howto>` connects to the running PQS database of the application provider’s Participant.
 In the Shell, the assets and their details are available in real time.
 
-Run the shell from quickstart/ in the terminal with:
+Run the shell in the terminal, from the repository root, with:
 
 ::
 
-  make shell
+  pnpm qs shell
 
 Run the following commands to see the data:
 

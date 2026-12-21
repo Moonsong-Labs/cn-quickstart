@@ -66,13 +66,15 @@ jobs:
               - 'quickstart/frontend/**'
               - 'quickstart/integration-test/**'
               - 'package.json'
-              - 'bun.lock'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
               - 'biome.json'
               - 'tsconfig.base.json'
-              - '.bun-version'
               - 'quickstart/common/openapi.yaml'
-              - '.github/actions/setup/bun/**'
+              - '.github/actions/setup/pnpm/**'
               - '.github/actions/typescript/**'
+              - '.github/actions/check/**'
               - '.github/workflows/ci.yml'
             daml:
               - 'quickstart/daml/**'
@@ -84,7 +86,7 @@ jobs:
               - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
-              - 'quickstart/Makefile'
+              - 'quickstart/links.csv'
               - '.github/workflows/ci.yml'
             ledger:
               - 'quickstart/backend-ts/**'
@@ -93,16 +95,20 @@ jobs:
               - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
-              - 'quickstart/Makefile'
+              - 'quickstart/links.csv'
+              # The runner imports cli/src/lib and calls `qs vendor localnet`.
+              - 'quickstart/cli/src/lib/**'
+              - 'quickstart/cli/src/commands/vendor.ts'
               - 'quickstart/cli/package.json'
               - 'quickstart/frontend/package.json'
               - 'quickstart/integration-test/package.json'
               - 'tsconfig.base.json'
               - '.dockerignore'
               - 'package.json'
-              - 'bun.lock'
-              - '.bun-version'
-              - '.github/actions/setup/bun/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
+              - '.github/actions/setup/pnpm/**'
               - '.github/actions/setup/install-dpm/**'
               - '.github/actions/typescript/backend-integration/**'
               - '.github/workflows/ci.yml'
@@ -148,15 +154,15 @@ jobs:
             } >> "${GITHUB_OUTPUT}"
           fi
 
-  lint:
-    name: Lint
+  biome:
+    name: Biome checks
     needs: [changes]
     if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/typescript/lint
+      - uses: ./.github/actions/check
 
   typecheck:
     name: Typecheck
@@ -181,7 +187,7 @@ jobs:
       - uses: ./.github/actions/typescript/cli-test
 
   frontend-build:
-    name: Frontend build
+    name: Frontend build and test
     needs: [changes]
     if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
@@ -211,7 +217,11 @@ jobs:
       - uses: ./.github/actions/daml/test
 
   integration-test:
-    name: Integration tests
+    name: Integration tests${{ matrix.backend == 'ts' && ' (TypeScript)' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [java, ts]
     # Set the INTEGRATION_RUNNER repository variable to an 8-vCPU runner
     # label. Until then this uses the standard runner.
     runs-on: ${{ vars.INTEGRATION_RUNNER || 'ubuntu-latest' }}
@@ -220,6 +230,8 @@ jobs:
       contents: read
       checks: write
     env:
+      # Build and start the same backend for this matrix run.
+      BACKEND: ${{ matrix.backend }}
       COMPOSE_ANSI: never
       COMPOSE_PROGRESS: plain
       DEBIAN_FRONTEND: noninteractive
@@ -227,6 +239,10 @@ jobs:
       PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: quickstart/.cache/localnet
+          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
       - uses: ./.github/actions/integration/test
         with:
           is-fork-pr: ${{ env.IS_FORK_PR }}
@@ -245,6 +261,10 @@ jobs:
       COMPOSE_PROGRESS: plain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: quickstart/.cache/localnet
+          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
       - uses: ./.github/actions/typescript/backend-integration
 
   ci-ok:
@@ -252,7 +272,7 @@ jobs:
     needs:
       [
         changes,
-        lint,
+        biome,
         typecheck,
         cli-test,
         frontend-build,

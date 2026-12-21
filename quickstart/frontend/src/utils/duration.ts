@@ -1,9 +1,20 @@
-export function toISO_8601(duration: string): string {
+/** Parses a whole number followed by a duration unit, as in `20m`. */
+export function parseDuration(duration: string) {
   const match = /^(\d+)([smhd])$/.exec(duration);
-  if (!match) throw new Error(`Invalid duration format: ${duration}`);
+  return match ? { value: Number(match[1]), unit: match[2] } : undefined;
+}
 
-  const value = Number.parseInt(match[1], 10);
-  const unit = match[2];
+/** Checks whether the duration has a positive, finite value. */
+export function isPositiveDuration(duration: string): boolean {
+  const parsed = parseDuration(duration);
+  return parsed !== undefined && Number.isFinite(parsed.value) && parsed.value > 0;
+}
+
+export function toISO_8601(duration: string): string {
+  const parsed = parseDuration(duration);
+  if (!parsed) throw new Error(`Invalid duration format: ${duration}`);
+
+  const { value, unit } = parsed;
 
   switch (unit) {
     case 's':

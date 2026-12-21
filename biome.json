@@ -13,8 +13,7 @@
       "!!**/dist",
       "!!**/build",
       "!!**/.daml",
-      "!!**/openapi.d.ts",
-      "!!**/bun.lock"
+      "!!**/openapi.d.ts"
     ]
   },
   "assist": {
@@ -34,6 +33,11 @@
   "json": {
     "formatter": {
       "enabled": false
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   },
   "javascript": {

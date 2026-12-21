@@ -1,18 +1,16 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
 import { runSetup } from '../src/commands/setup.ts';
 import { EndOfInputError } from '../src/lib/prompts.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 
-/** Temp checkouts for this file. `afterEach` deletes every entry. */
 const cleaner = projectCleaner();
 
-/** Delete every temp checkout from this file, including ones a failed test left behind. */
 afterEach(() => cleaner.cleanup());
 
 /** Read `.env.local` from a temp project. Rejects when the file was not written. */
@@ -142,6 +140,45 @@ describe('runSetup', () => {
     expect(io.output()).toContain('Dry run. .env.local was not written.');
     expect(io.output()).toContain('Test mode is not for production.');
     await expect(localFile(dir)).rejects.toThrow();
+  });
+
+  test('writes APP_REWARDS when the flag is passed', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await runSetup({
+      projectDir: dir,
+      io: scriptedIo([]).io,
+      env: { USER: 'carol' },
+      dryRun: false,
+      yes: true,
+      appRewards: 'off',
+    });
+    expect(await localFile(dir)).toContain('\nAPP_REWARDS=off');
+  });
+
+  test('keeps APP_REWARDS when the flag is omitted', async () => {
+    const dir = await tempProject(cleaner.dirs, 'APP_REWARDS=off\n');
+    await runSetup({
+      projectDir: dir,
+      io: scriptedIo([]).io,
+      env: { USER: 'carol' },
+      dryRun: false,
+      yes: true,
+    });
+    expect(await localFile(dir)).toContain('APP_REWARDS=off');
+  });
+
+  test('rejects an invalid --app-rewards value', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await expect(
+      runSetup({
+        projectDir: dir,
+        io: scriptedIo([]).io,
+        env: { USER: 'carol' },
+        dryRun: false,
+        yes: true,
+        appRewards: 'maybe',
+      }),
+    ).rejects.toThrow('--app-rewards must be on or off.');
   });
 
   test('rejects an invalid flag before asking anything', async () => {

@@ -16,7 +16,7 @@ The integration test suite verifies that all components—frontend, backend, Dam
 You can execute the integration tests against a locally deployed Canton Network Quickstart instance in test mode using either of the following approaches:
 1. Command Line Interface:
    ```shell
-   make integration-test
+   pnpm qs test integration
    ```
 2. VS Code Integration:
    - Install the Playwright Test extension and run the tests directly from the editor.
@@ -29,7 +29,7 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
 
 1. **Docker Compose**
    - Orchestrate the local environment and all dependent containers (e.g. Canton participant, Keycloak, NGINX, etc.).
-   - The ``Makefile`` defines the primary commands for building images and controlling container life cycles.
+   - The ``qs`` command-line interface (``pnpm qs``) provides the primary commands for building images and controlling container life cycles.
 
 2. **Playwright**
    - Browser automation framework for end-to-end UI testing
@@ -39,8 +39,8 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
    - Located in [``integration-test/tests/``](../../quickstart/integration-test/tests/).
    - [``workflow.spec.ts``](../../quickstart/integration-test/tests/workflow.spec.ts) contains the main Licensing Workflow tests scenario, walking through login, wallet top-ups, AppInstallRequests, license creation and payments, etc.
 
-4. **Make Targets**
-   - ``show-integration-test-report``: Serves the Playwright HTML report on port 9323 (``http://0.0.0.0:9323``)
+4. **qs Commands**
+   - ``pnpm qs test report``: Serves the Playwright HTML report on port 9323 (``http://0.0.0.0:9323``)
 
 ---
 
@@ -72,7 +72,7 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
          Automates creation of an AppUser, including Keycloak and Ledger user provisioning, ledger party assignment, and wallet onboarding.
 
       - **``requestTag``**
-         Executes ``make create-app-install-request`` with the generated tag, establishing an AppInstallRequest for workflow tests.
+         Runs ``qs demo install-request`` with the generated tag, establishing an AppInstallRequest for workflow tests.
 
       - **``provider``**
          A session-scoped AppProvider fixture. Authenticates in the Quickstart UI as an app-provider, exposes page object methods for interacting with UI components, and provides state assertions.
@@ -102,18 +102,18 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
 
 
 1. **Build everything**
-   ``make build`` 
+   ``pnpm install`` at the repository root, then ``pnpm qs build`` 
    Compiles the frontend, backend, and Daml model, then builds the Docker images.
 
 2. **Run Quickstart in the test mode**
-   ``make setup`` 
-   Enable TEST_MODE and OAUTH2 when prompted, then run ``make start``.
+   ``pnpm qs setup`` 
+   Enable TEST_MODE and OAUTH2 when prompted, then run ``pnpm qs start``.
 
 3. **Run tests in VS Code**
    - Open ``quickstart/integration-test`` in VS Code
    - Install the [Playwright Test for VS Code](https://marketplace.visualstudio.com/items?itemName=ms-playwright.playwright) extension.
-   - If run for the first time in VS Code invoke action ``Test: Install Playwright`` or ``npm install``
+   - If run for the first time, run ``pnpm install``, then ``pnpm exec playwright install chromium``
    - Execute tests via the Playwright view
 
 4. **Run tests via CLI**
-   ``make integration-test``
+   ``pnpm qs test integration``

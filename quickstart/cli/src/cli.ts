@@ -1,0 +1,222 @@
+// Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+// SPDX-License-Identifier: 0BSD
+
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Command, CommanderError } from 'commander';
+import manifest from '../package.json' with { type: 'json' };
+import { registerBuild } from './commands/build.ts';
+import { registerConsole } from './commands/console.ts';
+import { registerDemo } from './commands/demo.ts';
+import { registerDev } from './commands/dev.ts';
+import { registerDoctor } from './commands/doctor.ts';
+import { registerLocalnet } from './commands/localnet.ts';
+import { registerOpen } from './commands/open.ts';
+import { registerSetup } from './commands/setup.ts';
+import { registerStack } from './commands/stack.ts';
+import { registerTest } from './commands/testing.ts';
+import { registerVendor } from './commands/vendor.ts';
+import { registerVersions } from './commands/versions.ts';
+import type { CommandContext, FetchLike } from './lib/context.ts';
+import { type Runner, selectRunner } from './lib/exec.ts';
+import { ExitError, exitUnless } from './lib/exit.ts';
+import type { PromptIo } from './lib/prompts.ts';
+import type { CommandDeps } from './lib/register.ts';
+import { bad, paint } from './lib/style.ts';
+
+/** Project discovery walks up from here when the working directory is not a project. */
+const cliDir = dirname(fileURLToPath(import.meta.url));
+
+/** Flags shared by every command. Accepted before the command name and after it. */
+type SharedFlags = {
+  dryRun?: boolean;
+  /** `--project` path, relative to the working directory when not absolute. */
+  project?: string;
+};
+
+/** Overrides tests pass into `runCli`. Omitted fields use the real process. */
+type RunOptions = {
+  /** Working directory for relative `--project` and for the upward search. Defaults to `process.cwd()`. */
+  cwd?: string;
+  /** Environment for defaults and `QS_DEBUG`. Defaults to `process.env`. */
+  env?: Record<string, string | undefined>;
+  /** Start of the fallback project search. Defaults to this source file's directory. */
+  cliDir?: string;
+  /** Host-command runner. Tests inject one. Otherwise `--dry-run` selects a runner that does not spawn. */
+  runner?: Runner;
+  /** Fetch used by `versions sync`. Tests pass a stub. Defaults to `globalThis.fetch`. */
+  fetch?: FetchLike;
+};
+
+/**
+ * Parse `argv` and run one command. Returns a process status: 0 success, 1 command failure, 2 usage error.
+ * `--help` and `--version` are handled before the project directory is resolved.
+ * An unknown flag or command exits 2. A thrown command error exits 1 with the message on stderr,
+ * unless `QS_DEBUG=1`, which also prints the stack. This function does not call `process.exit`.
+ */
+export async function runCli(argv: string[], io: PromptIo, options?: RunOptions): Promise<number> {
+  /** Fresh program for this invocation, so one call cannot leak flags into the next. */
+  const program = createProgram(io, options);
+  try {
+    await program.parseAsync(argv, { from: 'user' });
+    return 0;
+  } catch (error) {
+    if (error instanceof ExitError) {
+      if (error.message.length > 0) io.note(`${bad(error.message)}\n`);
+      return error.status;
+    }
+    if (error instanceof CommanderError) return writeUsageError(program, error, io);
+    const message = error instanceof Error ? error.message : String(error);
+    io.note(`${bad(message)}\n`);
+    if ((options?.env ?? process.env).QS_DEBUG === '1' && error instanceof Error) {
+      io.note(`${paint('dim', error.stack ?? '')}\n`);
+    }
+    return 1;
+  }
+}
+
+/**
+ * Build the program. `exitOverride` and `configureOutput` are set before subcommands are added
+ * so each subcommand inherits them and `parseAsync` throws instead of calling `process.exit`.
+ * Positional options are on so `compose` can pass unknown flags through after its arguments.
+ * Each command module registers itself. The helpers it calls are defined below.
+ */
+function createProgram(io: PromptIo, options?: RunOptions): Command {
+  const program = new Command();
+  program
+    .name('qs')
+    .description('Run a local Canton Network quickstart.')
+    .helpOption('-h, --help', 'Show help')
+    .addHelpText('beforeAll', () => `${paint('bold', 'Canton Network Quickstart')}\n`)
+    .configureHelp({
+      styleTitle: (text: string) => paint('bold', text),
+      styleCommandText: (text: string) => paint(['bold', 'cyan'], text),
+      styleSubcommandText: (text: string) => paint('cyan', text),
+      styleOptionText: (text: string) => paint('green', text),
+      styleArgumentText: (text: string) => paint('yellow', text),
+      styleDescriptionText: (text: string) => paint('dim', text),
+    })
+    .configureOutput({
+      writeOut(text: string) {
+        io.write(text);
+      },
+      writeErr(text: string) {
+        io.note(text);
+      },
+      outputError(_text: string, _write: (text: string) => void) {
+        // runCli writes the message, so usage errors share one exit code.
+      },
+    })
+    .exitOverride()
+    .enablePositionalOptions()
+    .version(manifest.version, '-v, --version', 'Show version')
+    .helpCommand('help [command]', 'Show help for a command');
+  addSharedOptions(program);
+
+  /**
+   * Hooks the command modules use. `run` is declared below and hoisted,
+   * so it is available when a command action later calls it.
+   */
+  const deps: CommandDeps = {
+    addSharedOptions,
+    run,
+  };
+  registerSetup(program, deps);
+  registerDoctor(program, deps);
+  registerBuild(program, deps);
+  registerStack(program, deps);
+  registerLocalnet(program, deps);
+  registerOpen(program, deps);
+  registerConsole(program, deps);
+  registerDemo(program, deps);
+  registerTest(program, deps);
+  registerDev(program, deps);
+  registerVersions(program, deps);
+  registerVendor(program, deps);
+
+  return program;
+
+  /**
+   * Build the context for `command` and run `fn`.
+   * A non-zero status becomes an `ExitError`, so `runCli` does not report success.
+   */
+  async function run(
+    command: Command,
+    fn: (ctx: CommandContext) => Promise<number>,
+  ): Promise<void> {
+    exitUnless(await fn(commandContext(command)));
+  }
+
+  /**
+   * Context for one action. `--dry-run` and `--project` are read from both sides of the command name.
+   */
+  function commandContext(command: Command): CommandContext {
+    const flags = mergedFlags(command);
+    const dryRun = flags.dryRun === true;
+    return {
+      io,
+      env: options?.env ?? process.env,
+      cwd: options?.cwd ?? process.cwd(),
+      cliDir: options?.cliDir ?? cliDir,
+      dryRun,
+      ...(flags.project !== undefined ? { project: flags.project } : {}),
+      runner: selectRunner(dryRun, options?.runner),
+      ...(options?.fetch !== undefined ? { fetch: options.fetch } : {}),
+    };
+  }
+}
+
+/**
+ * Add `--dry-run` and `--project` to a command.
+ * The root command and each subcommand both get them, so the flags work on either side of the command name.
+ */
+function addSharedOptions(command: Command): Command {
+  return command
+    .option('--dry-run', 'Print what would change, without writing files')
+    .option(
+      '--project <dir>',
+      'Quickstart directory. Default: search upwards from the current directory',
+    );
+}
+
+/**
+ * Combine parent and subcommand copies of the shared flags.
+ * A value on the subcommand wins. An unset subcommand flag keeps the parent value.
+ */
+function mergedFlags(command: Command): SharedFlags {
+  const local = command.opts<SharedFlags>();
+  /**
+   * Flags from every ancestor, nearest first.
+   * A nested command such as `test integration` has the group and the root above it.
+   */
+  const ancestors: SharedFlags[] = [];
+  let parent = command.parent;
+  while (parent) {
+    ancestors.push(parent.opts<SharedFlags>());
+    parent = parent.parent;
+  }
+  return {
+    dryRun: local.dryRun === true || ancestors.some((flags) => flags.dryRun === true),
+    project: local.project ?? ancestors.find((flags) => flags.project !== undefined)?.project,
+  };
+}
+
+/**
+ * Write a Commander usage error and return 2. Commander has already written help and version,
+ * which return 0. An unknown command also prints the top-level help.
+ */
+function writeUsageError(program: Command, error: CommanderError, io: PromptIo): number {
+  if (
+    error.code === 'commander.version' ||
+    error.code === 'commander.helpDisplayed' ||
+    error.code === 'commander.help'
+  ) {
+    return 0;
+  }
+  io.note(`${bad(error.message)}\n`);
+  if (error.code === 'commander.unknownCommand') {
+    io.note('\n');
+    program.outputHelp();
+  }
+  return 2;
+}

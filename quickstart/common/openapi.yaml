@@ -12,6 +12,7 @@ tags:
   - name: App Installs Requests
   - name: Licenses
   - name: licenses Renewal Requests
+  - name: Rewards
 
 paths:
   /feature-flags:
@@ -184,6 +185,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AppInstall'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -210,6 +213,8 @@ paths:
       responses:
         '204':
           description: AppInstallRequest rejected
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -260,6 +265,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AppInstallCreateLicenseResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -287,6 +294,8 @@ paths:
       responses:
         '204':
           description: AppInstall canceled
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -333,14 +342,20 @@ paths:
       responses:
         '201':
           description: Renewal offer/payment request created
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+        '504':
+          $ref: '#/components/responses/OutcomeUnknown'
 
   /licenses/{contractId}:complete-renewal:
     post:
@@ -364,14 +379,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LicenseRenewalResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+        '504':
+          $ref: '#/components/responses/OutcomeUnknown'
 
   /licenses/{contractId}:expire:
     post:
@@ -396,8 +417,12 @@ paths:
               schema:
                 type: string
                 nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -414,14 +439,49 @@ paths:
       responses:
         '204':
           description: LicenseRenewalRequest withdrawn
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+        '504':
+          $ref: '#/components/responses/OutcomeUnknown'
+
+  /rewards:
+    get:
+      tags: [Rewards]
+      summary: Get the App Provider's Featured App Rewards
+      description: >
+        Featured status, the licensing transactions of the last 30 minutes with the traffic each one
+        counted for the App Provider, and the rounds that traffic fell in. Only the App Provider can read it.
+        The TypeScript backend serves it. The Java backend does not, and answers 404.
+      operationId: getAppRewards
+      responses:
+        '200':
+          description: The App Provider's rewards
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppRewards'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The backend has no Scan URL, so it cannot read rewards
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   parameters:
@@ -479,6 +539,12 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     InternalError:
       description: An internal server error occurred
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    OutcomeUnknown:
+      description: The command may still take effect. Refresh before retrying.
       content:
         application/problem+json:
           schema:
@@ -640,6 +706,8 @@ components:
           type: integer
         licenseNum:
           type: integer
+          nullable: true
+          description: Legacy field. Installation responses return null.
 
     AppInstallCreateLicenseRequest:
       type: object
@@ -654,6 +722,7 @@ components:
       properties:
         installId:
           type: string
+          description: Contract ID of the installation supplied in the request.
         licenseId:
           type: string
 
@@ -679,6 +748,7 @@ components:
         - user
         - params
         - expiresAt
+        - uuid
         - licenseNum
         - isExpired
       properties:
@@ -693,6 +763,9 @@ components:
         expiresAt:
           type: string
           format: date-time
+        uuid:
+          type: string
+          description: Stable identifier of the license across renewals.
         licenseNum:
           type: integer
         isExpired:
@@ -716,22 +789,20 @@ components:
       required:
         - licenseFeeCc
         - licenseExtensionDuration
-        - prepareUntilDuration
         - settleBeforeDuration
         - description
       properties:
         licenseFeeCc:
           type: number
+          minimum: 0
+          exclusiveMinimum: true
           description: License fee amount
         licenseExtensionDuration:
           type: string
-          description: "ISO-8601 duration specifying the requested extension period (e.g. 'P30D' for 30 days)."
-        prepareUntilDuration:
-          type: string
-          description: "ISO-8601 duration after which the allocation request will be not accepted."
+          description: "Positive ISO-8601 duration of at least one microsecond (e.g. 'P30D' for 30 days)."
         settleBeforeDuration:
           type: string
-          description: "ISO-8601 duration within which the transfer must be settled."
+          description: "ISO-8601 duration until the provider must settle the renewal fee."
         description:
           type: string
           description: Human-readable explanation of the renewal request.
@@ -748,16 +819,15 @@ components:
           - contractId
           - provider
           - user
+          - uuid
           - licenseNum
           - licenseFeeAmount
           - licenseFeeInstrument
           - licenseExtensionDuration
-          - prepareUntil
           - settleBefore
           - requestedAt
           - description
           - requestId
-          - prepareDeadlinePassed
           - settleDeadlinePassed
       properties:
         contractId:
@@ -766,6 +836,9 @@ components:
           type: string
         user:
           type: string
+        uuid:
+          type: string
+          description: Stable identifier of the license across renewals.
         licenseNum:
           type: integer
         licenseFeeAmount:
@@ -775,26 +848,20 @@ components:
         licenseExtensionDuration:
           type: string
           description: "RelTime representing how long the license should be extended."
-        prepareUntil:
-            type: string
-            format: date-time
-            description: "The time until the license renewal request can be prepared."
         settleBefore:
-            type: string
-            format: date-time
-            description: "The time before which the payment must be settled."
+          type: string
+          format: date-time
+          description: "Exclusive deadline for accepting the request and settling the renewal fee."
         requestedAt :
           type: string
           format: date-time
-          description: "The time until the license renewal request can be prepared."
+          description: "Time when the provider created the renewal request."
         description:
           type: string
         requestId:
           type: string
         allocationCid:
           type: string
-        prepareDeadlinePassed:
-          type: boolean
         settleDeadlinePassed:
           type: boolean
 
@@ -827,6 +894,93 @@ components:
           enum:
             - oauth2
             - shared-secret
+
+    AppRewards:
+      type: object
+      required: [featured, trafficBased, roundSeconds, windowMinutes, mintedCc, activity, rounds]
+      properties:
+        featured:
+          type: boolean
+          description: True when the App Provider holds a featured app right.
+        trafficBased:
+          type: boolean
+          description: True when the network pays app rewards by traffic (CIP-0104).
+        roundSeconds:
+          type: integer
+          description: Length of a mining round, in seconds.
+        windowMinutes:
+          type: integer
+          description: How far back activity and rounds go, in minutes.
+        mintedCc:
+          type: string
+          description: Canton Coin minted from the App Provider's coupons in the rounds listed, as a decimal.
+        activity:
+          type: array
+          description: Licensing transactions, newest first.
+          items:
+            $ref: '#/components/schemas/RewardActivity'
+        rounds:
+          type: array
+          description: Rounds in which the App Provider had traffic, newest first.
+          items:
+            $ref: '#/components/schemas/RewardRound'
+
+    RewardActivity:
+      type: object
+      required: [updateId, recordTime, action, submitter, role, providerBytes, totalBytes]
+      properties:
+        updateId:
+          type: string
+        recordTime:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: The licensing step, named from the App Provider's own ledger.
+        submitter:
+          type: string
+          enum: [App Provider, App User]
+        role:
+          type: string
+          enum: [submitted, confirmed, observed]
+          description: >
+            submitted: the App Provider earns for all the traffic. confirmed: it shares the traffic with the
+            other featured apps that confirm. observed: it earns nothing.
+        providerBytes:
+          type: integer
+          description: Bytes of traffic counted for the App Provider. Zero when it only observed.
+        totalBytes:
+          type: integer
+          description: Bytes of traffic the whole transaction used.
+        round:
+          type: integer
+          description: The mining round the traffic counted in. Absent when nothing counted.
+
+    RewardRound:
+      type: object
+      required: [round, status, providerBytes, licensingBytes]
+      properties:
+        round:
+          type: integer
+        status:
+          type: string
+          enum: [open, closed, coupon, minted, expired]
+          description: >
+            open: still counting traffic. closed: counting ended and no coupon exists yet. coupon: the coupon waits
+            to be minted. minted: the wallet turned it into Canton Coin. expired: the coupon expired unminted.
+        providerBytes:
+          type: integer
+          description: Bytes counted for the App Provider in this round, from every transaction.
+        licensingBytes:
+          type: integer
+          description: Bytes from licensing transactions. The rest is the validator's background traffic.
+        amountCc:
+          type: string
+          description: Canton Coin on the coupon, as a decimal. Absent until the coupon exists.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an unminted coupon expires.
 
     ErrorResponse:
       type: object

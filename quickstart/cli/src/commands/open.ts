@@ -9,7 +9,7 @@ import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside, paint } from '../lib/style.ts';
 
-/** Browser targets, in the same order as the Makefile. The key is the `qs open` argument. */
+/** Browser targets, in the order `qs open` lists them. The key is the `qs open` argument. */
 export const OPEN_TARGETS = [
   ['app', 'http://app-provider.localhost:3000'],
   ['app-user-wallet', 'http://wallet.localhost:2000'],
@@ -30,7 +30,6 @@ export type OpenName = (typeof OPEN_TARGETS)[number][0];
  * Throws when Commander did not already reject the name.
  */
 function knownOpenName(name: string): OpenName {
-  /** Match from the fixed list. A miss means the choice check was bypassed. */
   const found = OPEN_NAMES.find((item) => item === name);
   if (found === undefined) throw new Error(`Unknown UI: ${name}. Run qs open to list them.`);
   return found;
@@ -41,7 +40,6 @@ function knownOpenName(name: string): OpenName {
  * Throws when `name` is not in `OPEN_TARGETS`. The command rejects those names before this runs.
  */
 export function openTargetUrl(name: OpenName): string {
-  /** Pair for `name`. The type makes a miss a programming error. */
   const found = OPEN_TARGETS.find(([key]) => key === name);
   if (found === undefined) throw new Error(`Unknown UI: ${name}. Run qs open to list them.`);
   return found[1];
@@ -60,9 +58,7 @@ export async function runOpen(ctx: CommandContext, name?: string): Promise<numbe
     }
     return 0;
   }
-  /** URL for `name`. Commander has already limited `name` to `OPEN_NAMES`. */
   const url = openTargetUrl(knownOpenName(name));
-  /** Browser command for this platform. Null means the URL is printed instead. */
   const opener =
     process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : null;
   if (opener === null) {

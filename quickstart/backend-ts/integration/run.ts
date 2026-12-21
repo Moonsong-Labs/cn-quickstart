@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { composeArgs, composeEnv } from '../../cli/src/lib/compose';
-import { readProject } from '../../cli/src/lib/project';
+import { composeArgs, composeEnv } from '../../cli/src/lib/compose.ts';
+import { localnetCacheStale } from '../../cli/src/lib/localnet.ts';
+import { readProject } from '../../cli/src/lib/project.ts';
 
 /** Bounds how long Compose waits for LocalNet services to become ready. */
 const STARTUP_TIMEOUT_SECONDS = 600;
@@ -21,7 +22,7 @@ const COMMAND_TIMEOUT_MS = 15 * MILLISECONDS_PER_MINUTE;
 const backend = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Provides the default working directory for Quickstart commands. */
 const quickstart = resolve(backend, '..');
-/** Identifies the checkout mounted in the test container and its pinned Bun version. */
+/** Identifies the checkout mounted in the test container and its pinned Node.js version. */
 const repository = resolve(quickstart, '..');
 
 /** Retains mount paths so the runner can replace onboarding DAR bindings. */
@@ -94,12 +95,12 @@ const GROUP_POLL_INTERVAL_MS = 25;
 
 /** Carries a failed command exit code through cleanup to the integration runner exit status. */
 export class CommandError extends Error {
+  readonly code: number;
+
   /** Creates an error that preserves a command's exit code for the runner. */
-  constructor(
-    readonly code: number,
-    command: string,
-  ) {
+  constructor(code: number, command: string) {
     super(`${command} failed (exit ${code})`);
+    this.code = code;
   }
 }
 
@@ -255,17 +256,25 @@ export async function runIntegration(
   try {
     console.info('Checking Docker and stopping the current Quickstart LocalNet...');
     await run(['docker', 'info'], { capture: true });
-    if (existsSync(join(quickstart, '.env.local'))) await run(['make', 'stop']);
+    if (existsSync(join(quickstart, '.env.local'))) await run(['pnpm', 'qs', 'stop']);
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     console.info('Building licensing DAR and regenerating bindings...');
-    await run([process.execPath, 'run', '--cwd', backend, 'codegen:daml']);
+    await run(['pnpm', '--dir', backend, 'run', 'codegen:daml']);
     if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     /** Selects the test network without inheriting the developer's Compose settings. */
     const renderEnv = { ...hostEnv, DOCKER_NETWORK: project };
     /** Uses the same files and profiles as the CLI with the integration fixture as its overlay. */
     const localnet = readProject(quickstart, renderEnv, join(backend, 'integration/localnet.env'));
+    if (
+      !localnet.settings.localnetDirExplicit &&
+      (await localnetCacheStale(localnet.settings.localnetDir, localnet.settings.modulesDir))
+    ) {
+      console.info('Fetching pinned Splice LocalNet into cache...');
+      await run([process.execPath, join(quickstart, 'cli/src/main.ts'), 'vendor', 'localnet']);
+      if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
+    }
     const configuration = JSON.parse(
       await run(
         ['docker', 'compose', ...composeArgs(localnet.settings), 'config', '--format', 'json'],
@@ -343,9 +352,26 @@ export async function runIntegration(
     const userId = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_USER_ID;
     const issuer = backendEnvironment.AUTH_APP_PROVIDER_ISSUER_URL;
     const clientId = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_CLIENT_ID;
+    const webClientId = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID;
+    if (!webClientId) throw new Error('Missing AppProvider web client ID');
     const clientSecret = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_SECRET;
     if (!userId || !issuer || !clientId || !clientSecret)
       throw new Error('Missing OAuth service credentials after onboarding');
+    /** Reads the same Keycloak token that the tenant-registration onboarding script uses. */
+    const adminToken = (
+      await run(
+        compose(
+          'exec',
+          '-T',
+          'splice-onboarding',
+          'bash',
+          '-ec',
+          'DO_INIT=false; source /app/app-provider-auth.sh >/dev/null; printf "%s" "$APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN"',
+        ),
+        { capture: true },
+      )
+    ).trim();
+    if (!adminToken) throw new Error('Missing AppProvider administrator token after onboarding');
     // Reuse Quickstart's demo wallet identity, whose rights authorize the App User party.
     const appUser = JSON.parse(
       await run(
@@ -375,11 +401,16 @@ export async function runIntegration(
         return [name, value];
       }),
     );
+    /** Passes LocalNet service endpoints and onboarding credentials to the test container. */
     const tokenEnvironment = {
       ...postgresEnvironment,
       APP_USER_LEDGER_API_URL: 'http://canton:2975',
       APP_USER_WALLET_API_URL: 'http://splice:2903',
       TOKEN_REGISTRY_URL: backendEnvironment.REGISTRY_BASE_URI,
+      TOKEN_REGISTRY_ALLOW_HTTP: 'true',
+      // Scan serves the registry, as in start-ts.sh.
+      SCAN_URL: backendEnvironment.REGISTRY_BASE_URI,
+      SCAN_ALLOW_HTTP: 'true',
       APP_USER_PARTY: appUser.party,
       APP_USER_TOKEN: appUser.token,
       APP_USER_LEDGER_USER_ID: appUser.userId,
@@ -388,8 +419,10 @@ export async function runIntegration(
       LEDGER_API_ALLOW_HTTP: 'true',
       LEDGER_API_USER_ID: userId,
       APP_PROVIDER_PARTY: party,
+      APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN: adminToken,
       AUTH_APP_PROVIDER_ISSUER_URL: issuer,
       AUTH_APP_PROVIDER_BACKEND_CLIENT_ID: clientId,
+      AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: webClientId,
       AUTH_APP_PROVIDER_BACKEND_SECRET: clientSecret,
       LEDGER_OAUTH_ALLOW_HTTP: 'true',
     };
@@ -401,13 +434,8 @@ export async function runIntegration(
         .join('\n')}\n`,
       { mode: 0o600 },
     );
-    const bunVersion = (await readFile(join(repository, '.bun-version'), 'utf8')).trim();
+    const nodeVersion = (await readFile(join(repository, '.nvmrc'), 'utf8')).trim();
 
-    // Java migration comparisons require a host JDK and run through their own command.
-    const testFiles = (await readdir(join(backend, 'integration')))
-      .filter((name) => name.endsWith('.test.ts'))
-      .sort()
-      .map((name) => `./integration/${name}`);
     console.info('Running ledger tests against the provisioned participants...');
     await run([
       'docker',
@@ -424,11 +452,16 @@ export async function runIntegration(
       `type=bind,source=${repository},target=/workspace,readonly`,
       '--workdir',
       '/workspace/quickstart/backend-ts',
-      `oven/bun:${bunVersion}-slim`,
-      'bun',
-      '--no-env-file',
-      'test',
-      ...testFiles,
+      `node:${nodeVersion}-slim`,
+      'node_modules/.bin/vitest',
+      'run',
+      // The checkout is mounted read-only, so Vitest must not write its config bundle or caches.
+      '--configLoader',
+      'runner',
+      '--no-fsModuleCache',
+      '--no-cache',
+      '--project',
+      'integration',
       ...process.argv.slice(2),
     ]);
     await checkImage?.(project, credentialsFile);
@@ -490,5 +523,3 @@ export async function runIntegration(
   }
   process.exitCode = interrupted ? EXIT_CODE_INTERRUPTED : exitCode;
 }
-
-if (import.meta.main) await runIntegration();

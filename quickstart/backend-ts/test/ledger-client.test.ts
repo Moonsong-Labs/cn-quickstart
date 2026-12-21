@@ -1,28 +1,29 @@
-import { afterEach, expect, test } from 'bun:test';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { connectLedger } from '../src/integrations/ledger/connect';
+import { afterEach, expect, test } from 'vitest';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 // A simulated Ledger API keeps these tests independent of LocalNet. The SDK client is real.
-const servers: ReturnType<typeof Bun.serve>[] = [];
+const servers: TestServer[] = [];
 
 const accessTokenProvider = {
   getAccessToken: async () => 'test-token',
   getAuthContext: async () => ({ userId: 'test-backend', accessToken: 'test-token' }),
 };
 
-function serve(fetch: (request: Request) => Response) {
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch });
+async function serve(fetch: (request: Request) => Response) {
+  const server = await startServer({ fetch });
   servers.push(server);
   return server;
 }
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
 test('Initializes the Ledger API client with authentication', async () => {
   const requests: { url: string; method: string; authorization: string | null }[] = [];
-  const server = serve((request) => {
+  const server = await serve((request) => {
     requests.push({
       url: request.url,
       method: request.method,
@@ -40,7 +41,7 @@ test('Initializes the Ledger API client with authentication', async () => {
 });
 
 test('Rejects initialization when the ledger rejects authentication', async () => {
-  const server = serve(() => Response.json({ message: 'Unauthorized' }, { status: 401 }));
+  const server = await serve(() => Response.json({ message: 'Unauthorized' }, { status: 401 }));
 
   await expect(createLedgerClient({ baseUrl: server.url, accessTokenProvider })).rejects.toThrow(
     'Failed to initialize Ledger API client',
@@ -50,7 +51,7 @@ test('Rejects initialization when the ledger rejects authentication', async () =
 test('Preserves token acquisition failures without contacting the ledger', async () => {
   const failure = new Error('Token provider unavailable');
   let requestCount = 0;
-  const server = serve(() => {
+  const server = await serve(() => {
     requestCount += 1;
     return Response.json({ version: '3.5.2' });
   });
@@ -71,9 +72,9 @@ test('Preserves token acquisition failures without contacting the ledger', async
 });
 
 test('Rejects initialization when the connection fails', async () => {
-  const server = serve(() => Response.json({ version: '3.5.2' }));
+  const server = await serve(() => Response.json({ version: '3.5.2' }));
   const baseUrl = server.url;
-  await server.stop(true);
+  await server.stop();
 
   await expect(createLedgerClient({ baseUrl, accessTokenProvider })).rejects.toThrow(
     'Failed to initialize Ledger API client',
@@ -82,7 +83,7 @@ test('Rejects initialization when the connection fails', async () => {
 
 test('Connects using the onboarding token without requiring an App Provider party', async () => {
   const authorizations: (string | null)[] = [];
-  const server = serve((request) => {
+  const server = await serve((request) => {
     authorizations.push(request.headers.get('authorization'));
     return Response.json({ version: '3.5.2' });
   });
@@ -100,7 +101,7 @@ test('Connects using the onboarding token without requiring an App Provider part
 
 test('Missing onboarding token prevents connecting to the ledger', async () => {
   let requestCount = 0;
-  const server = serve(() => {
+  const server = await serve(() => {
     requestCount += 1;
     return Response.json({ version: '3.5.2' });
   });

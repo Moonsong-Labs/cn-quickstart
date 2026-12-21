@@ -3,7 +3,7 @@
 
 import type { Command } from 'commander';
 import { Argument } from 'commander';
-import { compose } from '../lib/compose.ts';
+import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild } from '../lib/dpm.ts';
@@ -18,10 +18,10 @@ import { runSetup } from './setup.ts';
 export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
 
 /**
- * Require a party hint before a full build, matching `make build`.
+ * Require a party hint before a full build.
  * A terminal with no hint runs `setup`. A pipe fails instead of waiting for input.
  * `--dry-run` does not prompt and does not write `.env.local`.
- * After a real setup, a still-empty hint fails with the Makefile's message.
+ * After a real setup, a still-empty hint fails and asks the user to try again.
  */
 export async function ensurePartyHint(ctx: CommandContext, project: Project): Promise<Project> {
   if (project.hasEnvLocal && project.settings.partyHint) return project;
@@ -49,36 +49,44 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
 }
 
 /**
- * Install dependencies and build the frontend from the workspace root Bun walks up to.
+ * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  /** Shared environment for both Bun invocations. */
   const env = definedEnv(ctx.env);
-  /** Frozen install. A failure stops the build before Vite runs. */
-  const install = await loggedRun(ctx.io, ctx.runner, ['bun', 'install', '--frozen-lockfile'], {
+  const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
     env,
   });
   if (install !== 0) return install;
-  return loggedRun(ctx.io, ctx.runner, ['bun', 'run', '--filter', 'frontend', 'build'], {
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'build'], {
     cwd: dir,
     env,
   });
 }
 
 /**
- * Build the backend distribution.
- * `skipDamlCompile` excludes `:daml:compileDaml` so a full build does not run `dpm` twice.
+ * Build the selected backend.
+ * Java runs Gradle; `skipDamlCompile` stops Gradle compiling Daml again after a full build.
+ * TypeScript builds the `backend-service` image, which compiles Daml and generates the bindings
+ * itself, so restarting the backend runs the new code. That needs `.env.local` (not for
+ * `--dry-run`) and Docker, and ignores `skipDamlCompile`.
  */
 async function buildBackend(
   ctx: CommandContext,
-  dir: string,
+  project: Project,
   skipDamlCompile: boolean,
 ): Promise<number> {
-  /** Gradle command. The exclusion is only used after `dpmBuild` has already produced the DARs. */
+  if (project.settings.backend === 'ts') {
+    if (!ctx.dryRun) requireEnvLocal(project);
+    /** Docker preflight. Skipped for `--dry-run`. */
+    const docker = await ensureDocker(ctx);
+    if (docker !== 0) return docker;
+    return composeFetched(ctx, project, ['build', 'backend-service']);
+  }
+
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: dir, env: definedEnv(ctx.env) });
+  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
 }
 
 /**
@@ -91,13 +99,11 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
   let project = projectFromContext(ctx);
   if (target === undefined) project = await ensurePartyHint(ctx, project);
 
-  /** Steps still to run. A single target is a one-element list. */
   const targets: BuildTarget[] =
     target === undefined ? ['frontend', 'daml', 'backend', 'images'] : [target];
 
   for (const piece of targets) {
     if (piece === 'frontend') {
-      /** Frontend status. Non-zero skips the later pieces. */
       const status = await step(ctx.io, 'Building frontend', 'Frontend built', () =>
         buildFrontend(ctx, project.dir),
       );
@@ -111,7 +117,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
     }
     if (piece === 'backend') {
       const status = await step(ctx.io, 'Building backend', 'Backend built', () =>
-        buildBackend(ctx, project.dir, target === undefined),
+        buildBackend(ctx, project, target === undefined),
       );
       if (status !== 0) return status;
     }
@@ -121,7 +127,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
       const docker = await ensureDocker(ctx);
       if (docker !== 0) return docker;
       const status = await step(ctx.io, 'Building images', 'Images built', () =>
-        compose(ctx, project, ['build']),
+        composeFetched(ctx, project, ['build']),
       );
       if (status !== 0) return status;
     }

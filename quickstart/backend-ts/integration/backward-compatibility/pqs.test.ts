@@ -1,21 +1,25 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
-import { AllocationRequest } from '../../build/generated-daml-bindings/splice-api-token-allocation-request-v1-1.0.0/lib/Splice/Api/Token/AllocationRequestV1/module';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import {
+  AllocationRequest,
+  AllocationRequestView,
+} from '../../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import {
   AppInstall,
   AppInstallRequest,
   License,
   LicenseRenewalRequest,
-} from '../../src/daml/licensing';
-import { findActiveById, listActive } from '../../src/integrations/pqs/contracts';
-import { findActiveLicenses } from '../../src/modules/licenses';
-import { run } from '../run';
-import { incompatibleAllocations, seedFixtures } from './fixtures';
+} from '../../src/daml/licensing.ts';
+import { findActiveById, listActive } from '../../src/integrations/pqs/contracts.ts';
+import { findActiveLicenses } from '../../src/modules/licenses/index.ts';
+import { run } from '../run.ts';
+import { seedFixtures } from './fixtures.ts';
 
 interface WireContract {
   contractId: string;
@@ -90,7 +94,7 @@ beforeAll(async () => {
     })) !== 'healthy\n'
   ) {
     if (Date.now() >= deadline) throw new Error('Parity PostgreSQL did not become healthy');
-    await Bun.sleep(250);
+    await sleep(250);
   }
   const address = (await run(['docker', 'port', container, '5432/tcp'], { capture: true })).trim();
   const port = Number(address.split(':').at(-1));
@@ -141,17 +145,24 @@ beforeAll(async () => {
     },
   });
   java = JSON.parse(await readFile(output, 'utf8')) as Snapshot;
-  const lookups = {
+  const lookups: Snapshot['lookups'] = {
     install: await findActiveById(pool, AppInstall, 'install-active'),
     request: await findActiveById(pool, AppInstallRequest, 'request-active'),
     license: await findActiveById(pool, License, 'license-common'),
     renewal: await findActiveById(pool, LicenseRenewalRequest, 'renewal-common'),
-    allocationRequest: await findActiveById(pool, AllocationRequest, 'renewal-common'),
+    allocationRequest: undefined,
     missing: await findActiveById(pool, License, 'missing'),
     archived: await findActiveById(pool, License, 'license-archived'),
     wrongTemplate: await findActiveById(pool, License, 'request-active'),
     blank: await findActiveById(pool, License, ''),
   };
+  const interfaceContract = await findActiveById(pool, AllocationRequest, 'renewal-common');
+  lookups.allocationRequest = interfaceContract
+    ? {
+        contractId: interfaceContract.contractId,
+        payload: AllocationRequestView.encode(interfaceContract.payload),
+      }
+    : undefined;
   typescript = {
     installs: await listActive(pool, AppInstall),
     requests: await listActive(pool, AppInstallRequest),
@@ -190,7 +201,14 @@ function payloadValue(value: unknown, key = ''): unknown {
     );
   if (typeof value !== 'string') return value;
   if (
-    ['expiresAt', 'requestedAt', 'prepareUntil', 'settleBefore', 'allocateBefore'].includes(key)
+    [
+      'createdAt',
+      'expiresAt',
+      'requestedAt',
+      'settleAt',
+      'settleBefore',
+      'settlementDeadline',
+    ].includes(key)
   ) {
     const subMillis = (value.match(/\.(\d+)(?:Z|[+-]\d{2}:\d{2})$/)?.[1] ?? '')
       .padEnd(6, '0')
@@ -281,8 +299,8 @@ test.each(['common-provider', 'common-user', 'same-party', 'outsider'])(
       expect(common?.renewals.map((v) => [v.renewal.contractId, v.allocationCid])).toEqual([
         ['renewal-common', 'allocation-common-1'],
         ['renewal-common', 'allocation-common-2'],
-        ['renewal-duplicate-1', 'allocation-duplicate'],
-        ['renewal-duplicate-2', 'allocation-duplicate'],
+        ['renewal-duplicate-1', 'allocation-duplicate-1'],
+        ['renewal-duplicate-2', 'allocation-duplicate-2'],
         ['renewal-no-allocation', undefined],
       ]);
       expect(
@@ -292,10 +310,23 @@ test.each(['common-provider', 'common-user', 'same-party', 'outsider'])(
   },
 );
 
-test('TS intentionally excludes the other provider renewal that Java associates by user and license number', () => {
-  expect(java.licenses['provider-a'][0].renewals.map((v) => v.renewal.contractId)).toEqual([
-    'renewal-provider-b',
+test('matches allocations to sibling renewals by settlement contract ID', () => {
+  const strictRenewals = typescript.licenses['common-provider']
+    .find((value) => value.license.contractId === 'license-common')
+    ?.renewals.filter(({ renewal }) => renewal.contractId.startsWith('renewal-duplicate-'))
+    .map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]);
+  expect(strictRenewals).toEqual([
+    ['renewal-duplicate-1', 'allocation-duplicate-1'],
+    ['renewal-duplicate-2', 'allocation-duplicate-2'],
   ]);
+  expect(strictRenewals?.flat()).not.toContain('allocation-duplicate-wrong-reference');
+  expect(licenses(java.licenses['common-provider'])).toEqual(
+    licenses(typescript.licenses['common-provider']),
+  );
+});
+
+test('Both backends scope renewals to the license provider', () => {
+  expect(java.licenses['provider-a'][0].renewals).toEqual([]);
   expect(typescript.licenses['provider-a'][0].renewals).toEqual([]);
   expect(licenses(typescript.licenses['provider-b'])).toEqual(
     licenses(java.licenses['provider-b']),
@@ -305,19 +336,12 @@ test('TS intentionally excludes the other provider renewal that Java associates 
   ]);
 });
 
-test('TS intentionally rejects incompatible allocations that pass the Java reference and sender checks', () => {
+test('Java and TS reject allocations that do not match the V2 request view or admin signatory', () => {
   expect(typescript.licenses['strict-provider'][0].renewals.map((v) => v.allocationCid)).toEqual([
     'allocation-valid',
   ]);
   const javaIds = java.licenses['strict-provider'][0].renewals.map((v) => v.allocationCid).sort();
-  expect(javaIds).toEqual(
-    [
-      'allocation-valid',
-      ...incompatibleAllocations
-        .filter(([name]) => name !== 'reference-id' && name !== 'sender')
-        .map(([name]) => `allocation-wrong-${name}`),
-    ].sort(),
-  );
+  expect(javaIds).toEqual(['allocation-valid']);
 });
 
 test('Java and TS reject an invalid renewal payload instead of returning a missing contract', async () => {

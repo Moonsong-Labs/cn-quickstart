@@ -1,20 +1,35 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { runCli } from '../src/cli.ts';
 import { readSdkLine, rewriteSdkVersion, runVersionsSync } from '../src/commands/versions.ts';
 import type { CommandContext } from '../src/lib/context.ts';
-import { runCli } from '../src/main.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import {
+  projectCleaner,
+  TEST_LOCALNET_REPO,
+  TEST_LOCALNET_SHA,
+  tempProject,
+} from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. */
 const cleaner = projectCleaner();
 
 afterEach(() => cleaner.cleanup());
+
+/** Full commit SHA returned by stubbed `git ls-remote` for a bumped Splice release tag. */
+const BUMPED_SHA = 'de3724016885ba7c88cb8bf8b94c47682386b5f5';
+
+/** Annotated tag object SHA used to verify `^{}` dereferencing. */
+const TAG_OBJECT_SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+/** Scripted `git ls-remote` output for lightweight tag `version`. */
+function lsRemoteTag(version: string, sha = BUMPED_SHA): { stdout: string } {
+  return { stdout: `${sha}\trefs/tags/${version}\n` };
+}
 
 /** Info document for a network whose current synchronizer is `version`. */
 function info(version: string): string {
@@ -29,7 +44,6 @@ function info(version: string): string {
  */
 function fetchVersions(version: string, yaml = 'sdk-version: 3.5.2\n') {
   return async (input: string | URL | Request) => {
-    /** Requested URL. */
     const url = String(input);
     if (url.endsWith('/info')) {
       return { ok: true, json: async () => JSON.parse(info(version)), text: async () => '' };
@@ -56,6 +70,32 @@ describe('rewriteSdkVersion', () => {
 });
 
 describe('runVersionsSync', () => {
+  test('repairs an invalid localnet commit in links.csv on a Splice bump', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
+    /** Short commit typed by hand. Reading settings must not stop the command that fixes it. */
+    await writeFile(
+      join(dir, 'links.csv'),
+      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
+    );
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
+      fetch: fetchVersions('0.9.3'),
+    };
+    expect(
+      await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+    ).toBe(0);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(
+      `${TEST_LOCALNET_REPO},${BUMPED_SHA},cluster/compose/localnet,.cache\n`,
+    );
+  });
+
   test('rewrites manifests when the answer is yes, and leaves the proto pin', async () => {
     const dir = await tempProject(cleaner.dirs);
     await writeFile(
@@ -67,8 +107,7 @@ describe('runVersionsSync', () => {
     await writeFile(join(dir, 'daml', 'licensing', '.daml', 'daml.yaml'), 'sdk-version: 9\n');
     await writeFile(join(dir, 'daml', 'other', 'daml.yaml'), 'sdk-version: 1.0.0\nname: other\n');
     const io = scriptedIo(['y']);
-    const fake = fakeRunner();
-    /** Context with a stubbed fetch and no git calls expected. */
+    const fake = fakeRunner([lsRemoteTag('0.9.3')]);
     const context: CommandContext = {
       io: io.io,
       env: {},
@@ -94,6 +133,9 @@ describe('runVersionsSync', () => {
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(
       'SPLICE_VERSION=0.9.3\nDOCKER_NETWORK=quickstart\nDAML_RUNTIME_VERSION=3.5.14\n',
     );
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toContain(
+      `${TEST_LOCALNET_REPO},${BUMPED_SHA},cluster/compose/localnet,.cache`,
+    );
     expect(io.output()).toContain('Update sdk-version to 3.5.2 in daml.yaml');
     expect(io.output()).toContain('(y/N)');
     expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.5.2');
@@ -101,8 +143,105 @@ describe('runVersionsSync', () => {
     expect(io.noted()).not.toContain('Left sdk-version unchanged');
     expect(io.noted()).toContain('DAML_RUNTIME_VERSION stays 3.5.14');
     expect(io.noted()).toContain('migration 4');
-    expect(io.noted()).toContain('Run qs vendor localnet');
-    expect(fake.calls).toEqual([]);
+    expect(io.noted()).toContain(`links.csv: localnet ${TEST_LOCALNET_SHA} -> ${BUMPED_SHA}`);
+    expect(io.noted()).not.toContain('Run qs vendor localnet');
+    expect(fake.calls.map((call) => call.cmd)).toEqual([
+      ['git', 'ls-remote', '--tags', TEST_LOCALNET_REPO, 'refs/tags/0.9.3', 'refs/tags/0.9.3^{}'],
+    ]);
+  });
+
+  test('prefers the dereferenced commit SHA for an annotated Splice tag', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    const fake = fakeRunner([
+      {
+        stdout: `${TAG_OBJECT_SHA}\trefs/tags/0.11.0\n${BUMPED_SHA}\trefs/tags/0.11.0^{}\n`,
+      },
+    ]);
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fake.runner,
+      fetch: fetchVersions('0.11.0'),
+    };
+    expect(
+      await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+    ).toBe(0);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toContain(BUMPED_SHA);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).not.toContain(TAG_OBJECT_SHA);
+  });
+
+  test('fails without writing any files when the bumped Splice tag cannot be resolved', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    const envBefore = await readFile(join(dir, '.env'), 'utf8');
+    const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([{ stdout: '' }]).runner,
+      fetch: fetchVersions('0.11.0'),
+    };
+    await expect(
+      runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+    ).rejects.toThrow("Could not find Splice tag '0.11.0'");
+    expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
+  });
+
+  test('leaves SPLICE_VERSION and links.csv unchanged when writing links.csv fails', async () => {
+    /** Temporary checkout whose directory is made read-only so atomic replacement fails. */
+    const dir = await tempProject(cleaner.dirs);
+    const envBefore = await readFile(join(dir, '.env'), 'utf8');
+    const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
+    await chmod(dir, 0o555);
+    try {
+      const context: CommandContext = {
+        io: scriptedIo([]).io,
+        env: {},
+        cwd: dir,
+        cliDir: dir,
+        dryRun: false,
+        project: dir,
+        runner: fakeRunner([lsRemoteTag('0.11.0')]).runner,
+        fetch: fetchVersions('0.11.0'),
+      };
+      await expect(
+        runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+      ).rejects.toThrow();
+      expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
+      expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
+    } finally {
+      await chmod(dir, 0o755);
+    }
+  });
+
+  test('updates links.csv when SPLICE_VERSION in env already matches the published version', async () => {
+    /** Temporary checkout whose `.env` still holds an older Splice version. */
+    const dir = await tempProject(cleaner.dirs);
+    await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
+    const fake = fakeRunner([lsRemoteTag('0.9.3')]);
+    /** Context whose shell environment overrides `SPLICE_VERSION` to the target release. */
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: { SPLICE_VERSION: '0.9.3' },
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fake.runner,
+      fetch: fetchVersions('0.9.3'),
+    };
+    expect(
+      await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: false }),
+    ).toBe(0);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toContain(BUMPED_SHA);
   });
 
   test('a yes updates only manifests whose sdk-version differs', async () => {
@@ -120,7 +259,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
@@ -146,7 +285,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
@@ -172,7 +311,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
@@ -202,7 +341,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
@@ -228,6 +367,7 @@ describe('runVersionsSync', () => {
     const code = await runCli(['versions', 'sync', '--project', dir], io.io, {
       cwd: dir,
       env: {},
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     });
     expect(code).toBe(0);
@@ -241,10 +381,10 @@ describe('runVersionsSync', () => {
 
   test('dry-run fetches and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Manifest before the command. */
     const before = await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8');
     /** Env file before the command. A dry run must not apply the fetched Splice pin either. */
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
+    const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     const io = scriptedIo(['y']);
     const context: CommandContext = {
       io: io.io,
@@ -253,7 +393,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: true,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
@@ -261,10 +401,12 @@ describe('runVersionsSync', () => {
     ).toBe(0);
     expect(await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8')).toBe(before);
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
+    expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
     expect(io.output()).toContain('Update sdk-version to 3.5.2 in daml.yaml');
     expect(io.output()).toContain('(y/N)');
     expect(io.noted()).toContain('sdk-version 3.7.1 -> 3.5.2');
     expect(io.noted()).toContain('.env: SPLICE_VERSION -> 0.9.3');
+    expect(io.noted()).toContain(`links.csv: localnet ${TEST_LOCALNET_SHA} -> ${BUMPED_SHA}`);
     expect(io.noted()).not.toContain('Left sdk-version unchanged');
     expect(io.noted()).toContain('Would tag splice-0.9.3');
     expect(io.noted()).toContain('Would copy DARs');
@@ -273,7 +415,7 @@ describe('runVersionsSync', () => {
 
   test('refuses an existing tag unless --force', async () => {
     const dir = await tempProject(cleaner.dirs);
-    const existing = fakeRunner([{ code: 0 }]);
+    const existing = fakeRunner([lsRemoteTag('0.8.4'), { code: 0 }]);
     const io = scriptedIo([]);
     /** Context whose tag lookup succeeds, so the tag is already there. */
     const context: CommandContext = {
@@ -298,6 +440,7 @@ describe('runVersionsSync', () => {
 
   test('--force deletes the tag and creates it again', async () => {
     const dir = await tempProject(cleaner.dirs);
+    await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
     const fake = fakeRunner([{ code: 0 }]);
     const context: CommandContext = {
       io: scriptedIo([]).io,
@@ -330,7 +473,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     expect(
@@ -343,7 +486,6 @@ describe('runVersionsSync', () => {
 
   test('rejects a version that is not a plain version and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Env file before a bad payload. It must be unchanged. */
     const before = await readFile(join(dir, '.env'), 'utf8');
     const context: CommandContext = {
       io: scriptedIo([]).io,
@@ -363,7 +505,6 @@ describe('runVersionsSync', () => {
 
   test('rejects an SDK version that is not a plain version and writes nothing', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Manifest before a bad SDK line. It must be unchanged. */
     const manifest = join(dir, 'daml', 'licensing', 'daml.yaml');
     const before = await readFile(manifest, 'utf8');
     const context: CommandContext = {
@@ -385,7 +526,6 @@ describe('runVersionsSync', () => {
   test('does not write when --copy has no sibling checkout', async () => {
     /** Nested so `../../splice` stays inside this test's temp root. */
     const dir = await tempProject(cleaner.dirs, undefined, true);
-    /** Env file before the refused copy. The version fetch must not land. */
     const before = await readFile(join(dir, '.env'), 'utf8');
     /** Captured prompts. A missing sibling must be reported before any question. */
     const io = scriptedIo([]);
@@ -396,7 +536,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     await expect(
@@ -409,7 +549,6 @@ describe('runVersionsSync', () => {
   test('does not write when the sibling checkout has no daml/dars', async () => {
     /** Nested so `../../splice` stays inside this test's temp root. */
     const dir = await tempProject(cleaner.dirs, undefined, true);
-    /** Env file before the refused copy. The version fetch must not land. */
     const before = await readFile(join(dir, '.env'), 'utf8');
     /** Same path `assertSiblingSplice` checks: two directories above `quickstart/`. */
     const sibling = join(dir, '..', '..', 'splice');
@@ -421,7 +560,7 @@ describe('runVersionsSync', () => {
       cliDir: dir,
       dryRun: false,
       project: dir,
-      runner: fakeRunner().runner,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
       fetch: fetchVersions('0.9.3'),
     };
     await expect(
@@ -430,10 +569,37 @@ describe('runVersionsSync', () => {
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(before);
   });
 
+  test('updates only vendored DARs from a sibling checkout', async () => {
+    const dir = await tempProject(cleaner.dirs, undefined, true);
+    const source = join(dir, '..', '..', 'splice', 'daml', 'dars');
+    const target = join(dir, 'daml', 'dars');
+    await mkdir(source, { recursive: true });
+    await mkdir(target, { recursive: true });
+    await writeFile(join(source, 'vendored.dar'), 'new');
+    await writeFile(join(source, 'unused.dar'), 'unused');
+    await writeFile(join(target, 'vendored.dar'), 'old');
+    /** Context with a scripted tag lookup so the Splice bump updates `links.csv` before copying DARs. */
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: false,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
+      fetch: fetchVersions('0.9.3'),
+    };
+    expect(
+      await runVersionsSync(context, { network: 'dev', tag: false, force: false, copy: true }),
+    ).toBe(0);
+    expect(await readFile(join(target, 'vendored.dar'), 'utf8')).toBe('new');
+    await expect(readFile(join(target, 'unused.dar'))).rejects.toThrow('ENOENT');
+  });
+
   test('refuses to tag a dirty tree after the rewrite', async () => {
     const dir = await tempProject(cleaner.dirs);
-    /** Tag is absent, then the working tree is dirty, so no `git tag` runs. */
-    const fake = fakeRunner([{ code: 1 }, { stdout: ' M .env\n' }]);
+    /** Tag commit lookup succeeds, tag is absent, then the working tree is dirty, so no `git tag` runs. */
+    const fake = fakeRunner([lsRemoteTag('0.9.3'), { code: 1 }, { stdout: ' M .env\n' }]);
     const context: CommandContext = {
       io: scriptedIo([]).io,
       env: {},

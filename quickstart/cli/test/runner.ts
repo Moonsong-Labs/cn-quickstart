@@ -3,9 +3,8 @@
 
 import type { Runner } from '../src/lib/exec.ts';
 
-/** A background child that has already finished. `stop` does nothing. */
 function finishedChild(): ReturnType<Runner['background']> {
-  return { stop() {}, exited: Promise.resolve(0) };
+  return Promise.resolve({ stop() {} });
 }
 
 /** One recorded spawn, in the order the command issued it. */
@@ -20,11 +19,8 @@ export type Call = {
 
 /** A scripted `capture` result. Omitted fields are an empty string or status 0. */
 type Scripted = {
-  /** Exit status. Defaults to 0. */
   code?: number;
-  /** Standard output. */
   stdout?: string;
-  /** Standard error. */
   stderr?: string;
 };
 
@@ -41,9 +37,7 @@ export function fakeRunner(
   /** Every `run`, `capture`, `lines`, and `background`, in call order. */
   calls: Call[];
 } {
-  /** Recorded calls. */
   const calls: Call[] = [];
-  /** Next scripted capture. `run` does not consume these. */
   let captureAt = 0;
   return {
     calls,
@@ -54,7 +48,6 @@ export function fakeRunner(
       },
       capture(cmd, opts) {
         calls.push({ cmd, cwd: opts.cwd, ...(opts.env !== undefined ? { env: opts.env } : {}) });
-        /** Reply for this capture, or an empty success when the script has run out. */
         const next = script[captureAt] ?? {};
         captureAt += 1;
         return Promise.resolve({

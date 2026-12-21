@@ -1,18 +1,19 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runCli } from '../src/main.ts';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, test } from 'vitest';
+import { runCli } from '../src/cli.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
-/** Temp checkouts for this file. `afterEach` deletes every entry. */
 const cleaner = projectCleaner();
 
-/** Delete every temp checkout from this file, including ones a failed test left behind. */
 afterEach(() => cleaner.cleanup());
 
 describe('runCli', () => {
@@ -42,14 +43,14 @@ describe('runCli', () => {
   test('an unknown command exits 2', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['nope'], io.io)).toBe(2);
-    expect(io.noted()).toContain('Unknown command: nope');
+    expect(io.noted()).toContain("unknown command 'nope'");
     expect(io.output()).toContain('setup');
   });
 
   test('a setup flag without the setup command exits 2', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--auth-mode', 'oauth2'], io.io)).toBe(2);
-    expect(io.noted()).toContain('--auth-mode is only valid with setup.');
+    expect(io.noted()).toContain("unknown option '--auth-mode'");
     expect(io.output()).toBe('');
   });
 
@@ -83,31 +84,42 @@ describe('runCli', () => {
 
   test('piped answers are all read', async () => {
     const dir = await tempProject(cleaner.dirs);
-    const proc = Bun.spawn({
-      cmd: [
-        'bun',
-        '--no-env-file',
-        new URL('../src/main.ts', import.meta.url).pathname,
-        'setup',
-        '--project',
-        dir,
-      ],
-      env: { ...process.env, USER: '', USERNAME: '' },
-      stdin: new Blob(['n\nApp-User-1\nn\n']),
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
+    const { stdout, stderr, status } = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
+      {
+        env: { ...process.env, USER: '', USERNAME: '' },
+        input: 'n\nApp-User-1\nn\n',
+        encoding: 'utf8',
+        // spawnSync blocks the worker, so Vitest's own test timeout cannot stop a hung qs.
+        timeout: 5_000,
+      },
+    );
     expect(stderr).toBe('');
-    expect(code).toBe(0);
+    expect(status).toBe(0);
     expect(stdout).toContain('Wrote .env.local');
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
       'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\nTEST_MODE=off',
     );
+  });
+
+  test('piped answers end qs while the pipe stays open', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    /** qs on a stdin pipe that stays open. The abort signal stops a qs that waits for the pipe to close. */
+    const qs = spawn(
+      process.execPath,
+      [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
+      {
+        env: { ...process.env, USER: '', USERNAME: '' },
+        stdio: ['pipe', 'ignore', 'ignore'],
+        signal: AbortSignal.timeout(4_000),
+      },
+    );
+    qs.stdin.write('n\nApp-User-1\nn\n');
+    /** Exit code. `once` rejects with an AbortError when qs is still running at the timeout. */
+    const [status] = await once(qs, 'exit');
+    qs.stdin.destroy();
+    expect(status).toBe(0);
   });
 
   test('shared flags before the command name reach setup', async () => {
@@ -194,9 +206,16 @@ describe('runCli', () => {
       { cwd: dir, runner: fake.runner },
     );
     expect(code).toBe(0);
-    /** Playwright invocation. Earlier calls are the Docker probe, rm, and bun install. */
+    /** Playwright invocation. Earlier calls are the Docker probe, rm, and pnpm install. */
     const playwright = fake.calls.at(-1);
-    expect(playwright?.cmd).toEqual(['bunx', 'playwright', 'test', '--project', 'chromium']);
+    expect(playwright?.cmd).toEqual([
+      'pnpm',
+      'exec',
+      'playwright',
+      'test',
+      '--project',
+      'chromium',
+    ]);
     expect(playwright?.cwd).toBe(join(dir, 'integration-test'));
   });
 

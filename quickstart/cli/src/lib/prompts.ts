@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { createInterface } from 'node:readline';
+import { createInterface, type Interface } from 'node:readline';
 import { askMark, bad, paint, warn } from './style.ts';
 
 /**
@@ -27,7 +27,6 @@ export type PromptIo = {
  * Stops the CLI instead of looping, which the old Gradle task did on EOF.
  */
 export class EndOfInputError extends Error {
-  /** Sets a stable name and the message written by the CLI on exit 1. */
   constructor() {
     super('End of input while reading an answer.');
     this.name = 'EndOfInputError';
@@ -43,10 +42,8 @@ function finishAnswer(io: PromptIo) {
   if (process.stdin.isTTY !== true) io.write('\n');
 }
 
-/** Lower-cased tokens that mean yes. Comparison happens after trim. Empty input is not in this set. */
 const YES = new Set(['y', 'yes', 'true', 't', '1']);
 
-/** Lower-cased tokens that mean no. Anything outside `YES` and `NO` is rejected and re-asked. */
 const NO = new Set(['n', 'no', 'false', 'f', '0']);
 
 /**
@@ -59,18 +56,14 @@ export async function askYesNo(
   prompt: string,
   defaultYes: boolean,
 ): Promise<boolean> {
-  /** Hint printed in parentheses. The capital letter is the default. */
   const optionsText = defaultYes ? 'Y/n' : 'y/N';
   for (;;) {
     io.write(`${askMark()} ${prompt} ${paint('dim', `(${optionsText})`)} `);
-    /** Raw answer, or null when the input stream has closed. */
     const input = await io.readLine();
     finishAnswer(io);
     if (input === null) throw new EndOfInputError();
-    /** Answer with surrounding whitespace removed. Empty takes the default. */
     const trimmed = input.trim();
     if (trimmed.length === 0) return defaultYes;
-    /** Case-folded answer, matched against `YES` and `NO`. */
     const answer = trimmed.toLowerCase();
     if (YES.has(answer)) return true;
     if (NO.has(answer)) return false;
@@ -97,23 +90,18 @@ export async function askText(
     validate: (value: string) => string | null;
   },
 ): Promise<string> {
-  /** Prompt text, with `[default]` appended only when a default exists. */
   const shown = options.defaultValue.length > 0 ? `${prompt} [${options.defaultValue}]` : prompt;
   for (;;) {
     io.write(`${askMark()} ${shown} `);
-    /** Raw answer, or null when the input stream has closed. */
     const input = await io.readLine();
     finishAnswer(io);
     if (input === null) throw new EndOfInputError();
-    /** Answer with surrounding whitespace removed. */
     const trimmed = input.trim();
-    /** Trimmed answer, or the default when the user pressed enter. */
     const candidate = trimmed.length === 0 ? options.defaultValue : trimmed;
     if (candidate.length === 0) {
       io.write(`${warn(options.emptyMessage)}\n`);
       continue;
     }
-    /** Validation failure to print, or null when `candidate` is acceptable. */
     const error = options.validate(candidate);
     if (error !== null) {
       io.write(`${bad(error)}\n`);
@@ -125,62 +113,70 @@ export async function askText(
 
 /**
  * Read answers from the process terminal. `close` must be called so stdin does not keep the process alive.
+ * Nothing reads stdin before the first `readLine`, so a command that asks nothing leaves the keys to its child.
+ * Between questions the reader pauses stdin. On a terminal, that stops the reads, so a child that
+ * runs after a question gets the keys typed for it.
+ * The reader stays in line mode. In raw mode, the terminal sends no SIGINT on Ctrl-C.
  * Lines are queued by a listener that stays attached for the whole session. Subscribing once per question
  * drops lines that readline has already buffered from a pipe.
  */
 export function createStdioPrompt(): PromptIo & { close(): void } {
-  /** Line reader over stdin. It also owns the close event used as end of input. */
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  /** Lines already received, including a trailing null once the stream has closed. */
+  let reader: Interface | undefined;
+  /** Includes a trailing null once the stream has closed. */
   const queued: Array<string | null> = [];
-  /** Resolvers for `readLine` calls that arrived before the next line. */
   const waiting: Array<(line: string | null) => void> = [];
-  /** True after the close event. Further closes do not enqueue another null. */
   let closed = false;
 
-  /**
-   * Deliver one line to the oldest waiter, or store it until somebody asks.
-   * A null line means end of input.
-   */
   const push = (line: string | null) => {
-    /** Waiter to wake, if a `readLine` call is already pending. */
     const resolve = waiting.shift();
     if (resolve) resolve(line);
     else queued.push(line);
   };
 
-  rl.on('line', push);
-  rl.on('close', () => {
-    if (closed) return;
-    closed = true;
-    push(null);
-  });
+  const open = (): Interface => {
+    /** `terminal: false` keeps stdin out of raw mode. */
+    const rl = createInterface({ input: process.stdin, terminal: false });
+    rl.on('line', (line: string) => {
+      push(line);
+      // Pause between questions: if a child reads the terminal input first, qs blocks in read().
+      if (waiting.length === 0) rl.pause();
+    });
+    rl.on('close', () => {
+      if (closed) return;
+      closed = true;
+      push(null);
+    });
+    return rl;
+  };
 
   return {
-    /** Write prompt text to stdout without going through readline, so prompts are not echoed twice. */
     write(text: string) {
       process.stdout.write(text);
     },
-    /** Progress, warnings, and check results. Kept off stdout so pipes stay clean. */
     note(text: string) {
       process.stderr.write(text);
     },
     /**
-     * Return the next queued line. After close, further calls resolve to null
-     * instead of waiting forever.
+     * Return the next queued line. With no line queued, read stdin until the next line arrives.
+     * After close, further calls resolve to null instead of waiting forever.
      */
     readLine() {
-      /** Next buffered line, or null if the buffer's next item is end of input. */
       const next = queued.shift();
       if (next !== undefined) return Promise.resolve(next);
       if (closed) return Promise.resolve(null);
+      reader ??= open();
+      reader.resume();
       return new Promise((resolve) => {
         waiting.push(resolve);
       });
     },
-    /** Close stdin so the process can exit after the command finishes. */
     close() {
-      rl.close();
+      if (closed) return;
+      closed = true;
+      // Resume first: readline's close() pauses stdin only when readline is not paused.
+      // Without that pause, an open stdin pipe keeps qs alive.
+      reader?.resume();
+      reader?.close();
     },
   };
 }

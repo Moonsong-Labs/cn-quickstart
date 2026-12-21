@@ -10,7 +10,6 @@ export class ExitError extends Error {
   /** Process status. 1 is a failed command. 2 is a usage error. */
   readonly status: number;
 
-  /** Stores `status` and an optional message. The name stays `ExitError`. */
   constructor(status: number, message = '') {
     super(message);
     this.name = 'ExitError';

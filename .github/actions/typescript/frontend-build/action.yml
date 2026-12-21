@@ -1,11 +1,13 @@
-name: Frontend build
+name: Frontend build and test
 description: >-
   Builds the frontend, including the OpenAPI client generation and the Vite
-  bundle.
+  bundle, then runs its unit tests.
 
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup/bun
+    - uses: ./.github/actions/setup/pnpm
     - shell: bash
-      run: bun run --filter frontend build
+      run: pnpm --filter frontend run build
+    - shell: bash
+      run: pnpm --filter frontend run test

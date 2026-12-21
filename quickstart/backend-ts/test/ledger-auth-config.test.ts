@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
-import { AuthMode } from '../src/config/auth-mode';
-import { readLedgerAuthConfig } from '../src/config/ledger';
+import { expect, test } from 'vitest';
+import { AuthMode } from '../src/config/auth-mode.ts';
+import { readLedgerAuthConfig } from '../src/config/ledger.ts';
 
 const oauth = {
   AUTH_MODE: AuthMode.OAuth2,

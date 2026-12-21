@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import type React from 'react';
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import api from '../api';
 import type {
   Client,
@@ -14,6 +14,7 @@ import type {
 } from '../openapi.d.ts';
 import { generateCommandId } from '../utils/commandId';
 import { useWithErrorHandling } from '../utils/error';
+import { withRetryCommandId } from '../utils/retryCommandId';
 import { useToast } from './toastStore';
 
 /**
@@ -47,6 +48,8 @@ const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
  */
 export const LicenseProvider = ({ children }: { children: React.ReactNode }) => {
   const [licenses, setLicenses] = useState<License[]>([]);
+  /** Command IDs of renewals whose outcome is unknown, by license contract ID. */
+  const pendingRenewals = useRef(new Map<string, string>());
   const { displaySuccess } = useToast();
   const reportFetchLicenses = useWithErrorHandling('Fetching Licenses');
   const reportRenewLicense = useWithErrorHandling('Renewing License');
@@ -76,8 +79,9 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
     (contractId: string, request: LicenseRenewRequest) =>
       reportRenewLicense(async () => {
         const client: Client = await api.getClient();
-        const commandId = generateCommandId();
-        await client.renewLicense({ contractId, commandId }, request);
+        await withRetryCommandId(pendingRenewals.current, contractId, (commandId) =>
+          client.renewLicense({ contractId, commandId }, request),
+        );
         await fetchLicenses();
         displaySuccess('License Renewal initiated successfully');
       })(),

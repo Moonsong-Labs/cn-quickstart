@@ -1,13 +1,18 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { LedgerClient } from '@canton-network/core-ledger-client';
-import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger';
-import { AppInstallRequest } from '../src/daml/licensing';
-import { createLedgerClient } from '../src/integrations/ledger/client';
-import { createAppInstallRequest } from '../src/modules/app-installations';
+import { afterEach, expect, test, vi } from 'vitest';
+import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
+import { createLedgerClient } from '../src/integrations/ledger/client.ts';
+import { LedgerApiError } from '../src/integrations/ledger/error.ts';
+import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { startServer, type TestServer } from './fixtures/server.ts';
 
 // The SDK client and generated bindings are real; the participant HTTP responses are simulated.
 /** Servers created by setup, stopped after each test. */
-const servers: ReturnType<typeof Bun.serve>[] = [];
+const servers: TestServer[] = [];
 /** Confirmation returned by the simulated submit-and-wait endpoint. */
 const confirmation = { updateId: 'installation-update', completionOffset: 42 };
 /** Valid request used to check command encoding and submitting-party behavior. */
@@ -18,7 +23,7 @@ const payload = {
 } satisfies AppInstallRequest;
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  await Promise.all(servers.splice(0).map((server) => server.stop()));
 });
 
 /**
@@ -37,9 +42,7 @@ async function setup(
       body: unknown;
     }[],
   };
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
+  const server = await startServer({
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (request.method === 'GET' && path === '/v2/version') {
@@ -171,7 +174,7 @@ test('Preserves token acquisition failure without sending a command', async () =
 
 test('Rejects when the participant becomes unreachable after initialization', async () => {
   const { connection, state, server } = await setup();
-  await server.stop(true);
+  await server.stop();
 
   await expect(
     createAppInstallRequest(connection, payload, 'connection-failure-command'),
@@ -183,27 +186,44 @@ test('Rejects when the participant becomes unreachable after initialization', as
   expect(state.requests).toHaveLength(0);
 });
 
-test('Rejects a connection lost after receipt without reporting success or resubmitting', async () => {
-  const { connection, state } = await setup(
-    () =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.error(new Error('connection lost'));
-          },
-        }),
-        { headers: { 'content-type': 'application/json' } },
-      ),
-  );
-
-  await expect(
-    createAppInstallRequest(connection, payload, 'lost-response-command'),
-  ).rejects.toMatchObject({
-    name: 'LedgerApiError',
-    commandId: 'lost-response-command',
-    cause: expect.any(Error),
+test('Reports a lost ledger response as a LedgerApiError', async () => {
+  const submissions: string[] = [];
+  const server = createServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/v2/version') {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ version: '3.5.2' }));
+      return;
+    }
+    request.once('end', () => {
+      submissions.push(`${request.method} ${request.url}`);
+      // Close the socket after receiving the command, with no HTTP response.
+      response.destroy();
+    });
+    request.resume();
   });
-  expect(state.requests).toHaveLength(1);
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing participant port');
+    const ledgerUserId = 'app-user-backend';
+    const client = await createLedgerClient({
+      baseUrl: new URL(`http://127.0.0.1:${address.port}`),
+      accessTokenProvider: createStaticTokenProvider({ token: 'user-token', ledgerUserId }),
+    });
+    const result = await createAppInstallRequest(
+      { client, ledgerUserId },
+      payload,
+      'lost-response-command',
+    ).catch((error: unknown) => error);
+    if (!(result instanceof LedgerApiError)) throw new Error('Expected a ledger failure');
+    expect(result.commandId).toBe('lost-response-command');
+    expect(result.cause).toBeInstanceOf(Error);
+    expect(submissions).toEqual(['POST /v2/commands/submit-and-wait']);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('Rejects blank identifiers and malformed payloads before invoking the SDK', () => {
@@ -214,7 +234,7 @@ test('Rejects blank identifiers and malformed payloads before invoking the SDK',
       getAuthContext: async () => ({ userId: 'app-user-backend', accessToken: 'unused-token' }),
     },
   });
-  const post = spyOn(client, 'post').mockImplementation(() => {
+  const post = vi.spyOn(client, 'post').mockImplementation(() => {
     throw new Error('Unexpected ledger submission');
   });
   const connection = { client, ledgerUserId: 'app-user-backend' };
@@ -266,9 +286,9 @@ test('Cancels an installation request on HTTP timeout without resubmitting', asy
   /** Preserves native cancellation while shortening only the timeout created by the command. */
   const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
   /** Checks the production deadline while substituting a short native timeout for this test. */
-  const timeout = spyOn(AbortSignal, 'timeout').mockImplementation(() =>
-    nativeTimeout(testTimeoutMs),
-  );
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation(() => nativeTimeout(testTimeoutMs));
 
   try {
     await expect(

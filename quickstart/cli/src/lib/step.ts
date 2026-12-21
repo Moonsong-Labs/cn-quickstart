@@ -9,10 +9,8 @@ import { bad, ok, paint } from './style.ts';
  * Under a minute is shown in seconds with one decimal. Longer runs use minutes and seconds.
  */
 export function formatDuration(ms: number): string {
-  /** Whole seconds, used once the run lasts at least a minute. */
   const seconds = ms / 1000;
   if (seconds < 60) return `${seconds.toFixed(1)} s`;
-  /** Whole minutes, with the leftover seconds rounded. */
   const minutes = Math.floor(seconds / 60);
   const rest = Math.round(seconds % 60);
   return `${minutes}m ${rest}s`;
@@ -30,11 +28,8 @@ export async function step(
   action: () => Promise<number>,
 ): Promise<number> {
   io.note(`${paint(['bold', 'cyan'], '▸')} ${doing}\n`);
-  /** When the step started. The duration includes the child process. */
   const started = Date.now();
-  /** Status from the step. Zero continues the command. */
   const status = await action();
-  /** Elapsed time, formatted after the step so a failure can show it too. */
   const elapsed = formatDuration(Date.now() - started);
   if (status !== 0) {
     io.note(`${bad(`✗ ${doing} failed (exit ${status})`)}\n`);
