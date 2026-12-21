@@ -55,6 +55,7 @@ const AppInstallsView: React.FC = () => {
     useAppInstallStore();
   const { user, loading, fetchUser } = useUserStore();
   const [picked, setPicked] = useState<AppInstallUnified | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     void fetchUser();
@@ -77,9 +78,7 @@ const AppInstallsView: React.FC = () => {
   const title = viewer === 'provider' ? 'Installations' : 'Applications';
   const selected = selectedItem(unifiedInstalls, picked);
 
-  const run = (action: InstallAction, item: AppInstallUnified) => {
-    // Picking the item lets the selection follow it to its installation after Accept.
-    setPicked(item);
+  const submit = (action: InstallAction, item: AppInstallUnified) => {
     switch (action) {
       case 'accept':
         return accept(item.contractId, item.meta, {});
@@ -90,6 +89,14 @@ const AppInstallsView: React.FC = () => {
       case 'cancel':
         return cancelInstall(item.contractId, {});
     }
+  };
+
+  const run = async (action: InstallAction, item: AppInstallUnified) => {
+    // Picking the item lets the selection follow it to its installation after Accept.
+    setPicked(item);
+    setIsSubmitting(true);
+    await submit(action, item);
+    setIsSubmitting(false);
   };
 
   return (
@@ -122,6 +129,7 @@ const AppInstallsView: React.FC = () => {
             item={selected}
             stage={installStage(selected, unifiedInstalls, viewer)}
             viewer={viewer}
+            disabled={isSubmitting}
             onAction={(action) => run(action, selected)}
           />
         </ListDetail>
@@ -181,10 +189,18 @@ interface InstallDetailProps {
   item: AppInstallUnified;
   stage: InstallStage;
   viewer: Role;
+  /** True while a command is in flight. */
+  disabled: boolean;
   onAction: (action: InstallAction) => void;
 }
 
-const InstallDetail: React.FC<InstallDetailProps> = ({ item, stage, viewer, onAction }) => {
+const InstallDetail: React.FC<InstallDetailProps> = ({
+  item,
+  stage,
+  viewer,
+  disabled,
+  onAction,
+}) => {
   const metaEntries = Object.entries(item.meta?.data ?? {});
 
   return (
@@ -242,6 +258,7 @@ const InstallDetail: React.FC<InstallDetailProps> = ({ item, stage, viewer, onAc
                   key={action}
                   variant={ACTION_VARIANT[action]}
                   size="lg"
+                  disabled={disabled}
                   onClick={() => onAction(action)}
                 >
                   {ACTION_LABEL[action]}

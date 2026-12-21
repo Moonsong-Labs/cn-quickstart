@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import RowOps from '../../utils/rowOps';
 
 const APP_PROVIDER_APP_INSTALLS_URL = 'http://app-provider.localhost:3000/app-installs';
+const INSTALLS_API = 'http://app-provider.localhost:3000/api/app-installs';
 
 export enum Status {
   Requested = 'Requested',
@@ -58,6 +59,33 @@ export default class AppInstalls extends RowOps {
 
   public async clickButton(button: Button): Promise<void> {
     await this.detail().getByRole('button', { name: button }).click();
+  }
+
+  /** Clicks a button, and waits until the backend answers the command. */
+  public async submitCommand(button: Button): Promise<void> {
+    const answer = this.page.waitForResponse((response) => response.request().method() === 'POST');
+    await this.clickButton(button);
+    await answer;
+  }
+
+  public async assertButtonDisabled(button: Button): Promise<void> {
+    await expect(this.detail().getByRole('button', { name: button })).toBeDisabled();
+  }
+
+  /**
+   * Answers every read of the installations with the current list, as a query store that is behind the
+   * ledger does. The returned function ends this.
+   */
+  public async holdInstallations(): Promise<() => Promise<void>> {
+    const response = await this.page.request.get(INSTALLS_API);
+    const json = await response.json();
+    await this.page.route(INSTALLS_API, (route) => route.fulfill({ json }));
+    return () => this.page.unroute(INSTALLS_API);
+  }
+
+  /** Waits until the page reads the installations again. */
+  public async waitForInstallationsRead(): Promise<void> {
+    await this.page.waitForResponse(INSTALLS_API);
   }
 
   public async assertLicenseCountIs(licenseCount: number): Promise<void> {
