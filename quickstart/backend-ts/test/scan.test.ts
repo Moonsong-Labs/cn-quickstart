@@ -97,6 +97,14 @@ function event(time: string, migration = 0) {
   };
 }
 
+/** Microseconds since the Unix epoch. Scan record times keep microsecond resolution. */
+function epochMicros(value: string): bigint {
+  const millis = Date.parse(value);
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? '';
+  const extraMicros = Number(`${fraction}000000`.slice(0, 6)) % 1_000;
+  return BigInt(millis) * 1_000n + BigInt(extraMicros);
+}
+
 /**
  * Answers `POST /v0/events` the way Scan pages history: events are ordered by `(migration_id,
  * record_time)`, and `after_record_time` applies only inside `after_migration_id`.
@@ -107,7 +115,8 @@ function scanHistory(history: ReturnType<typeof event>[]) {
     if (left.verdict.migration_id !== right.verdict.migration_id) {
       return left.verdict.migration_id - right.verdict.migration_id;
     }
-    return Date.parse(left.verdict.record_time) - Date.parse(right.verdict.record_time);
+    const delta = epochMicros(left.verdict.record_time) - epochMicros(right.verdict.record_time);
+    return delta < 0n ? -1 : delta > 0n ? 1 : 0;
   });
   const fetchRequest = async (url: URL, init: RequestInit) => {
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
@@ -122,7 +131,7 @@ function scanHistory(history: ReturnType<typeof event>[]) {
         if (item.verdict.migration_id !== after.after_migration_id) {
           return item.verdict.migration_id > after.after_migration_id;
         }
-        return Date.parse(item.verdict.record_time) > Date.parse(after.after_record_time);
+        return epochMicros(item.verdict.record_time) > epochMicros(after.after_record_time);
       })
       .slice(0, pageSize);
     return Response.json({ events });
@@ -204,6 +213,42 @@ test('listEventsSince jumps to since across migrations without spending the in-w
     {
       page_size: 500,
       after: { after_migration_id: 2, after_record_time: '2026-12-14T16:08:20.000Z' },
+    },
+  ]);
+});
+
+test('listEventsSince keeps paging when consecutive cursors differ only by microseconds', async () => {
+  const since = new Date('2026-12-14T16:00:01.000Z');
+  /**
+   * Two full pages whose last record times fall in the same millisecond, then one later event.
+   * A millisecond cursor compare would stop after the second page and drop that last event.
+   */
+  const history = Array.from({ length: 1_001 }, (_, index) =>
+    event(
+      index < 1_000
+        ? `2026-12-14T16:00:02.${String(index).padStart(6, '0')}Z`
+        : '2026-12-14T16:00:02.001000Z',
+    ),
+  );
+  const { requests, fetchRequest } = scanHistory(history);
+  const scan = createScanClient(env, fetchRequest);
+
+  const events = await scan.listEventsSince(since);
+
+  expect(events).toHaveLength(1_001);
+  expect(events.at(-1)?.verdict?.record_time).toBe('2026-12-14T16:00:02.001000Z');
+  expect(requests.map((request) => request.body)).toEqual([
+    {
+      page_size: 500,
+      after: { after_migration_id: 0, after_record_time: '2026-12-14T16:00:01.000Z' },
+    },
+    {
+      page_size: 500,
+      after: { after_migration_id: 0, after_record_time: '2026-12-14T16:00:02.000499Z' },
+    },
+    {
+      page_size: 500,
+      after: { after_migration_id: 0, after_record_time: '2026-12-14T16:00:02.000999Z' },
     },
   ]);
 });

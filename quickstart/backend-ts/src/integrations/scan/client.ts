@@ -31,14 +31,30 @@ const MAX_MIGRATION_HOPS = 32;
 type EventCursor = { after_migration_id: number; after_record_time: string };
 
 /**
+ * Microseconds since the Unix epoch, or `undefined` when `value` is not a time.
+ * Scan writes record times with microsecond resolution. `Date.parse` keeps milliseconds only.
+ */
+function epochMicros(value: string): bigint | undefined {
+  const millis = Date.parse(value);
+  if (Number.isNaN(millis)) return undefined;
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? '';
+  /** Digits past the millisecond, which `Date.parse` already counted. */
+  const extraMicros = Number(`${fraction}000000`.slice(0, 6)) % 1_000;
+  return BigInt(millis) * 1_000n + BigInt(extraMicros);
+}
+
+/**
  * True when `next` is strictly later than `current` in Scan's `(migration_id, record_time)` order.
- * Record times are compared as instants, so `...00Z` and `...00.000Z` count as the same time.
+ * Record times are compared as instants, so `...00Z` and `...00.000Z` count as the same time, and
+ * two times in the same millisecond still advance when their microseconds differ.
  */
 function cursorAdvances(current: EventCursor, next: EventCursor): boolean {
   if (next.after_migration_id !== current.after_migration_id) {
     return next.after_migration_id > current.after_migration_id;
   }
-  return Date.parse(next.after_record_time) > Date.parse(current.after_record_time);
+  const nextTime = epochMicros(next.after_record_time);
+  const currentTime = epochMicros(current.after_record_time);
+  return nextTime !== undefined && currentTime !== undefined && nextTime > currentTime;
 }
 
 /** Accepts a JSON integer, or an integer written as a string, as Scan writes some numbers. */
