@@ -21,6 +21,26 @@ import { ScanError } from './error.ts';
 /** The most events Scan returns in one page. */
 const PAGE_SIZE = 500;
 
+/**
+ * The most pre-window pages that may jump a migration's cursor to `since`. Each hop covers one
+ * migration whose history starts before the window. The bound stops a stuck Scan from paging forever.
+ */
+const MAX_MIGRATION_HOPS = 32;
+
+/** Scan's page cursor: a migration ID, and a record time that applies only inside that migration. */
+type EventCursor = { after_migration_id: number; after_record_time: string };
+
+/**
+ * True when `next` is strictly later than `current` in Scan's `(migration_id, record_time)` order.
+ * Record times are compared as instants, so `...00Z` and `...00.000Z` count as the same time.
+ */
+function cursorAdvances(current: EventCursor, next: EventCursor): boolean {
+  if (next.after_migration_id !== current.after_migration_id) {
+    return next.after_migration_id > current.after_migration_id;
+  }
+  return Date.parse(next.after_record_time) > Date.parse(current.after_record_time);
+}
+
 /** Accepts a JSON integer, or an integer written as a string, as Scan writes some numbers. */
 const integer: Decoder<number> = oneOf(
   number(),
@@ -190,15 +210,20 @@ export function createScanClient(
 
     /**
      * Every event recorded after `since`, oldest first. Starts at migration 0, because every later migration
-     * comes after it, and leaves out events of a later migration recorded before `since`. Each page continues
-     * from the migration and record time of the last event it returned. Reads at most `maxPages` pages, so a
-     * busy network returns the oldest events of the window and leaves out the rest.
+     * comes after it. Scan applies `after_record_time` only inside `after_migration_id`, so a later migration
+     * can return events recorded before `since`. Those pages jump that migration's cursor to `since` and do
+     * not count toward `maxPages`. In-window pages continue from the last event. Reads at most `maxPages`
+     * in-window pages, so a busy network returns the oldest events of the window and leaves out the rest.
      */
     async listEventsSince(since: Date, maxPages = 10): Promise<ScanEvent[]> {
       const events: ScanEvent[] = [];
       /** Where the next page starts. Scan pages by migration ID and record time. */
-      let after = { after_migration_id: 0, after_record_time: since.toISOString() };
-      for (let page = 0; page < maxPages; page++) {
+      let after: EventCursor = { after_migration_id: 0, after_record_time: since.toISOString() };
+      /** In-window pages read so far. Pre-window migration hops use `hops` instead. */
+      let pages = 0;
+      /** Pre-window pages that jumped a migration's cursor to `since`. */
+      let hops = 0;
+      while (pages < maxPages) {
         const result = await request(
           'v0/events',
           object({
@@ -220,10 +245,20 @@ export function createScanClient(
         /** The verdict's position, or the update's when the event has no verdict. */
         const lastPosition = last?.verdict ?? last?.update;
         if (result.events.length < PAGE_SIZE || !lastPosition) break;
-        after = {
+        /** True when this full page is still in a migration's history before `since`. */
+        const skipping = Date.parse(lastPosition.record_time) < since.getTime();
+        const next: EventCursor = {
           after_migration_id: lastPosition.migration_id,
-          after_record_time: lastPosition.record_time,
+          after_record_time: skipping ? since.toISOString() : lastPosition.record_time,
         };
+        if (!cursorAdvances(after, next)) break;
+        if (skipping) {
+          if (hops === MAX_MIGRATION_HOPS) break;
+          hops += 1;
+        } else {
+          pages += 1;
+        }
+        after = next;
       }
       return events;
     },
