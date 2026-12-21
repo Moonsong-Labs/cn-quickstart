@@ -378,6 +378,7 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
           {isArchiving && (
             <ArchiveLicenseDialog
               licenseNum={license.licenseNum}
+              user={partyHint(license.user)}
               onClose={() => setIsArchiving(false)}
               onArchive={(reason) => {
                 setIsArchiving(false);

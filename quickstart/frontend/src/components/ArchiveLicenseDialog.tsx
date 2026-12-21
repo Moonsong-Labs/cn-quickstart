@@ -8,10 +8,13 @@ import Modal from './Modal';
 /** Asks to confirm an archive, with an optional reason. The caller mounts it only while it is open. */
 export function ArchiveLicenseDialog({
   licenseNum,
+  user,
   onClose,
   onArchive,
 }: {
   licenseNum: number;
+  /** The name of the license's user. Users can each have a license with the same number. */
+  user: string;
   onClose: () => void;
   onArchive: (reason: string) => void;
 }) {
@@ -26,7 +29,9 @@ export function ArchiveLicenseDialog({
       onClose={onClose}
       onConfirm={() => onArchive(reason.trim())}
     >
-      <p>This removes the license from the ledger. You cannot undo it.</p>
+      <p className="break-words">
+        This removes the license of <strong>{user}</strong> from the ledger. You cannot undo it.
+      </p>
       <div className="mt-4 flex flex-col gap-1">
         <Label htmlFor="archive-reason">Reason (optional)</Label>
         <Input
