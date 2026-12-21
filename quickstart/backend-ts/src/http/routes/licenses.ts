@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
+import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { completeLicenseRenewal } from '../../modules/licenses/complete-renewal.ts';
 import {
@@ -11,12 +12,14 @@ import {
 } from '../../modules/licenses/index.ts';
 import { parseRenewalRequest } from '../../modules/licenses/renewal-input.ts';
 import {
+  actionAuthorizationProblem,
   actionError,
   actionProblem,
   commandOutcomeProblem,
   errorResponse,
   problemResponse,
 } from '../plugins/errors.ts';
+import { requireAdmin } from '../require-admin.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
 
@@ -169,28 +172,19 @@ export function licenseRoutes(
   pqs: Pool,
   ledger: LedgerConnection,
   providerParty: string,
-  authenticatedParty: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie?: unknown,
-  ) => string | null | 403 | Promise<string | null | 403>,
-  authorizeAppProvider: (
-    request: Request,
-    sessionId: unknown,
-    csrfCookie: unknown,
-  ) => 200 | 401 | 403 | Promise<200 | 401 | 403>,
+  resolveCaller: ResolveCaller,
   registry?: RenewalRegistry,
 ) {
   return new Elysia({ name: 'licenses' })
-    .use(licenseRenewalRequestRoutes(pqs, ledger, providerParty, authorizeAppProvider))
+    .use(licenseRenewalRequestRoutes(pqs, ledger, providerParty, resolveCaller))
     .get(
       licensesPath,
-      async ({ request, cookie: { JSESSIONID }, set }) => {
+      async ({ request, cookie, set }) => {
         set.headers['cache-control'] = 'no-store';
         try {
-          const party = await authenticatedParty(request, JSESSIONID.value);
-          if (typeof party !== 'string') return actionProblem(401, 'Unauthorized');
-          return Response.json(await listLicenses(pqs, party));
+          const caller = await resolveCaller({ request, cookie });
+          if (caller.kind !== 'party') return actionProblem(401, 'Unauthorized');
+          return Response.json(await listLicenses(pqs, caller.party));
         } catch (error) {
           console.error(
             'Listing licenses failed',
@@ -254,20 +248,15 @@ export function licenseRoutes(
           return { licenseId: result.licenseId };
         }
 
-        const party = await authenticatedParty(
-          request,
-          cookie.JSESSIONID.value,
-          cookie['XSRF-TOKEN'].value,
-        );
-        if (party === null) throw actionProblem(401, 'Unauthorized');
-        if (party === 403) throw actionProblem(403, 'Forbidden');
+        const caller = await resolveCaller({ request, cookie });
+        if (caller.kind !== 'party') throw actionAuthorizationProblem(caller);
 
         const contractId = params.contractAction.slice(0, -expireSuffix.length);
         if (!contractId.trim()) throw actionProblem(400, 'Invalid contract ID');
         const result = await expireLicense(pqs, ledger, providerParty, {
           contractId,
           commandId: query.commandId,
-          party,
+          party: caller.party,
           meta: { values: body?.meta.data ?? {} },
         });
         if (result === 'missing') throw actionProblem(404, 'License not found');
@@ -286,13 +275,7 @@ export function licenseRoutes(
         async transform({ request, cookie, params, set, body }) {
           set.headers['cache-control'] = 'no-store';
           if (isRenewalAction(params.contractAction)) {
-            const access = await authorizeAppProvider(
-              request,
-              cookie.JSESSIONID.value,
-              cookie['XSRF-TOKEN'].value,
-            );
-            if (access !== 200)
-              throw actionProblem(access, access === 401 ? 'Unauthorized' : 'Forbidden');
+            await requireAdmin(resolveCaller, { request, cookie });
             const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim() ?? '';
             if (!/^application\/(?:json|[^/;+]+\+json)$/i.test(mediaType))
               throw actionProblem(400, 'Invalid request');

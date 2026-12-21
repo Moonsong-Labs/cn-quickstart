@@ -23,7 +23,7 @@ export type ComposeCall = {
 };
 
 /**
- * Env files shared by every stack, in the Makefile's order.
+ * Env files shared by every stack, in the order Compose merges them.
  * Keycloak's file is included only for `oauth2`.
  */
 function baseEnvFiles(settings: Settings): string[] {
@@ -84,7 +84,7 @@ function localnetArgs(settings: Settings, constraints: boolean): string[] {
 
 /**
  * Arguments between `docker compose` and the subcommand.
- * `app` matches the Makefile: files, env files, profiles, then constraint files.
+ * `app` passes files, env files, profiles, then constraint files.
  * `daml-shell` and `install-request` use their own first file and no profiles or constraint files.
  * `localnet` is described at `localnetArgs`.
  * Extra files from `QS_EXTRA_*` are appended to their own list. Extra Compose files apply to `app` only.
@@ -165,7 +165,7 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
 /**
  * Environment for a Compose child.
  * A non-empty parent value is kept, so Compose interpolation honours the same
- * override as the files and profiles (`make start KEY=value`, `KEY=value qs start`).
+ * override as the files and profiles (`KEY=value qs start`).
  * A file key the parent left unset or empty is removed, so Compose reads that one
  * from the env files. `MODULES_DIR`, `LOCALNET_DIR`, and `IMAGE_TAG` are then set
  * to the resolved values.

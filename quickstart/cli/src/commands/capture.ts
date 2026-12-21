@@ -79,7 +79,7 @@ export async function runCapture(ctx: CommandContext): Promise<number> {
   /** Daemon check. Skipped for `--dry-run`. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  /** Event command. Filters match the Makefile's `docker events` invocation. */
+  /** Event command. Filters keep container lifecycle events only. */
   const cmd = [
     'docker',
     'events',

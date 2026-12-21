@@ -5,10 +5,13 @@ import type { ApplicationConfig } from './config/application.ts';
 import { AuthMode } from './config/auth-mode.ts';
 import { type Config, loadConfig } from './config/env.ts';
 import { createApiDocumentation } from './http/plugins/openapi.ts';
+import { appInstallationRoutes } from './http/routes/app-installations.ts';
 import { featureFlagRoutes } from './http/routes/feature-flags.ts';
 import { healthRoutes } from './http/routes/health.ts';
-import { oidcRoutes } from './http/routes/oidc.ts';
-import { sharedSecretRoutes } from './http/routes/shared-secret.ts';
+import { licenseRoutes } from './http/routes/licenses.ts';
+import { createOidcAuth } from './http/routes/oidc.ts';
+import { rewardRoutes } from './http/routes/rewards.ts';
+import { createSharedSecretAuth } from './http/routes/shared-secret.ts';
 import type { LedgerConnection } from './integrations/ledger/connect.ts';
 import type { RenewalRegistry } from './modules/licenses/index.ts';
 import type { RewardSources } from './modules/rewards/index.ts';
@@ -23,21 +26,21 @@ export interface AppDependencies {
   rewards?: RewardSources;
 }
 
-/**
- * Accepts dependencies first and decorates the app with ledger and application settings.
- * Registers HTTP routes and includes API documentation when configuration enables it.
- */
+/** Mounts the selected authentication routes and shares their caller resolver with each feature. */
 export function createApp(dependencies: AppDependencies, config: Config = loadConfig()) {
-  const app = new Elysia({ adapter: node() })
-    .decorate('ledger', dependencies.ledger)
-    .decorate('application', dependencies.application)
-    .decorate('pqs', dependencies.pqs);
+  const app = new Elysia({ adapter: node() });
   if (config.apiDocsEnabled) app.use(createApiDocumentation());
   const { application, pqs, ledger, registry, rewards } = dependencies;
-  if (application.authMode === AuthMode.SharedSecret) {
-    app.use(sharedSecretRoutes(application.appProvider, pqs, ledger, registry, rewards));
-  } else {
-    app.use(oidcRoutes(application.appProvider, application.oidc, pqs, ledger, registry, rewards));
-  }
-  return app.use(healthRoutes).use(featureFlagRoutes(dependencies.application.authMode));
+  const { appProvider, authMode } = application;
+  const { routes, resolveCaller } =
+    authMode === AuthMode.SharedSecret
+      ? createSharedSecretAuth(appProvider)
+      : createOidcAuth(appProvider, application.oidc);
+  return app
+    .use(routes)
+    .use(appInstallationRoutes(pqs, ledger, appProvider.partyId, resolveCaller))
+    .use(licenseRoutes(pqs, ledger, appProvider.partyId, resolveCaller, registry))
+    .use(rewardRoutes(appProvider.partyId, rewards, resolveCaller))
+    .use(healthRoutes)
+    .use(featureFlagRoutes(authMode));
 }

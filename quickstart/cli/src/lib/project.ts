@@ -14,7 +14,7 @@ export type Backend = 'java' | 'ts';
 
 /**
  * Values that change the Compose files, profiles, and a few commands.
- * A decision flag is true only for the same literal the Makefile compares.
+ * A decision flag is true only for its exact literal, such as `on` or `true`.
  */
 export type Settings = {
   /** Overrides the local Compose env file for isolated runs. Defaults to .env.local. */
@@ -113,8 +113,8 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
 
 /**
  * Value of `key` from the environment, then the files.
- * A non-empty environment value wins, so `make start KEY=value` and
- * `KEY=value qs start` override `.env` and `.env.local`. An empty environment
+ * A non-empty environment value wins, so `KEY=value qs start` overrides
+ * `.env` and `.env.local`. An empty environment
  * value does not count and falls through to the file.
  */
 function fromEnvThenFiles(

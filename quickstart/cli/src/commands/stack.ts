@@ -125,7 +125,7 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
   ctx.io.note(
     `${bad(`The ${BACKEND_NAMES[existing]} backend container exists, but BACKEND selects ${BACKEND_NAMES[selected]}.`)}\n`,
   );
-  ctx.io.note(`${aside('Run qs stop (make stop) first. It keeps the LocalNet volumes.')}\n`);
+  ctx.io.note(`${aside('Run qs stop first. It keeps the LocalNet volumes.')}\n`);
   return 1;
 }
 
@@ -292,7 +292,7 @@ export type CleanTarget = 'build' | 'docker' | 'sweep' | 'all' | 'console' | 'sh
  * Delete build output, Docker state, leftover Docker objects, or all of them.
  * `all` asks for confirmation unless `yes` or `--dry-run`. Declining leaves everything in place and returns 0.
  * `console` and `shell` only remove that container. A `docker rm` failure is ignored.
- * `sweep` does not ask, matching `make clean-all-docker`.
+ * `sweep` does not ask.
  */
 export async function runClean(
   ctx: CommandContext,
@@ -362,7 +362,7 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
 
 /**
  * Remove one leftover container by name.
- * `docker rm` status is ignored, matching the Makefile's `|| true`. A stopped daemon returns 1.
+ * `docker rm` status is ignored. A stopped daemon returns 1.
  * `.env.local` is not required. The container is not part of the Compose project.
  */
 async function removeNamedContainer(ctx: CommandContext, name: string): Promise<number> {
@@ -380,7 +380,7 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
 /**
  * Remove the shell and console containers, then `docker compose down -v`
  * for the app stack and the install-request stack. Never fetches LocalNet.
- * `docker rm` errors are ignored, matching the Makefile's `|| true`.
+ * `docker rm` errors are ignored.
  * The install-request project has its own volume, which the app stack's `down -v` does not see.
  */
 async function cleanDocker(ctx: CommandContext): Promise<number> {

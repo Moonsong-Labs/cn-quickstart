@@ -52,9 +52,9 @@ your local copy of the CN Quickstart by making a git pull from the main branch.
 
    # Environment customization (only if needed)
 
-   echo 'export PARTY_HINT="company-name"' > .envrc.private
+   pnpm install
 
-   direnv allow
+   pnpm qs setup
 
 Experimentation phase
 ---------------------
@@ -62,7 +62,7 @@ Experimentation phase
 (1-2 weeks)
 
 In this phase, you’ll reinforce your understanding of the CN Quickstart by experimenting with the configurations, 
-exploring the Ledger and CN app APIs, and modify the Daml code, Java client, and Makefile to test integration patterns.
+exploring the Ledger and CN app APIs, and modify the Daml code, Java client, and ``qs`` CLI to test integration patterns.
 
 At this phase, you may want to establish upstream tracking to selectively incorporate changes.
 
@@ -143,15 +143,13 @@ Maintain separate build files for application components.
 Environment variables
 ~~~~~~~~~~~~~~~~~~~~~
 
-Use ``.envrc.private`` for local overrides.
+Use ``quickstart/.env.local`` for local overrides. ``pnpm qs setup`` writes it, and git ignores it.
 
 ::
 
    # Override CN Quickstart defaults
 
-   export PARTY_HINT="your-company"
-
-   export DAML_SDK_VERSION="your-version"
+   PARTY_HINT="your-company-name-1"
 
    # Add your application-specific variables
 

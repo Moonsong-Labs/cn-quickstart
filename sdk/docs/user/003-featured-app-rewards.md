@@ -71,17 +71,17 @@ About two minutes after a round's last transaction, the provider gets its coupon
 - **The network is new.** Wait for the first three rounds to pass.
 - **The app became featured after the round opened.** That round doesn't count. Transactions go to the oldest open round, so wait a few minutes.
 - **The coupon isn't minted yet.** The wallet checks only every few minutes.
-- **The network was created before rewards were added to Quickstart.** Recreate it with `make clean-docker` and `make start`. This deletes your LocalNet data.
+- **The network was created before rewards were added to Quickstart.** Recreate it with `pnpm qs clean docker` and `pnpm qs start`. This deletes your LocalNet data.
 
 A coupon doesn't prove that your workflow earned. The App Provider's validator also sends background transactions, and these earn too. Check the list of transactions instead.
 
 ## Change the settings
 
-**Turn rewards off.** Set `APP_REWARDS=off` in `quickstart/.env.local`. If you are running setup anyway, `pnpm qs setup --app-rewards off` does it too, but it asks every setup question again and its defaults ignore your current answers. The app then runs as one that isn't featured. This doesn't remove a grant that already exists, so recreate the network if you have one. To turn rewards back on, set it to `on`, then run `make stop` and `make start`. Your data stays.
+**Turn rewards off.** Set `APP_REWARDS=off` in `quickstart/.env.local`. If you are running setup anyway, `pnpm qs setup --app-rewards off` does it too, but it asks every setup question again and its defaults ignore your current answers. The app then runs as one that isn't featured. This doesn't remove a grant that already exists, so recreate the network if you have one. To turn rewards back on, set it to `on`, then run `pnpm qs stop` and `pnpm qs start`. Your data stays.
 
 **Change the round length.** Quickstart uses a one-minute tick, and Splice's default is ten. Set `SPLICE_APP_SV_INITIAL_TICK_DURATION=10m` in `quickstart/.env.local`, then recreate the network.
 
-**Use LocalNet without Quickstart.** `make start-localnet` pays by traffic too, but nothing is featured yet. Log in to the [provider's wallet](http://wallet.localhost:3000) as `app-provider` and grant the right from there. To change the tick, set the variable in your shell, because this stack doesn't read `.env.local`.
+**Use LocalNet without Quickstart.** `pnpm qs localnet start` pays by traffic too, but nothing is featured yet. Log in to the [provider's wallet](http://wallet.localhost:3000) as `app-provider` and grant the right from there. To change the tick, set the variable in your shell, because this stack doesn't read `.env.local`.
 
 ## On DevNet, TestNet and MainNet
 
