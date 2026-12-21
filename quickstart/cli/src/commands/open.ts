@@ -9,7 +9,7 @@ import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside, paint } from '../lib/style.ts';
 
-/** Browser targets, in the same order as the Makefile. The key is the `qs open` argument. */
+/** Browser targets, in the order `qs open` lists them. The key is the `qs open` argument. */
 export const OPEN_TARGETS = [
   ['app', 'http://app-provider.localhost:3000'],
   ['app-user-wallet', 'http://wallet.localhost:2000'],

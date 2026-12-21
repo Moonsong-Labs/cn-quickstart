@@ -18,10 +18,10 @@ import { runSetup } from './setup.ts';
 export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
 
 /**
- * Require a party hint before a full build, matching `make build`.
+ * Require a party hint before a full build.
  * A terminal with no hint runs `setup`. A pipe fails instead of waiting for input.
  * `--dry-run` does not prompt and does not write `.env.local`.
- * After a real setup, a still-empty hint fails with the Makefile's message.
+ * After a real setup, a still-empty hint fails and asks the user to try again.
  */
 export async function ensurePartyHint(ctx: CommandContext, project: Project): Promise<Project> {
   if (project.hasEnvLocal && project.settings.partyHint) return project;

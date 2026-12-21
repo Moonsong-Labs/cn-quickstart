@@ -235,14 +235,14 @@ After making changes to Keycloak configuration, you may need to update the corre
 
 4. Restart the services to apply the changes:
 
-``make stop && make start``
+``pnpm qs stop && pnpm qs start``
 
 Troubleshooting
 ---------------
 
 **Login failures**:
 
-1. Verify Keycloak is running: ``make status``
+1. Verify Keycloak is running: ``pnpm qs status``
 
 ..
 

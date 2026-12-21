@@ -11,10 +11,10 @@ the frontend during the port from Java.
 
 ## Run through Quickstart
 
-Use `BACKEND=ts` from `quickstart/` to build and start the local Compose stack.
+Use `BACKEND=ts` to build and start the local Compose stack.
 
 ```bash
-make start BACKEND=ts
+BACKEND=ts pnpm qs start
 ```
 
 Open the [Quickstart UI](http://app-provider.localhost:3000) or check

@@ -32,7 +32,7 @@ export async function runDamlTest(ctx: CommandContext): Promise<number> {
 
 /**
  * Run the Playwright suite in `integration-test/`.
- * Refuses `TEST_MODE=off` and `AUTH_MODE=shared-secret` with the Makefile's messages.
+ * Refuses `TEST_MODE=off` and `AUTH_MODE=shared-secret` with a message that names the setting.
  * `args` are passed to `playwright test`. `install` downloads Chromium after the frozen
  * workspace install, without system libraries, so it matches the locked Playwright.
  */

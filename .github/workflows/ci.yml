@@ -87,7 +87,6 @@ jobs:
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
               - 'quickstart/links.csv'
-              - 'quickstart/Makefile'
               - '.github/workflows/ci.yml'
             ledger:
               - 'quickstart/backend-ts/**'
@@ -97,7 +96,9 @@ jobs:
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
               - 'quickstart/links.csv'
-              - 'quickstart/Makefile'
+              # The runner imports cli/src/lib and calls `qs vendor localnet`.
+              - 'quickstart/cli/src/lib/**'
+              - 'quickstart/cli/src/commands/vendor.ts'
               - 'quickstart/cli/package.json'
               - 'quickstart/frontend/package.json'
               - 'quickstart/integration-test/package.json'
