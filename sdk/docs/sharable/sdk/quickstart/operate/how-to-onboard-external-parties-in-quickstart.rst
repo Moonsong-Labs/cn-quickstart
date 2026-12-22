@@ -107,7 +107,7 @@ Update the ``party_hint`` value below to match your ``.env.local`` configuration
   :name: cf-docs-snippet-cn-quickstart-external-parties-party-hint-from-env-start
 
   # Extract party hint from .env.local
-  PARTY_HINT=$(grep '^PARTY_HINT=' .env.local | cut -d= -f2)
+  PARTY_HINT=$(grep '^PARTY_HINT=' .env.local | cut -d= -f2 | tr -d '\r')
 
 .. cf-docs-snippet-cn-quickstart-external-parties-party-hint-from-env-end
 
