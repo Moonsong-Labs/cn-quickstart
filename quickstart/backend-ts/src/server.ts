@@ -1,5 +1,8 @@
 import { serve } from 'srvx';
 import { createApplication } from './bootstrap.ts';
+import { createLogger } from './logging/logger.ts';
+
+const log = createLogger('server');
 
 /** Marks configuration, authentication, or listener startup failures as unsuccessful exits. */
 const STARTUP_FAILURE_EXIT_CODE = 1;
@@ -34,7 +37,7 @@ async function main() {
   async function shutdown(signal: 'SIGTERM' | 'SIGINT') {
     if (stopping) return;
     stopping = true;
-    console.info(`Received ${signal}, shutting down`);
+    log.info(`Received ${signal}, shutting down`);
     let exitCode = 0;
     try {
       // Node's close() waits even for a connection that never sent a request.
@@ -46,7 +49,7 @@ async function main() {
         await pqs.end();
       }
     } catch {
-      console.error('Backend shutdown failed');
+      log.error('Backend shutdown failed');
       exitCode = 1;
     }
     process.exit(exitCode);
@@ -59,12 +62,12 @@ async function main() {
     void shutdown('SIGINT');
   });
 
-  console.info(`Backend listening on port ${config.port}`);
+  log.info(`Backend listening on port ${config.port}`);
 }
 
 /** Forces exit on stalled startup so pending SDK connections cannot keep the process alive. */
 const startupTimer = setTimeout(() => {
-  console.error('Backend startup timed out');
+  log.error('Backend startup timed out');
   process.exit(STARTUP_FAILURE_EXIT_CODE);
 }, BACKEND_STARTUP_TIMEOUT_MS);
 
@@ -72,7 +75,7 @@ try {
   await main();
 } catch (error) {
   // SDK causes may include request credentials; only report the startup message.
-  console.error(error instanceof Error ? error.message : 'Backend startup failed');
+  log.error(error instanceof Error ? error.message : 'Backend startup failed');
   process.exitCode = STARTUP_FAILURE_EXIT_CODE;
 } finally {
   clearTimeout(startupTimer);

@@ -4,7 +4,10 @@ import type { AuthorizationFailure } from '../../auth/route-authorization.ts';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
 import { ScanError } from '../../integrations/scan/error.ts';
 import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
+import { createLogger } from '../../logging/logger.ts';
 import { TenantRegistrationError } from '../../modules/tenants/index.ts';
+
+const log = createLogger('http');
 
 export const problemMediaType = 'application/problem+json';
 export const errorResponse = t.Object({ message: t.String() });
@@ -44,15 +47,15 @@ export function actionError(
     error.cause.code === 'CONTRACT_NOT_FOUND'
   )
     return actionProblem(404, notFoundMessage);
-  console.error(failureMessage, {
+  log.error(failureMessage, {
     errorName: error instanceof Error ? error.name : 'unknown error',
     ...((error instanceof TokenRegistryError || error instanceof ScanError) && {
-      message: error.message,
+      errorMessage: error.message,
     }),
     ...(error instanceof LedgerApiError && {
       commandId: error.commandId,
       updateId: error.updateId,
-      ...(isJsCantonError(error.cause) && { code: error.cause.code }),
+      ...(isJsCantonError(error.cause) && { errorCode: error.cause.code }),
     }),
   });
   return actionProblem(500, 'Internal Server Error');
@@ -77,7 +80,7 @@ export function commandOutcomeProblem(error: unknown) {
     // Category 3 means the ledger timed out with the command state unknown.
     if (cause.errorCategory !== 3) return undefined;
   }
-  console.error('Ledger command result unavailable', { commandId, updateId });
+  log.error('Ledger command result unavailable', { commandId, updateId });
   return actionProblem(504, 'The action may still complete. Refresh before retrying.');
 }
 
@@ -94,6 +97,6 @@ export function tenantRegistrationProblem(error: unknown, code: unknown, logMess
   if (error instanceof Response) return error;
   if (error instanceof TenantRegistrationError) return problem(error.status, error.message);
   if (code === 'VALIDATION' || code === 'PARSE') return problem(400, 'Invalid request');
-  console.error(logMessage, error instanceof Error ? error.name : 'unknown error');
+  log.error(logMessage, { errorName: error instanceof Error ? error.name : 'unknown error' });
   return problem(500, 'Internal Server Error');
 }

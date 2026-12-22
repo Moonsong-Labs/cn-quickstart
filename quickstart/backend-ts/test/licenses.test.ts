@@ -7,6 +7,7 @@ import { TokenRegistryError } from '../src/integrations/token-registry/error.ts'
 import { findActiveLicenses, type RenewalRegistry } from '../src/modules/licenses/index.ts';
 import { exerciseResponse, sharedSecretApp, stubLedger, stubPool } from './fixtures/app.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
+import { captureLogs } from './fixtures/logs.ts';
 
 const licensePayload = (provider: string, user: string, licenseNum: string) => ({
   provider,
@@ -517,13 +518,19 @@ test('Logs why the Registry failed without publishing it or its cause', async ()
   getRegistryAdminId.mockRejectedValueOnce(
     new TokenRegistryError(message, { cause: new Error('Sensitive registry details') }),
   );
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const logs = captureLogs();
   const response = await renew(await login('app-provider'));
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-  expect(log.mock.calls).toEqual([
-    ['Processing license renewal failed', { errorName: 'TokenRegistryError', message }],
+  expect(logs()).toEqual([
+    expect.objectContaining({
+      level: 'ERROR',
+      message: 'Processing license renewal failed',
+      errorName: 'TokenRegistryError',
+      errorMessage: message,
+    }),
   ]);
+  expect(JSON.stringify(logs())).not.toContain('Sensitive');
   expect(post).not.toHaveBeenCalled();
 });
 

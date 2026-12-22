@@ -7,8 +7,11 @@ import { connectLedger } from './integrations/ledger/connect.ts';
 import { LedgerApiError } from './integrations/ledger/error.ts';
 import { createScanClient } from './integrations/scan/client.ts';
 import { createTokenRegistry } from './integrations/token-registry/client.ts';
+import { createLogger } from './logging/logger.ts';
 import { createCouponReader } from './modules/rewards/coupons.ts';
 import { createUpdateReader } from './modules/rewards/ledger.ts';
+
+const log = createLogger('server');
 
 /**
  * Loads configuration, connects to the Ledger, and verifies that the authenticated user
@@ -20,7 +23,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   const application = readApplicationConfig(env);
   const postgres = readPostgresConfig(env);
   const registry = env.TOKEN_REGISTRY_URL === undefined ? undefined : createTokenRegistry(env);
-  if (!registry) console.warn('TOKEN_REGISTRY_URL is not set, so license renewals will fail');
+  if (!registry) log.warn('TOKEN_REGISTRY_URL is not set, so license renewals will fail');
   const ledger = await connectLedger(env);
   const { user } = await ledger.client.get('/v2/authenticated-user').catch((cause: unknown) => {
     throw new LedgerApiError('Failed to verify Ledger API identity', { cause });
@@ -31,7 +34,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   if (user.isDeactivated) throw new Error('Authenticated Ledger API user is deactivated');
 
   const pqs = new Pool(postgres);
-  pqs.on('error', () => console.error('PQS database connection failed'));
+  pqs.on('error', () => log.error('PQS database connection failed'));
   try {
     // Validate the PQS schema even when no contracts have been ingested.
     await pqs
@@ -50,7 +53,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
             readUpdate: createUpdateReader(ledger, provider),
             listCoupons: createCouponReader(pqs, provider),
           };
-    if (!rewards) console.warn('SCAN_URL is not set, so the rewards page will answer 503');
+    if (!rewards) log.warn('SCAN_URL is not set, so the rewards page will answer 503');
     return {
       app: createApp({ ledger, application, pqs, registry, rewards }, config),
       config,
