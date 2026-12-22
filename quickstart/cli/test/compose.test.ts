@@ -149,9 +149,7 @@ describe('composeArgs', () => {
     settings.extraEnvFiles = ['./mine.env'];
     const args = composeArgs(settings);
     expect(args.indexOf('./mine.yaml')).toBeGreaterThan(
-      args.indexOf('./docker/backend-service/debug.yaml') === -1
-        ? args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`)
-        : args.indexOf('./docker/backend-service/debug.yaml'),
+      args.indexOf('./docker/backend-service/compose.java.yaml'),
     );
     expect(args.indexOf('./mine.yaml')).toBeLessThan(args.indexOf('--env-file'));
     expect(args.indexOf('./mine.env')).toBeGreaterThan(

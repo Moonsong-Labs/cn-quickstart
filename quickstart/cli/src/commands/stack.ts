@@ -179,12 +179,10 @@ async function restartBackend(ctx: CommandContext): Promise<number> {
   const built = await runBuild(ctx, 'backend');
   if (built !== 0) return built;
   const project = composeProject(ctx);
-  /** `-s` stops it first. */
-  const removed = await composeFetched(ctx, project, ['rm', '-s', '-f', 'backend-service']);
+  /** `up` starts both again, because the tenant registration depends on the backend. */
+  const services = ['backend-service', 'register-app-user-tenant'];
+  const removed = await composeFetched(ctx, project, ['rm', '-s', '-f', ...services]);
   if (removed !== 0) return removed;
-  /** Remove the tenant container so the next `up` recreates it. */
-  const tenant = await composeFetched(ctx, project, ['rm', '-s', '-f', 'register-app-user-tenant']);
-  if (tenant !== 0) return tenant;
   return composeFetched(ctx, project, ['up', '-d', '--no-recreate', 'register-app-user-tenant']);
 }
 
