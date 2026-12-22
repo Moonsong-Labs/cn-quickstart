@@ -45,7 +45,7 @@ export type Settings = {
   /** True when `LOCALNET_DIR` was explicitly set in the environment or env files rather than defaulted. */
   localnetDirExplicit?: boolean;
   /**
-   * `COMPOSE_PROJECT_NAME` from the environment, or else from `QS_EXTRA_ENV_FILES` over `.env.local` over `.env`.
+   * `COMPOSE_PROJECT_NAME` from the environment, or else from `.env.local` over `.env`.
    * Unset when empty. Compose reads the same value from those env files, so it names the stacks
    * that pass them; `qs` needs it to find their containers by name when the LocalNet files are missing.
    */
@@ -223,15 +223,6 @@ export function readProject(
   const testRaw = pick('TEST_MODE');
   /** Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
   const constraintsRaw = pick('RESOURCE_CONSTRAINTS_ENABLED');
-  const extraEnvFiles = colonList(pick('QS_EXTRA_ENV_FILES'));
-  /**
-   * Compose takes its project name from the last env file that sets it. `qs` must use the same
-   * name, because it stops and deletes by project.
-   */
-  for (const extra of extraEnvFiles) {
-    const name = parseDotEnv(readOptional(resolve(dir, extra)) ?? '').get('COMPOSE_PROJECT_NAME');
-    if (name !== undefined) fileEnv.set('COMPOSE_PROJECT_NAME', name);
-  }
   const composeProjectName = firstNonEmpty(pick('COMPOSE_PROJECT_NAME'));
 
   return {
@@ -257,7 +248,7 @@ export function readProject(
       composeProjectName,
       localnetProject: firstNonEmpty(env.COMPOSE_PROJECT_NAME) ?? 'localnet',
       extraComposeFiles: colonList(pick('QS_EXTRA_COMPOSE_FILES')),
-      extraEnvFiles,
+      extraEnvFiles: colonList(pick('QS_EXTRA_ENV_FILES')),
     },
   };
 }

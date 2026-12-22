@@ -461,21 +461,6 @@ describe('composeExisting', () => {
     ]);
   });
 
-  test('takes the project name from Compose when there are extra Compose files', async () => {
-    const dir = await tempProject(cleaner.dirs, 'QS_EXTRA_COMPOSE_FILES=extra.yaml\n');
-    const missing = join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA);
-    await rm(missing, { recursive: true, force: true });
-    const { context } = existingContext(dir);
-    const fake = fakeRunner([{ stdout: '{"name":"from-compose"}' }]);
-    context.runner = fake.runner;
-    expect(await composeExisting(context, readProject(dir, {}), ['down', '-v'])).toBe(0);
-    const [config, down] = fake.calls.map((call) => call.cmd);
-    expect(config).toContain('extra.yaml');
-    /** The LocalNet files are missing, so Compose must not get them. */
-    expect(config?.filter((arg) => arg.startsWith(missing))).toEqual([]);
-    expect(down).toEqual(['docker', 'compose', '-p', 'from-compose', 'down', '-v']);
-  });
-
   test('uses the install-request project name for that stack', async () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
     await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
@@ -542,21 +527,5 @@ describe('composeProjectName', () => {
     expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
       'fromshell',
     );
-  });
-
-  test('reads COMPOSE_PROJECT_NAME from the last extra env file, which the shell still overrides', async () => {
-    const dir = await tempProject(
-      cleaner.dirs,
-      'COMPOSE_PROJECT_NAME=fromlocal\nQS_EXTRA_ENV_FILES=one.env:two.env\n',
-    );
-    await writeFile(join(dir, 'one.env'), 'COMPOSE_PROJECT_NAME=one\n');
-    await writeFile(join(dir, 'two.env'), 'COMPOSE_PROJECT_NAME=two\n');
-    expect(composeProjectName(readProject(dir, {}))).toBe('two');
-    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
-      'fromshell',
-    );
-    /** An empty shell value would hide the env file from Compose, so it must not reach Compose. */
-    const empty = { COMPOSE_PROJECT_NAME: '' };
-    expect(composeEnv(empty, readProject(dir, empty))).not.toHaveProperty('COMPOSE_PROJECT_NAME');
   });
 });

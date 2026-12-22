@@ -11,7 +11,7 @@ import {
   composeEnv,
   composeExisting,
   composeFetched,
-  resolveProjectName,
+  composeProjectName,
 } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
@@ -429,8 +429,6 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
   /**
@@ -453,14 +451,16 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       list: ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
       remove: ['docker', 'network', 'rm'],
     },
-    projectVolumes(await resolveProjectName(ctx, project)),
-    projectVolumes(await resolveProjectName(ctx, project, { stack: 'install-request' })),
+    projectVolumes(composeProjectName(project)),
+    projectVolumes(composeProjectName(project, { stack: 'install-request' })),
   ];
   const options = { cwd: project.dir, env: definedEnv(ctx.env) };
   if (ctx.dryRun) {
     for (const group of groups) await loggedRun(ctx.io, ctx.runner, group.list, options);
     return 0;
   }
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
   for (const group of groups) {
     ctx.io.note(`${paint('bold', group.title)}\n`);
     const ids = await idList(ctx, project.dir, group.list);
