@@ -16,7 +16,7 @@ import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { damlYamlFiles } from '../lib/dpm.ts';
 import type { Captured } from '../lib/exec.ts';
-import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
+import { formatCommand, loggedRun } from '../lib/exec.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
 import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
@@ -69,7 +69,7 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
       `{{index .Config.Labels "${BACKEND_LABEL}"}}`,
       'backend-service',
     ],
-    { cwd: project.dir, env: definedEnv(ctx.env) },
+    { cwd: project.dir, env: ctx.env },
   );
   if (inspected.code !== 0) return 0;
   const existing: Backend = inspected.stdout.trim() === 'ts' ? 'ts' : 'java';
@@ -292,7 +292,7 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
   return step(ctx.io, 'Removing build output', 'Build output removed', async () => {
     const status = await loggedRun(ctx.io, ctx.runner, ['./gradlew', 'clean'], {
       cwd: project.dir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     });
     if (status !== 0) return status;
     const packages = await damlYamlFiles(join(project.dir, 'daml'));
@@ -325,7 +325,7 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
   if (docker !== 0) return docker;
   await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', name], {
     cwd: project.dir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   return 0;
 }
@@ -349,7 +349,7 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
         ['docker', 'rm', '-f', 'quickstart-daml-shell', 'canton-console'],
         {
           cwd: project.dir,
-          env: definedEnv(ctx.env),
+          env: ctx.env,
         },
       );
       const app = await composeExisting(ctx, project, ['down', '-v', '--remove-orphans']);
@@ -397,7 +397,7 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
     projectVolumes(composeProjectName(project)),
     projectVolumes(composeProjectName(project, 'install-request')),
   ];
-  const options = { cwd: project.dir, env: definedEnv(ctx.env) };
+  const options = { cwd: project.dir, env: ctx.env };
   if (ctx.dryRun) {
     for (const group of groups) await loggedRun(ctx.io, ctx.runner, group.list, options);
     return 0;
@@ -422,7 +422,7 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
  * A non-zero status throws, because a failed listing should not look like an empty group.
  */
 async function idList(ctx: CommandContext, cwd: string, cmd: string[]): Promise<string[]> {
-  const result = await ctx.runner.capture(cmd, { cwd, env: definedEnv(ctx.env) });
+  const result = await ctx.runner.capture(cmd, { cwd, env: ctx.env });
   if (result.code !== 0) {
     throw new Error(`${cmd.join(' ')} failed (exit ${result.code}).`);
   }

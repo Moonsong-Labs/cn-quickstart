@@ -3,7 +3,7 @@
 
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { projectFromContext } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { runStart } from './stack.ts';
@@ -21,7 +21,7 @@ export async function runDevFrontend(ctx: CommandContext, start: boolean): Promi
   const project = projectFromContext(ctx);
   return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'dev'], {
     cwd: project.dir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 

@@ -5,7 +5,7 @@ import { type Dirent, readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, loggedRun } from './exec.ts';
+import { loggedRun } from './exec.ts';
 import { isMissing } from './fs.ts';
 
 /**
@@ -76,7 +76,7 @@ export async function dpmBuild(ctx: CommandContext, projectDir: string): Promise
   const version = damlSdkVersion(projectDir);
   return loggedRun(ctx.io, ctx.runner, [dpmExecutable(ctx.env), 'build', '--all'], {
     cwd: join(projectDir, 'daml'),
-    env: { ...definedEnv(ctx.env), DPM_SDK_VERSION: version },
+    env: { ...ctx.env, DPM_SDK_VERSION: version },
   });
 }
 
@@ -92,7 +92,7 @@ export async function dpmTest(ctx: CommandContext, projectDir: string): Promise<
     [dpmExecutable(ctx.env), 'test', '--package-root', 'licensing-tests'],
     {
       cwd: join(projectDir, 'daml'),
-      env: { ...definedEnv(ctx.env), DPM_SDK_VERSION: version },
+      env: { ...ctx.env, DPM_SDK_VERSION: version },
     },
   );
 }

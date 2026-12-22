@@ -6,7 +6,7 @@ import { Argument } from 'commander';
 import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { dpmBuild } from '../lib/dpm.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { type Project, projectFromContext, requireEnvLocal } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
@@ -45,15 +45,14 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
  * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  const env = definedEnv(ctx.env);
   const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
-    env,
+    env: ctx.env,
   });
   if (install !== 0) return install;
   return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'build'], {
     cwd: dir,
-    env,
+    env: ctx.env,
   });
 }
 
@@ -76,7 +75,7 @@ async function buildBackend(
 
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
+  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: ctx.env });
 }
 
 /**

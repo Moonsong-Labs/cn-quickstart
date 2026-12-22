@@ -134,6 +134,7 @@ describe('readProject', () => {
     const project = readProject(dir, {});
     expect(project.settings.localnetDir).toBe(join(dir, 'docker', 'modules', 'localnet'));
     expect(project.settings.localnetDirExplicit).toBe(false);
+    expect(readProject(dir, { MODULES_DIR: '/m' }).settings.localnetDir).toBe('/m/localnet');
   });
 
   test('expands LOCALNET_DIR references using the cache default when unset', async () => {

@@ -92,7 +92,7 @@ describe('runLocalnet', () => {
     expect(cmd).toContain(`${join(dir, '..', 'my-modules')}/localnet-overrides/compose.yaml`);
   });
 
-  test('start refuses an invalid localnet row before Compose runs, even when its directory exists', async () => {
+  test('start refuses an invalid or missing localnet row before Compose runs, even when its directory exists', async () => {
     const { dir, fake, context } = await setup();
     await writeFile(
       join(dir, 'links.csv'),
@@ -100,6 +100,8 @@ describe('runLocalnet', () => {
     );
     await mkdir(join(dir, '.cache', 'localnet', 'e214318'), { recursive: true });
     await expect(runLocalnet(context, 'start')).rejects.toThrow("Vendor commit 'e214318'");
+    await rm(join(dir, 'links.csv'));
+    await expect(runLocalnet(context, 'start')).rejects.toThrow('links.csv has no localnet row.');
     expect(composeCalls(fake.calls)).toEqual([]);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
   });

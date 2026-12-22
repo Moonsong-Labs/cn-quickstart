@@ -18,7 +18,7 @@ export type Call = {
   /** Working directory the command requested. */
   cwd: string;
   /** Environment the command requested, when the caller passed one. */
-  env?: Record<string, string>;
+  env?: Record<string, string | undefined>;
 };
 
 /** A scripted `capture` result. Omitted fields are an empty string or status 0. */

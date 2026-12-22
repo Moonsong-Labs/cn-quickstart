@@ -4,7 +4,7 @@
 import { basename, dirname, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { ensureDocker } from './docker.ts';
-import { definedEnv, loggedRun } from './exec.ts';
+import { loggedRun } from './exec.ts';
 import { ensureLocalnet, localnetPresent } from './localnet.ts';
 import type { Project, Settings } from './project.ts';
 
@@ -165,8 +165,8 @@ export function composeArgs(settings: Settings, stack: ComposeStack = 'app'): st
 export function composeEnv(
   env: Record<string, string | undefined>,
   project: Project,
-): Record<string, string> {
-  const child = definedEnv(env);
+): Record<string, string | undefined> {
+  const child = { ...env };
   for (const key of project.fileKeys) {
     const fromParent = env[key];
     if (fromParent === undefined || fromParent.length === 0) delete child[key];

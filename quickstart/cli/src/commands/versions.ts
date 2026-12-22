@@ -9,7 +9,7 @@ import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
 import { damlYamlFiles, readSdkLine } from '../lib/dpm.ts';
 import { parseDotEnv, upsertEnvFile } from '../lib/env.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
 import { projectFromContext } from '../lib/project.ts';
 import { askYesNo, EndOfInputError } from '../lib/prompts.ts';
@@ -276,7 +276,7 @@ async function publishedSpliceCommit(
   /** Remote ref lookup. Runs even under `--dry-run` because `capture` is read-only. */
   const result = await ctx.runner.capture(['git', 'ls-remote', '--tags', repo, tagRef, peeledRef], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (result.code !== 0) {
     throw new Error(`Could not resolve Splice tag '${version}' from ${repo}.`);
@@ -378,7 +378,7 @@ async function tagExistsAt(
 ): Promise<boolean> {
   const existing = await ctx.runner.capture(
     ['git', 'rev-parse', '--verify', '--quiet', `refs/tags/${spliceTag(version)}`],
-    { cwd: projectDir, env: definedEnv(ctx.env) },
+    { cwd: projectDir, env: ctx.env },
   );
   return existing.code === 0;
 }
@@ -390,7 +390,7 @@ async function tagExistsAt(
 async function workingTreeDirty(ctx: CommandContext, projectDir: string): Promise<boolean> {
   const result = await ctx.runner.capture(['git', 'status', '--porcelain'], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (result.code !== 0) throw new Error('Could not read git status before tagging.');
   return result.stdout.trim().length > 0;
@@ -422,13 +422,13 @@ async function tagSplice(
   if (exists) {
     const removed = await loggedRun(ctx.io, ctx.runner, ['git', 'tag', '-d', tag], {
       cwd: projectDir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     });
     if (removed !== 0) return removed;
   }
   return loggedRun(ctx.io, ctx.runner, ['git', 'tag', tag, '-m', spliceTagMessage(version)], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 

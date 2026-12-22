@@ -177,17 +177,7 @@ export function readProject(
    * when `links.csv` is absent or has no `localnet` row.
    */
   const defaultLocalnet = (): string =>
-    localnetCacheDir(dir) ?? join(resolvedModules(), 'localnet');
-  /**
-   * `MODULES_DIR` for the fallback `LOCALNET_DIR` default.
-   * A set value is expanded. An unset value uses the checkout default without
-   * looking `MODULES_DIR` up again, so a reference from that default cannot cycle.
-   */
-  const resolvedModules = (): string => {
-    const raw = fromEnvThenFiles(fileEnv, env, 'MODULES_DIR');
-    if (raw !== undefined && raw.length > 0) return lookup('MODULES_DIR');
-    return defaultModules;
-  };
+    localnetCacheDir(dir) ?? join(lookup('MODULES_DIR'), 'localnet');
   /**
    * Environment value when it is non-empty, otherwise the file value.
    * References inside the chosen value are expanded. An unset key stays unset

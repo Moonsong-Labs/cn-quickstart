@@ -20,8 +20,8 @@ import { paint } from './style.ts';
 /** Where a child process runs, and the environment it inherits. */
 export type SpawnOptions = {
   cwd: string;
-  /** Environment for the child. Undefined values are dropped by the caller. */
-  env?: Record<string, string>;
+  /** Environment for the child. Node.js leaves out the undefined values. */
+  env?: Record<string, string | undefined>;
   /** `capture` only: kill the child after this many milliseconds and reject with `ETIMEDOUT`. */
   timeoutMs?: number;
 };
@@ -81,17 +81,6 @@ export function formatCommand(cmd: readonly string[]): string {
   return cmd
     .map((arg) => (SHELL_META.test(arg) ? `'${arg.replaceAll("'", "'\\''")}'` : arg))
     .join(' ');
-}
-
-/**
- * Copy `env`, dropping undefined values, so it can be passed to a child process.
- */
-export function definedEnv(env: Record<string, string | undefined>): Record<string, string> {
-  const copy: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined) copy[key] = value;
-  }
-  return copy;
 }
 
 /**

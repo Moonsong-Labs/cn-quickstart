@@ -6,7 +6,7 @@ import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild, dpmTest } from '../lib/dpm.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { projectFromContext } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
@@ -50,7 +50,7 @@ export async function runIntegration(
   /** Workspace install. Playwright is a dependency of `integration-test`. */
   const installed = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: project.dir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (installed !== 0) return installed;
   if (install) {
@@ -61,7 +61,7 @@ export async function runIntegration(
   // The suite checks backend-specific pages, so it gets the backend even when only `.env.local` sets it.
   return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'test', ...args], {
     cwd: join(project.dir, 'integration-test'),
-    env: definedEnv({ ...ctx.env, BACKEND: project.settings.backend }),
+    env: { ...ctx.env, BACKEND: project.settings.backend },
   });
 }
 
@@ -83,7 +83,7 @@ export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promi
   ];
   return loggedRun(ctx.io, ctx.runner, args, {
     cwd: join(project.dir, 'integration-test'),
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 
@@ -95,7 +95,7 @@ export async function runReport(ctx: CommandContext): Promise<number> {
   const project = projectFromContext(ctx);
   return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'show-report'], {
     cwd: join(project.dir, 'integration-test'),
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 

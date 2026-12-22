@@ -4,7 +4,7 @@
 import type { Command } from 'commander';
 import { Argument } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside, paint } from '../lib/style.ts';
@@ -59,7 +59,7 @@ export async function runOpen(ctx: CommandContext, name?: OpenName): Promise<num
     /** Opener status. A missing command falls back to printing the URL. */
     const status = await loggedRun(ctx.io, ctx.runner, [opener, url], {
       cwd: ctx.cwd,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     });
     if (status === 127) {
       ctx.io.note(`${url}\n`);
