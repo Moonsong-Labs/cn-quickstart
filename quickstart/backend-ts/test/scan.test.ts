@@ -70,7 +70,7 @@ test('getRewardConfig reads the tick and the minting version', async () => {
       },
     },
   });
-  const { fetchRequest } = fakeFetch([
+  const { requests, fetchRequest } = fakeFetch([
     dso({ mintingVersion: 'RewardVersion_TrafficBasedAppRewards' }),
     dso(),
   ]);
@@ -83,6 +83,7 @@ test('getRewardConfig reads the tick and the minting version', async () => {
     roundSeconds: 120,
     trafficBased: false,
   });
+  expect(requests[0].url).toBe('http://splice:5012/prefix/api/scan/v1/dso');
 });
 
 /** An event with a verdict, recorded at `time` in `migration`. */
