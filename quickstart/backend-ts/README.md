@@ -86,6 +86,29 @@ authorized client (`azp`). Set `AUTH_APP_PROVIDER_ADMIN_AUDIENCE` and
 Quickstart defaults to `https://canton.network.global` and
 `app-provider-validator` for LocalNet onboarding.
 
+## Logs
+
+The backend writes one JSON object per line to stdout. The field names are those of Canton and
+Splice, so one log viewer format reads all three.
+
+```json
+{"@timestamp":"2026-01-01T12:00:00.000Z","level":"INFO","logger_name":"backend.ledger","message":"License_Renew committed","trace-id":"4bf9…4736","span-id":"00f0…02b7","span-name":"POST /licenses/{id}:renew","commandId":"renew-1","updateId":"1220…","durationMs":412}
+```
+
+Create a logger with `createLogger('<component>')` from `src/logging/logger.ts`, and pass values as
+fields instead of writing them into the message:
+
+```typescript
+log.info('License renewed', { commandId, contractId });
+```
+
+- Every line of a request has the same `trace-id`. The backend continues the caller's trace when the
+  request has a W3C `traceparent` header, and starts a new trace otherwise.
+- Each request is logged once, with its method, path, status, and duration. Successful `/health`
+  checks are not logged.
+- Each ledger command is logged when it is submitted and when it commits or fails.
+- Never log credentials, query strings, or error text from an upstream service that may contain them.
+
 ## Build and checks
 
 Run these commands from `quickstart/backend-ts`. Regenerate bindings after changing

@@ -1,5 +1,6 @@
 import { serve } from 'srvx';
 import { createApplication } from './bootstrap.ts';
+import { withRequestLog } from './http/plugins/logging.ts';
 import { createLogger } from './logging/logger.ts';
 
 const log = createLogger('server');
@@ -19,7 +20,7 @@ async function main() {
   // srvx directly, not `app.listen`, so a listen error such as EADDRINUSE rejects `ready()`.
   // The hostname keeps srvx from reading `HOST`. `shutdown` alone handles the signals.
   const server = serve({
-    fetch: (request) => app.fetch(request),
+    fetch: withRequestLog((request) => app.fetch(request)),
     hostname: '0.0.0.0',
     port: config.port,
     // Without a limit, Node reads a body of any size into memory, before the auth hooks run.

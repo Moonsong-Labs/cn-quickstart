@@ -7,6 +7,7 @@ import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { LedgerApiError } from '../src/integrations/ledger/error.ts';
 import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { captureLogs } from './fixtures/logs.ts';
 import { startServer, type TestServer } from './fixtures/server.ts';
 
 // Real SDK and generated bindings, with simulated participant HTTP responses.
@@ -254,4 +255,56 @@ test('Cancels a choice request on HTTP timeout without resubmitting', async () =
   } finally {
     release.resolve();
   }
+});
+
+test('Logs a committed command with its update ID', async () => {
+  const { connection } = await setup();
+  const logs = captureLogs();
+  await exerciseChoice(connection, options);
+  const command = {
+    level: 'INFO',
+    logger_name: 'backend.ledger',
+    commandId: options.commandId,
+    choiceName: accept.choiceName,
+    templateId: AppInstallRequest.templateId,
+    contractId: options.contractId,
+    actAs: options.actAs,
+  };
+  expect(logs()).toEqual([
+    expect.objectContaining({ ...command, message: `Submitting ${accept.choiceName}` }),
+    expect.objectContaining({
+      ...command,
+      message: `${accept.choiceName} committed`,
+      updateId: 'accept-update',
+      durationMs: expect.any(Number),
+    }),
+  ]);
+});
+
+test.each([
+  [
+    'a ledger rejection by its code',
+    {
+      code: 'CONTRACT_NOT_FOUND',
+      cause: 'private ledger details',
+      context: {},
+      errorCategory: 11,
+      grpcCodeValue: 5,
+    },
+    { errorCode: 'CONTRACT_NOT_FOUND' },
+  ],
+  ['a transport failure by its name', new TypeError('private host'), { errorName: 'TypeError' }],
+])('Logs %s without its details', async (_case, failure, expected) => {
+  const { connection } = await setup();
+  vi.spyOn(connection.client, 'post').mockRejectedValueOnce(failure);
+  const logs = captureLogs();
+  await expect(exerciseChoice(connection, options)).rejects.toBeInstanceOf(LedgerApiError);
+  expect(logs('WARN')).toEqual([
+    expect.objectContaining({
+      message: `${accept.choiceName} failed`,
+      commandId: options.commandId,
+      ...expected,
+    }),
+  ]);
+  expect(JSON.stringify(logs())).not.toContain('private');
 });

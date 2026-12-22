@@ -3,6 +3,7 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from 'vitest';
+import { withRequestLog } from '../src/http/plugins/logging.ts';
 import { createLogger } from '../src/logging/logger.ts';
 import { runInTrace, startTrace } from '../src/logging/trace.ts';
 import { captureLogs } from './fixtures/logs.ts';
@@ -10,6 +11,8 @@ import { captureLogs } from './fixtures/logs.ts';
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
 const CALLER_SPAN_ID = '00f067aa0ba902b7';
 const TRACEPARENT = `00-${TRACE_ID}-${CALLER_SPAN_ID}-01`;
+/** A contract ID as long as Canton's. */
+const CONTRACT_ID = `00${'ab'.repeat(68)}`;
 
 test('Writes one JSON line with the field names of the Canton log format', () => {
   const logs = captureLogs();
@@ -68,4 +71,57 @@ test('Keeps the traces of concurrent requests apart', async () => {
     ...Object.fromEntries(traces.map((trace) => [trace.spanName, trace.traceId])),
     outside: undefined,
   });
+});
+
+test('Logs each request once, under the same trace as the lines its handler wrote', async () => {
+  const logs = captureLogs();
+  const handle = withRequestLog(async () => {
+    createLogger('ledger').info('Submitting');
+    return new Response(null, { status: 409 });
+  });
+  const url = `http://localhost/licenses/${CONTRACT_ID}:renew?commandId=renew-1`;
+  await handle(new Request(url, { method: 'POST', headers: { traceparent: TRACEPARENT } }));
+
+  const [submitting, request, ...others] = logs();
+  expect(others).toEqual([]);
+  expect(request).toMatchObject({
+    level: 'INFO',
+    logger_name: 'backend.http',
+    message: expect.stringMatching(/^POST \/licenses\/\{id\}:renew 409 in \d+ ms$/),
+    'trace-id': TRACE_ID,
+    'span-parent-id': CALLER_SPAN_ID,
+    'span-name': 'POST /licenses/{id}:renew',
+    path: `/licenses/${CONTRACT_ID}:renew`,
+    status: 409,
+    commandId: 'renew-1',
+  });
+  expect(submitting).toMatchObject({ 'trace-id': TRACE_ID, 'span-id': request?.['span-id'] });
+});
+
+test('Logs a 5xx response as an error', async () => {
+  const logs = captureLogs();
+  await withRequestLog(() => new Response(null, { status: 503 }))(
+    new Request('http://localhost/rewards'),
+  );
+  expect(logs('ERROR')).toHaveLength(1);
+});
+
+test('Leaves successful health checks out, but not failed ones', async () => {
+  const logs = captureLogs();
+  const request = () => new Request('http://localhost/health');
+  await withRequestLog(() => new Response('ok'))(request());
+  expect(logs()).toEqual([]);
+  await withRequestLog(() => new Response(null, { status: 500 }))(request());
+  expect(logs()).toHaveLength(1);
+});
+
+test('Never logs the query string of an OIDC callback', async () => {
+  const logs = captureLogs();
+  await withRequestLog(() => new Response())(
+    new Request(
+      'http://localhost/login/oauth2/code/AppProvider?code=secret-code&state=secret-state',
+    ),
+  );
+  expect(logs()).toHaveLength(1);
+  expect(JSON.stringify(logs())).not.toContain('secret');
 });
