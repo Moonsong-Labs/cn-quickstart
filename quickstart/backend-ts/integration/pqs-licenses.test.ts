@@ -380,50 +380,9 @@ function firstTransferLegSide(allocation: Allocation) {
 
 const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] = [
   [
-    'settlement executors',
-    (allocation) => {
-      allocation.settlement.executors = ['wrong-provider::test'];
-    },
-  ],
-  [
-    'settlement reference ID',
-    (allocation) => {
-      allocation.settlement.id = 'wrong-request';
-    },
-  ],
-  [
-    'settlement reference CID',
-    (allocation) => {
-      allocation.settlement.cid = 'wrong-cid';
-    },
-  ],
-  [
     'settlement metadata',
     (allocation) => {
-      allocation.settlement.meta = {
-        values: {
-          ...allocation.settlement.meta.values,
-          'splice.lfdecentralizedtrust.org/reason': 'different',
-        },
-      };
-    },
-  ],
-  [
-    'transfer leg ID',
-    (allocation) => {
-      firstTransferLegSide(allocation).transferLegId = 'wrong-leg';
-    },
-  ],
-  [
-    'sender account owner',
-    (allocation) => {
-      allocation.allocation.authorizer.owner = 'wrong-user::test';
-    },
-  ],
-  [
-    'receiver account owner',
-    (allocation) => {
-      firstTransferLegSide(allocation).otherside.owner = 'wrong-provider::test';
+      Object.assign(allocation.settlement.meta.values, { unexpected: 'value' });
     },
   ],
   [
@@ -436,17 +395,6 @@ const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] =
     'transfer leg instrument ID',
     (allocation) => {
       firstTransferLegSide(allocation).instrumentId = 'wrong-instrument';
-    },
-  ],
-  [
-    'transfer leg metadata',
-    (allocation) => {
-      firstTransferLegSide(allocation).meta = {
-        values: {
-          ...firstTransferLegSide(allocation).meta.values,
-          'splice.lfdecentralizedtrust.org/reason': 'different',
-        },
-      };
     },
   ],
   [

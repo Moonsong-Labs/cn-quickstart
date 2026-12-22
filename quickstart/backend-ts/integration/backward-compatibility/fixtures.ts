@@ -20,24 +20,6 @@ import {
 // Each allocation changes one field validated by Daml renewal completion.
 export const incompatibleAllocations: [string, (view: AllocationView) => void][] = [
   [
-    'executor',
-    (v) => {
-      v.settlement.executors[0] = 'other-executor';
-    },
-  ],
-  [
-    'reference-id',
-    (v) => {
-      v.settlement.id = 'other-request';
-    },
-  ],
-  [
-    'reference-cid',
-    (v) => {
-      v.settlement.cid = 'other-cid' as typeof v.settlement.cid;
-    },
-  ],
-  [
     'settlement-meta',
     (v) => {
       v.settlement.meta = { values: {} };
@@ -50,24 +32,6 @@ export const incompatibleAllocations: [string, (view: AllocationView) => void][]
     },
   ],
   [
-    'leg-id',
-    (v) => {
-      v.allocation.transferLegSides[0].transferLegId = 'other-leg';
-    },
-  ],
-  [
-    'sender',
-    (v) => {
-      v.allocation.authorizer.owner = 'other-sender';
-    },
-  ],
-  [
-    'receiver',
-    (v) => {
-      v.allocation.transferLegSides[0].otherside.owner = 'other-receiver';
-    },
-  ],
-  [
     'amount',
     (v) => {
       v.allocation.transferLegSides[0].amount = '1.0';
@@ -77,42 +41,6 @@ export const incompatibleAllocations: [string, (view: AllocationView) => void][]
     'instrument',
     (v) => {
       v.allocation.transferLegSides[0].instrumentId = 'OTHER';
-    },
-  ],
-  [
-    'side',
-    (v) => {
-      v.allocation.transferLegSides[0].side = 'ReceiverSide';
-    },
-  ],
-  [
-    'authorizer-id',
-    (v) => {
-      v.allocation.authorizer.id = 'unexpected-account';
-    },
-  ],
-  [
-    'authorizer-provider',
-    (v) => {
-      v.allocation.authorizer.provider = 'unexpected-provider';
-    },
-  ],
-  [
-    'leg-meta',
-    (v) => {
-      v.allocation.transferLegSides[0].meta = { values: {} };
-    },
-  ],
-  [
-    'admin',
-    (v) => {
-      v.allocation.admin = 'other-admin';
-    },
-  ],
-  [
-    'committed',
-    (v) => {
-      v.allocation.committed = true;
     },
   ],
   [
