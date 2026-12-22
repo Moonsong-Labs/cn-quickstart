@@ -15,8 +15,9 @@ register_tenant() {
   local partyId=$2
   local clientId=$3
   local issuerUrl=$4
-  local url="http://backend-service:${BACKEND_PORT}/admin/tenant-registrations"
-  local tenant='{
+  echo "register_tenant $partyId $clientId $issuerUrl" >&2
+  curl_check "http://backend-service:${BACKEND_PORT}/admin/tenant-registrations" "$token" "application/json" \
+   --data-raw '{
      "tenantId": "AppUser",
      "partyId": "'$partyId'",
      "walletUrl": "http://wallet.localhost:'${APP_USER_UI_PORT}'",
@@ -24,16 +25,6 @@ register_tenant() {
      "issuerUrl": "'$issuerUrl'",
      "internal": false
    }'
-  echo "register_tenant $partyId $clientId $issuerUrl" >&2
-
-  local tenants
-  tenants=$(curl_check "$url" "$token" "application/json")
-  if echo "$tenants" | has_matching_entry "$tenant"; then
-    echo "tenant already registered" >&2
-    return
-  fi
-
-  curl_check "$url" "$token" "application/json" --data-raw "$tenant"
 }
 
 register_tenant "$APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN" "$APP_USER_PARTY" "$AUTH_APP_USER_BACKEND_OIDC_CLIENT_ID" "$AUTH_APP_USER_ISSUER_URL"
