@@ -78,9 +78,11 @@ export default defineConfig(({ mode }: ConfigEnv) => {
           rewrite: (path) => path.replace(/^\/api/, ''),
           configure: setProxyCustomHeaders,
         },
-        '/login': {
+        // Same rewrite as nginx (config/nginx/frontend.conf). The page /login stays with Vite.
+        '/login/shared-secret': {
           target: `http://localhost:${backendPort}/`,
           changeOrigin: false,
+          rewrite: () => '/login',
           configure: setProxyCustomHeaders,
         },
         '/login/oauth2': {
