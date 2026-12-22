@@ -18,7 +18,7 @@ services:
       DAML_SHELL_POSTGRES_PASSWORD: "${DB_PASSWORD}"
       DAML_SHELL_POSTGRES_DATABASE: "${SHELL_DB:-pqs-app-provider}"
     networks:
-      - ${DOCKER_NETWORK}
+      - quickstart
     command: --connect
     stdin_open: true
     tty: true
