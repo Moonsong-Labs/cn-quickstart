@@ -265,11 +265,11 @@ describe('runDoctor', () => {
   test('warns when the SDK listing fails or has no active SDK', async () => {
     /** Failed command, malformed JSON, and a list with no active row. */
     const listings = [
-      { code: 1, stderr: 'Error: boom\n' },
-      { stdout: 'not-json\n' },
-      { stdout: '[{"version":"9.9.9","installed":true}]\n' },
-    ];
-    for (const listing of listings) {
+      [{ code: 1, stderr: 'Error: boom\n' }, 'boom'],
+      [{ stdout: 'not-json\n' }, 'could not read the SDK list'],
+      [{ stdout: '[{"version":"9.9.9","installed":true}]\n' }, 'could not read the SDK list'],
+    ] as const;
+    for (const [listing, detail] of listings) {
       const { context, noted } = await ctx([
         { code: 0 },
         { stdout: '29.8.2\n' },
@@ -281,9 +281,7 @@ describe('runDoctor', () => {
         { stderr: 'openjdk version "21.0.2"\n' },
       ]);
       expect(await runDoctor(context)).toBe(0);
-      expect(noted()).toContain('! Daml SDK');
-      expect(noted()).toMatch(/! Daml SDK {6}could not list SDKs \(exit [01]\)/);
-      expect(noted()).not.toContain('not found on PATH');
+      expect(noted()).toContain(`! Daml SDK      ${detail}\n`);
       expect(noted()).toContain('✓ JDK');
     }
   });
@@ -317,7 +315,7 @@ describe('runDoctor', () => {
     ).toBe(0);
     expect(io.noted()).toContain('! Daml SDK');
     expect(io.noted()).toContain('! dpm CLI');
-    expect(io.noted()).toContain(`could not run ${dpmPath} (EACCES)`);
+    expect(io.noted()).toContain(`spawn ${dpmPath} EACCES`);
     expect(io.noted()).not.toContain('not found on PATH');
     expect(io.noted()).toContain('✓ Docker');
     expect(io.noted()).toContain('✓ JDK');
