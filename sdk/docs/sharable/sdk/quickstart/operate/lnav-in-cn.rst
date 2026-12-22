@@ -9,508 +9,356 @@ Debugging and troubleshooting with lnav
    :local:
    :backlinks: top
 
-Jumping In
-==========
+`lnav <https://lnav.org>`__ is a log viewer that runs in the terminal.
+Quickstart uses it to show the logs of every container as one timeline: the backend, Canton, Splice, PQS, nginx, Keycloak, and PostgreSQL.
 
-``lnav`` is a log file viewer and navigator that helps you view, search, filter, and analyze log files.
-This section gets you started quickly with ``lnav`` in CN application development using LocalNet.
-Screenshots and instructions are made with ``lnav version 0.13.1``.
+With the TypeScript backend, all the work that one request causes has the same trace ID.
+This guide takes the trace ID from an error message in the UI and follows it to the cause in Canton.
 
-lnav download & documentation
------------------------------
-
-Download ``lnav`` for your OS at the `lnav download page <https://lnav.org/downloads>`__.
-
-You can check the location of ``lnav`` on your machine with ``which lnav``.
-Display the version of ``lnav`` with ``lnav --version``.
-
-.. image:: images/lnav-version.png
-   :alt: lnav version
-
-If you’re unfamiliar with lnav, read `their docs <https://docs.lnav.org/en/v0.13.1/>`__.
-
-Install Canton lnav format
---------------------------
-
-The Canton Network has a custom ``lnav`` configuration to help you view and analyze Canton logs.
-The configuration is defined in JSON and lives in the open source Hyperledger Labs Splice repository.
-You can read the schema to understand available values and the construction of logs when debugging with ``lnav`` in CN applications.
-
-.. image:: images/lnav-hyperledger-labs.png
-   :alt: Splice lnav format
-   :width: 60%
-
-``splice/canton/canton-json.lnav.json``
-
-Download the configuration and install it for ``lnav`` usage:
-
-::
-
-   curl -L https://raw.githubusercontent.com/hyperledger-labs/splice/main/canton/canton-json.lnav.json -o /tmp/canton-json.lnav.json && lnav -i /tmp/canton-json.lnav.json
-
-Now you're ready to navigate CN logs with ``lnav``.
-
-Capture Quickstart logs
-=======================
-
-To capture logs for all the quickstart containers, run ``pnpm qs logs --capture``.
-Allow the terminal running ``pnpm qs logs --capture`` to operate in the background.
-Then, in a separate terminal run ``pnpm qs start`` to launch the containers.
-
-.. image:: images/lnav-make-capture-logs.png
-   :alt: Capture logs
-   :width: 25%
-
-Start ``pnpm qs logs --capture`` in terminal 1
-
-Find the logs
-=============
-
-The containers create logs in the ``logs/`` directory while running, starting from initialization.
-See the available logs by running ``ls logs``.
-
-.. image:: images/lnav-ls-logs.png
-   :alt: List logs
-   :width: 55%
-
-Canton logs
-===========
-
-``clog`` pronounced “c-log” are Canton logs that follow the custom Canton log formatting, as mentioned above.
-``clogs`` are generally used for long-running services such as Canton and Splice, while the standard log files usually indicate initialization scripts and utilities.
-
-View live ``clogs`` by running ``lnav logs/*.clog`` from the ``quickstart/`` directory.
-(Exit at any time by pressing “q” or typing “:quit”)
-
-The clogs show a live stream of logs emanating from Canton, Splice, and backend services.
-
-Navigating events
-=================
-
-In the terminal, create a business event to trace by running ``pnpm qs demo install-request``.
-
-Return to ``lnav``.
-Pause and unpause the stream as needed while working through this guide by pressing “=”.
-
-Search for an event
--------------------
-
-Create a search for “AppInstallRequest” by typing ``/AppInstallRequest``.
-
-.. image:: images/lnav-app-install-request-event.png
-   :alt: lnav app install request event
-
-Use “n” and “shift + N” to jump through entries containing “AppInstallRequest”.
-“>” and “<” scroll horizontally across long entries.
-
-Press “shift + G” if you need to jump to recent entries.
-This will resume the live stream, if unpaused.
-
-Filter an event
----------------
-
-To focus on events of interest, make a “filter-in” search with ``:filter-in AppInstallRequest``
-
-Unlike search, which highlights matches within the log stream, ``:filter-in`` shows only log entries that contain the requested information.
-
-.. image:: images/lnav-filter-in-app-install-request.png
-   :alt: lnav filter-in app install request
-
-Clear filter-in results
------------------------
-
-Return to the live stream with ``:reset-session``.
-If you return to a blank log, use ``q`` to quit and reenter ``lnav`` with ``lnav logs/*.clog``.
-
-Generate events for analysis
-----------------------------
-
-Perform a complete business operation in the Quickstart application to generate traceable events for log analysis.
-
-Quick workflow summary
-----------------------
-
-1. Log in as ``app-provider`` at ``localhost:3000``
-2. Accept the install request
-3. Create a license
-4. Issue a license renewal request
-5. Log in as ``app-user`` and make the payment in the Canton Wallet.
-6. Accept and allocate payment for the renewal
-7. Return to the app as ``app-provider`` and complete the renewal
-
-For detailed step-by-step instructions with screenshots, see :ref:`quickstart-explore-the-demo`.
-
-Search by Trace ID
-==================
-
-The logs include an `OpenTelemetry trace <https://opentelemetry.io/docs/concepts/signals/traces/>`__ identifier (trace-id) for analysis purposes.
-A trace ID is useful since they are recorded with logs in different containers.
-Trace IDs help you follow a single operation across all services.
-This is a key log analysis technique that you will use frequently.
-
-Find a Trace ID
----------------
-
-Find a Trace ID by filtering with ``:filter-in listLicenses``
-The Trace ID is the string of characters wrapped in the parentheses.
-
-.. image:: images/lnav-filter-in-listlicenses.png
-   :alt: trace id filtering
-
-Select and copy the Trace ID of any entry.
-
-For example, “835a02159672310b58c2b106b482654d”
-
-.. warning:: Your trace ID will be unique. Copying this example will result in 0 results.
-
-Filter by Trace ID
-------------------
-
-Filter to see only logs related to this specific Trace ID:
-
-::
-
-   :reset-session
-   :filter-in 835a02159672310b58c2b106b482654d
-
-Now, you can view all log entries across any containers that handled this request.
-
-.. image:: images/lnav-trace-id.png
-   :alt: lnav trace id
-
-Alternatively, you can search for the trace ID without filtering:
-
-::
-
-   :reset-session
-   /0f23f6d54af3176a6d4c904ed66e8702
-
-This highlights all occurrences without hiding other logs.
-
-Filter (``:filter-in``) - When you want to focus exclusively on one operation.
-Search (``/``) - When you want context from surrounding logs.
-
-Power Use of lnav
-=================
-
-The "Jumping In" and "Capture Quickstart logs" sections introduced you to ``lnav``.
-This section introduces you to more powerful features for monitoring your Canton Network applications during development.
-
-Integrate ``lnav`` into your workflow:
-
-* **Development**: Monitor application behavior as you build features, verify that Daml contracts and workflows execute as expected, and catch and diagnose issues early.
-* **Debugging**: Trace the flow of operations across Canton, Splice, and backend services, use trace IDs to understand the complete lifecycle of failed operations, and filter logs to isolate specific issues without noise from unrelated events.
-* **Troubleshooting**: Quickly locate errors and warnings, search for specific operations, contract IDs, or party identifiers, and analyze the sequence of events leading to unexpected behavior.
-
-The ability to effectively read and analyze logs is crucial for building robust Canton Network applications.
-As your applications grow in complexity, ``lnav`` becomes an invaluable tool for understanding system behavior, identifying bottlenecks, and resolving issues efficiently.
-
-Further exploration of lnav clogs
-=================================
-
-The remainder of this guide is intended to increase your familiarization with ``lnav``.
-Practice the following commands while in ``lnav``.
-
-Press “g” on the keyboard to go to the top of the logs. 
-“Shift + g” takes you to the end of the logs and reinitiates the stream.
-
-Pause and unpause the stream with “=”.
-
-Use the left cursor key to view the log entry’s file origination point.
-
-.. image:: images/lnav-view-log-origination.png
-   :alt: lnav file origin
-
-Use the right cursor key to view the log entry.
-
-.. image:: images/lnav-view-log-entry.png
-   :alt: lnav log entry
-
-Using “shift + right” and “shift + left” moves the view in smaller increments.
-
-Use “x” to expand and collapse information within the square brackets after the date.
-
-.. image:: images/lnav-collapse-expand-metadata.png
-   :alt: expand collapse lnav metadata
-
-“CTRL + x” toggles cursor mode to move a cursor line.
-
-Mark and copy lines
-===================
-
-* Use “m” to mark lines.
-* Copy lines with “c” to mark and copy entries into clipboard.
-* “m” and “c” allow you to easily share log entries of interest.
-* “Shift + J” copies subsequent lines.
-* “Shift + K” unmarks subsequent lines.
-* “u” and “Shift + U” allows you to jump between marked lines
-* “Shift + C” clears all marked lines.
-
-Find errors, warnings, and trace IDs
-====================================
-
-* “e” and “Shift + E” jumps between errors
-* “w” and “Shift + W” jumps between warning messages
-* “o” and “Shift + O” jumps between traceIds (opId)
-
-Time
-====
-
-“Shift + T” toggles time marks where the selected item is the center of time.
-The smaller the digit the closer to the event the log is and the larger the number, the further from the event.
-Time is demarcated in seconds.
-
-.. image:: images/lnav-time-toggle.png
-   :alt: lnav time toggle
-
-Command mode
+Install lnav
 ============
 
-As a Canton Network developer, command mode gives you precise control over log navigation,
-filtering, and analysis-essential functions for isolating trace IDs, filtering by service component,
-or narrowing down time windows when debugging distributed Canton operations.
-This section highlights a few of the most commonly used commands.
+Install lnav 0.13.0 or later from the `lnav download page <https://lnav.org/downloads>`__.
+On macOS you can run ``brew install lnav``.
+Older versions can hide errors when a filter is on.
 
-Enter command mode with the colon key, “:” then type your desired command.
+``pnpm qs doctor`` tells you if lnav is missing or too old.
 
-To scroll through command history, press “:” followed by the up arrow.
+You don't need to install the Canton log format.
+Quickstart includes it in ``quickstart/config/lnav``, with its own views and scripts.
 
-A small selection of available commands are showcased in the Appendix section below.
-Read the ``lnav`` documentation for a full list of `available commands <https://docs.lnav.org/en/latest/commands.html#commands>`__.
+Open the logs
+=============
 
-Help
-----
-
-For detailed documentation of any command use ``:help`` or “?”.
-Exit help with “q” or “?”
-
-Prune logs
-==========
-
-From time to time you may desire to prune logs.
-You can prune all logs and start with a fresh logs subdirectory with:
+Trace IDs that start in the UI need the TypeScript backend.
+If the application already runs with the Java backend, stop it with ``pnpm qs stop``.
+Add ``BACKEND=ts`` to ``quickstart/.env.local``, then start the application and open the logs:
 
 ::
-   
-   docker rm -f $(docker ps -qa); docker system prune -f; docker volume prune -f; rm -r logs; mkdir logs
 
-You need to run ``pnpm qs start`` to resume operations after running this command.
+   pnpm qs start
+   pnpm qs logs --open
 
-.. image:: images/lnav-prune-logs.png
-   :alt: lnav prune logs
+lnav follows the logs until you press ``q``. All times are in UTC.
+
+The view starts with ``INFO`` and above.
+It leaves out the ``INFO`` lines that Canton and Splice repeat every few seconds, and never leaves out their warnings and errors.
+To see everything, type ``:set-min-log-level debug`` and press Enter.
+To return to the first view, type ``|qs-view`` and press Enter.
+
+Read a line
+-----------
+
+The backend, Canton, Splice, and PQS lines have the same layout:
+
+.. code-block:: text
+
+   2026-12-22T20:18:58.834Z [-] WARN - backend.ledger (8807618d51be807d6db8106ea95b32d8-POST /app-install-requests/{id}:accept--48aaec3b8d9f24ae) - AppInstallRequest_Accept failed
+     contractId: 00fd488be66fa6...
+     errorCode: LOCAL_VERDICT_LOCKED_CONTRACTS
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Part
+     - Meaning
+   * - ``2026-12-22T20:18:58.834Z``
+     - Time in UTC.
+   * - ``WARN``
+     - Level.
+   * - ``backend.ledger``
+     - Logger. Canton loggers end with the node that wrote the line, for example ``participant=app-provider``, ``sequencer=sequencer``, or ``mediator=mediator``. One container runs all the Canton nodes.
+   * - ``8807618d51be807d6db8106ea95b32d8``
+     - Trace ID. The span name, the parent span ID, and the span ID follow it.
+   * - ``AppInstallRequest_Accept failed``
+     - Message.
+   * - ``contractId``, ``errorCode``
+     - Fields. Press ``p`` to see every field of the line at the top.
+
+Follow a failed command
+=======================
+
+Two people open the same install request and accept it at the same moment.
+One of them succeeds. The other one sees this message:
+
+.. code-block:: text
+
+   Error: Accepting AppInstallRequest reason: Internal Server Error (trace ID 8807618d51be807d6db8106ea95b32d8)
+
+You can follow these steps with any request, including one that succeeds.
+To create one, run ``pnpm qs demo install-request`` and accept the request in the UI.
+Then find its trace ID with the query in step 3.
+
+1. Show the trace
+-----------------
+
+In lnav, type the script name and the trace ID, then press Enter:
+
+.. code-block:: text
+
+   |qs-trace 8807618d51be807d6db8106ea95b32d8
+
+lnav now shows only this request, at ``INFO`` and above, from its first line.
+These are its main lines. Long names and IDs are shortened here:
+
+.. code-block:: text
+
+   58.104 INFO  backend.ledger            Submitting AppInstallRequest_Accept
+   58.113 INFO  participant=app-provider  Phase 1 started: Submitting 1 command(s) for interpretation
+   58.132 INFO  participant=app-provider  Phase 1 completed: Submitting 3 envelopes for Transaction request
+   58.305 INFO  mediator=mediator         Phase 2: Registered request
+   58.305 INFO  participant=app-user      Phase 3: Validating Transaction request
+   58.311 INFO  participant=app-provider  Phase 3: Validating Transaction request
+   58.316 INFO  participant=app-user      LOCAL_VERDICT_LOCKED_CONTRACTS: Rejected transaction is referring to locked contracts
+   58.317 INFO  participant=app-user      Phase 4: Sending for request approved=0, rejected=1, abstained=0
+   58.323 INFO  participant=app-provider  LOCAL_VERDICT_LOCKED_CONTRACTS: Rejected transaction is referring to locked contracts
+   58.324 INFO  participant=app-provider  Phase 4: Sending for request approved=0, rejected=1, abstained=0
+   58.643 INFO  mediator=mediator         Phase 5: Received 1 response(s)
+   58.648 INFO  mediator=mediator         Phase 6: Finalized request with verdict ParticipantReject
+   58.792 INFO  participant=app-user      Request is finalized as rejected
+   58.793 INFO  participant=app-provider  Request is finalized as rejected
+   58.834 WARN  backend.ledger            AppInstallRequest_Accept failed
+   58.834 ERROR backend.http              POST /app-install-requests/{id}:accept 500 in 732 ms
+
+2. Find where it stopped
+------------------------
+
+Canton processes a transaction in seven phases, and logs each one:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 25 65
+
+   * - Phase
+     - Node
+     - What happens
+   * - 1
+     - Submitting Participant Node
+     - Interprets the command and sends a confirmation request through the Sequencer.
+   * - 2
+     - Mediator
+     - Registers the request and waits for the Participant Nodes to respond.
+   * - 3
+     - Participant Nodes
+     - Check that the transaction is valid and that its contracts are still active.
+   * - 4
+     - Participant Nodes
+     - Approve or reject the transaction.
+   * - 5
+     - Mediator
+     - Collects the responses.
+   * - 6
+     - Mediator
+     - Decides, and sends the verdict to the Participant Nodes.
+   * - 7
+     - Participant Nodes
+     - Store the transaction. A rejected one has no phase 7 line.
+
+The last phase in the trace shows how far the command got:
+
+* **No phase 1 line**: the Participant Node refused the request, for example because the token was invalid, or the request never got there. Read the ``AuthInterceptor`` and ``ApiRequestLogger`` lines, and the backend error.
+* **Phase 1 started but not completed**: the Participant Node couldn't interpret the command, for example because the contract was already archived. The next line has the error code.
+* **Rejected in phase 3 or 4**: a Participant Node refused the transaction. The error code is in the line before phase 4.
+* **Every phase is there**: the ledger committed the transaction. The problem is in what the backend did next.
+
+In this example, both Participant Nodes rejected the transaction with ``LOCAL_VERDICT_LOCKED_CONTRACTS``.
+The `Canton error codes <https://docs.canton.network/global-synchronizer/reference/error-codes>`__ explain it: another transaction was already using the contract.
+
+3. Find the other command
+-------------------------
+
+Type ``;`` and a query, then press Enter:
+
+.. code-block:: text
+
+   ;SELECT * FROM qs_commands
+
+The result has one row for each command that the backend sent. Some columns are left out here:
+
+.. code-block:: text
+
+   log_time                 choice                    outcome    error                           ms   trace_id
+   2026-12-22 20:18:58.832  AppInstallRequest_Accept  committed  <NULL>                          721  709d437d1411d8459cd71b227791e956
+   2026-12-22 20:18:58.834  AppInstallRequest_Accept  failed     LOCAL_VERDICT_LOCKED_CONTRACTS  729  8807618d51be807d6db8106ea95b32d8
+
+The same choice was committed 2 milliseconds before this one failed.
+Move to a row with the arrow keys and press ``Shift+Q`` to go to that moment in the logs, or press ``q`` to go back to where you were.
+
+To check that both commands used the same contract, copy the start of the ``contractId`` from the failed line and filter by it.
+Leave out the first two characters, ``00``, because Canton leaves them out when it shortens an ID:
+
+.. code-block:: text
+
+   |qs-view
+   :filter-in fd488be66fa6
+
+Both ``Submitting AppInstallRequest_Accept`` lines are there, each with its own trace ID.
+The install request was accepted once, by the first command. Nothing is broken, and the second person only has to refresh the page.
+
+Trace your own API call
+=======================
+
+You can choose the trace ID of a call to the JSON Ledger API or to the TypeScript backend.
+Send it in a `traceparent <https://www.w3.org/TR/trace-context/#traceparent-header>`__ header.
+This example creates a party with the token from the :ref:`JSON API tutorial <quickstart-json-api-get-a-token>`:
+
+.. code-block:: bash
+
+   TRACE_ID=$(openssl rand -hex 16)
+   curl -X POST http://localhost:2975/v2/parties \
+     -H "Authorization: Bearer $USER_ADMIN_TOKEN" \
+     -H "Content-Type: application/json" \
+     -H "traceparent: 00-$TRACE_ID-$(openssl rand -hex 8)-01" \
+     -d '{"partyIdHint": "Bob"}'
+   echo "|qs-trace $TRACE_ID"
+
+Paste the last line of the output into lnav.
+
+Canton starts a new trace for some later work, such as when each node stores the new party.
+To find those lines, use ``|qs-view`` and filter by a name or an ID instead: ``:filter-in Bob``.
+
+Every response of the TypeScript backend has the trace ID in its ``x-trace-id`` header, so you can also read it in the network tab of your browser.
+
+Find other problems
+===================
+
+Queries
+-------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Query
+     - Result
+   * - ``;SELECT * FROM qs_errors``
+     - Every warning and error, with its trace ID.
+   * - ``;SELECT * FROM qs_requests``
+     - Every HTTP request that the TypeScript backend answered, with its status and duration.
+   * - ``;SELECT * FROM qs_requests WHERE status >= 400``
+     - Only the requests that failed.
+   * - ``;SELECT * FROM qs_commands``
+     - Every ledger command that the TypeScript backend sent, and how it ended.
+   * - ``;SELECT * FROM qs_commands ORDER BY ms DESC``
+     - The slowest commands first.
+
+Filters
+-------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Command
+     - Effect
+   * - ``:filter-in <text>``
+     - Shows only the lines that contain the text. It can be a regular expression, and upper and lower case are the same.
+   * - ``:filter-out <text>``
+     - Hides the lines that contain the text.
+   * - ``:filter-in participant=app-user``
+     - Shows one Canton node.
+   * - ``:filter-expr :durationMs > 500``
+     - Shows the lines where a field matches an SQL expression.
+   * - ``:set-min-log-level warning``
+     - Hides everything below a level.
+   * - ``:hide-lines-before 2026-12-22T20:18:58``
+     - Hides everything before a time. ``:hide-lines-after`` does the opposite.
+   * - ``|qs-view``
+     - Removes your filters and returns to the first view.
+
+A filter by party, contract, or package ID often needs ``:set-min-log-level debug``, because Canton logs most of the details at ``DEBUG``.
+
+Keys
+----
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Key
+     - Action
+   * - ``e`` / ``Shift+E``
+     - Next or previous error.
+   * - ``w`` / ``Shift+W``
+     - Next or previous warning.
+   * - ``o`` / ``Shift+O``
+     - Next or previous line of the same trace.
+   * - ``/text``, then ``n`` / ``Shift+N``
+     - Search, then go to the next or previous match. Other lines stay visible.
+   * - ``g`` / ``Shift+G``
+     - First or last line.
+   * - ``p``
+     - Show or hide every field of the line at the top.
+   * - ``x``
+     - Show or hide the fields that are shortened to ``⋮``.
+   * - Left arrow
+     - Show which file each line comes from.
+   * - ``Shift+T``
+     - Show the time since the first line, or since the last marked line.
+   * - ``m``, then ``c``
+     - Mark a line, then copy the marked lines.
+   * - ``?``
+     - Help.
+   * - ``q``
+     - Go back, or quit from the log view.
+
+The lnav documentation lists every `key <https://docs.lnav.org/en/latest/hotkeys.html>`__ and `command <https://docs.lnav.org/en/latest/commands.html>`__.
+
+Read logs after the stack is gone
+=================================
+
+Docker deletes the logs of a container with the container.
+Quickstart copies them to ``quickstart/logs`` first:
+
+* ``pnpm qs start`` copies them when the stack is up, and also when it fails to start.
+* ``pnpm qs stop``, ``pnpm qs clean docker``, and ``pnpm qs clean all`` copy them before they delete the containers.
+* ``pnpm qs logs --capture`` copies them when you ask, and exits.
+
+Each copy replaces the one before.
+``pnpm qs logs --open`` opens the last copy when no containers are left.
+
+Docker keeps the last 200 MB of the Canton logs, which is about 25 minutes, and as much of the Splice logs.
+If you need to keep a failure, run ``pnpm qs logs --capture`` soon after it.
+
+To share the logs, run this from ``quickstart/``:
+
+::
+
+   tar -czf my-cn-logs.tar.gz logs/
+
+The logs contain party names, and can contain contract data. Share them only with people who may see that data.
+
+When an integration test fails in this repository's CI, the workflow run has the same files in the artifact ``container-logs-java`` or ``container-logs-ts``.
+
+To open logs from CI or from another person, unpack them and run this from ``quickstart/``:
+
+::
+
+   TZ=UTC lnav -I config/lnav -c '|qs-view' path/to/logs
+
+If you run the Java backend
+===========================
+
+Quickstart runs the Java backend unless you set ``BACKEND=ts``.
+lnav reads its logs, but they have no trace ID.
+The UI shows none in its error messages, and ``qs_requests`` and ``qs_commands`` are empty.
+
+The other steps still work. The backend and Canton both log the command ID and the contract ID.
+Filter by one of them to find a Canton line, then use the trace ID of that line with ``|qs-trace``.
 
 Troubleshooting
 ===============
 
-If ``lnav`` crashes it may also force quit the capture logs script and delete all of the files in the ``logs/`` directory.
+**The view is empty, or lines are missing.**
+A filter is still on. Type ``|qs-view``.
 
-.. image:: images/lnav-troubleshooting.png
-   :alt: lnav troubleshooting
+**The trace has no lines.**
+The request may be older than the logs that Docker keeps. nginx, Keycloak, and PostgreSQL lines have no trace ID, so a request that failed there has no trace.
 
-To rebuild ``logs/`` and its ``*.clogs`` files, 
-you need to run ``pnpm qs stop && pnpm qs clean all`` and then ``pnpm qs start``.
+**lnav warns that some messages may not be sorted by time correctly.**
+You can ignore this warning if you opened the logs with ``pnpm qs logs --open``, or with ``TZ=UTC``.
+Without ``TZ=UTC``, lnav sorts the Keycloak, nginx, and PostgreSQL lines hours away from the others.
 
-Appendix
-========
-
-Correlation mechanisms
-----------------------
-
-Canton Network uses several correlation and filtering mechanisms that can be used to search, sort, and analyze log entries:
-
-* ``level`` - Log level (TRACE, DEBUG, INFO, WARN, ERROR)
-* ``logger_name`` - Component identifier
-* ``message`` - Log message content
-* ``trace-id``: OpenTelemetry trace identifier
-* ``span-id``: OpenTelemetry span identifier
-* ``span-parent-id``: Links spans in trace hierarchy
-* ``span-name``: Operation name
-* ``@timestamp`` - Timestamp
-
-Let’s look at examples to better understand each of these correlation mechanisms.
-
-::
-
-   2025-10-09T22:03:41.702-0500 [⋮] DEBUG - ⋮ (---) - ⋮
-
-* Timestamp: ``2025-10-09T22:03:41.702-0500``
-* Collapsed metadata including the thread_name: ``[⋮]``
-* Log level: ``DEBUG``
-* Separator: ``-``
-* More collapsed content: ``⋮``
-* No active trace (not part of distributed tracking): ``(---)``
-
-::
-
-   2025-10-09T22:22:08.976-0500 [⋮] DEBUG - ⋮ (846ff12a35f6e8b61171039527934709-SvOffboardingSequencerTrigger--6aaa9f37e9ae78c4) - ⋮
-
-* Trace ID: ``846ff12a35f6e8b61171039527934709``
-* Span name: ``SvOffboardingSequencerTrigger``
-* Span ID: ``6aaa9f37e9ae78c4``
-
-::
-
-   2025-10-09T22:22:08.978-0500 [⋮] DEBUG - ⋮ (2a2f0baca0ce4452d713a30d9a5bcb7d---) - Request com.digitalasset.canton.topology.admin.v30.TopologyManagerReadService/ListSequencerSynchronizerState by /172.18.0.22:43954: received a message
-
-* Trace ID: ``2a2f0baca0ce4452d713a30d9a5bcb7d``
-* Log message: ``Request com.digitalasset.canton.topology.admin.v30.TopologyManagerReadService/ListSequencerSynchronizerState by /172.18.0.22:43954: received a message``
-* The three hyphens ``---`` indicates that there is no span-name (it would be after the first of the three hyphens) and that there is no span-id (which would be after the final two hyphens).
-* See the previous example to review how the trace-id, span-name, and span-id are formatted.
-
-Advanced filtering
-------------------
-
-Common Field Reference
-~~~~~~~~~~~~~~~~~~~~~~
-
-The following structured fields are present in Canton Network logs and can be used in ``lnav`` filter expressions to search, sort, and analyze log entries.
-
-Filter by Severity
-~~~~~~~~~~~~~~~~~~
-
-::
-
-   :filter-in level = 'ERROR'
-   :filter-out level = 'DEBUG'
-
-Filter by Component
-~~~~~~~~~~~~~~~~~~~
-
-::
-
-   :filter-in logger_name =~ '.*sequencer.*'
-   :filter-in logger_name =~ '.*participant1.*'
-
-Filter by Trace
-~~~~~~~~~~~~~~~
-
-::
-
-   :filter-in trace-id = '2a2f0baca0ce4452d713a30d9a5bcb7d'
-   :filter-in span-name =~ '.*Transfer.*'
-
-Filter by Time Range
-~~~~~~~~~~~~~~~~~~~~
-
-::
-
-   :filter-in @timestamp >= '2024-01-01 10:00:00'
-   :filter-in @timestamp < '2024-01-01 11:00:00'
-
-Filter by Content
-~~~~~~~~~~~~~~~~~
-
-::
-
-   :filter-out message =~ 'health.*check'
-   :filter-in message =~ 'license'
-
-Hide lines
-----------
-
-You can hide lines that match specific patterns using the following commands:
-
-* ``:hide-lines-before`` hides lines that come before the given date.
-* ``:hide-lines-after`` hides lines that come after the given date.
-* ``:hide-fields`` hides certain fields in each line.
-
-You can hide fields types including ``logger_name``, ``thread_name``, 
-``ipaddress``, ``@timestamp``, ``stack_trace``, ``span-parent-id``, ``trace-id``, ``@version``, and ``level``.
-You can hide more than one field type at a time.
-
-For example, if you wanted to hide ``thread_name`` and ``level`` you’d use:
-
-``:hide-fields thread_name level``
-
-Hide lines before
-~~~~~~~~~~~~~~~~~
-
-:: 
-
-   ​​# Hide logs before a specific time
-   ``:hide-lines-before 2025-10-10 14:30:00``
-
-   # Hide logs before the last hour
-   ``:hide-lines-before -1h``
-
-   # Hide logs before a specific line number
-   ``:hide-lines-before 1000``
-
-Hide lines after
-~~~~~~~~~~~~~~~~
-
-::
-
-   # Hide logs after a specific time
-   :hide-lines-after 2025-10-10 16:00:00
-
-   # Hide logs after a specific duration from start
-   :hide-lines-after +2h
-
-   # Hide logs after line 5000
-   :hide-lines-after 5000
-
-Show lines
-~~~~~~~~~~
-
-* ``:show-lines-before`` shows lines that were previously hidden before a specific time, duration, or line number.
-* ``:show-lines-after`` shows lines that were previously hidden after a specific time, duration, or line number.
-
-Gathering logs contents into a directory
-----------------------------------------
-
-Use one of the following commands from ``quickstart/``, based on your operating system, to gather the logs directory content into a single folder:
-
-``tar -czf my-cn-logs.tar.gz logs/``
-
-``zip -r my-cn-logs.zip logs/``
-
-Common lnav shortcuts
----------------------
-
-``lnav`` shortcuts can be found on ``lnav``’s `hotkey reference page <https://docs.lnav.org/en/latest/hotkeys.html>`__.
-
-Navigation
-~~~~~~~~~~
-
-* j/k or ↓/↑ - Move down/up one line
-* J/K - Select/deselect subsequent entries
-* Space/b - Page down/up
-* g/G - Go to top/bottom of file
-* n/N - Next/previous search result
-
-Search & Filter
-~~~~~~~~~~~~~~~
-
-* / - Search forward
-* ? - Help menu
-* f - Set filter expression
-* F - Clear filters
-* t - Display only errors/warnings
-* T - Clear error filter
-
-Time Navigation
-~~~~~~~~~~~~~~~
-
-* 7/8 - Skip to top of hour
-* Shift+T - Toggle time view
-
-Display
-~~~~~~~
-
-* v - Switch between log views
-* Tab - Cycle through files and text filters menus
-* i - Show/hide informational messages
-* p - Toggle pretty-print mode
-
-Bookmarks
-~~~~~~~~~
-
-* m - Set bookmark
-* u/U - Next/previous bookmark
-
-Other
-~~~~~
-
-* q - Quit
-* ? - Help (shows all shortcuts)
+**lnav prints** ``no such table: qs_commands``.
+lnav was started without ``-I config/lnav``. Use ``pnpm qs logs --open``.

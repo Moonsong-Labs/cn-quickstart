@@ -664,6 +664,8 @@ This shows the logs of every container as one timeline, and follows them until y
 
 Docker keeps the last 200 MB of the Canton logs, about 25 minutes, and as much of the Splice logs. See [`quickstart/config/lnav`](quickstart/config/lnav/README.md) for the lnav setup.
 
+[Debugging and troubleshooting with lnav](sdk/docs/sharable/sdk/quickstart/operate/lnav-in-cn.rst) follows a failed command from the UI to its cause in Canton.
+
 
 
 
