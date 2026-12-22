@@ -13,7 +13,7 @@ import { step } from '../lib/step.ts';
 
 /** Message when test mode is explicitly off. An unset value does not trip this check. */
 const TEST_MODE_OFF =
-  'To run the integration tests Quickstart must be started in test mode. Please run "qs setup" and enable TEST_MODE when prompted';
+  'To run the integration tests Quickstart must be started in test mode. Please run "pnpm qs setup" and enable TEST_MODE when prompted';
 
 /** Message when the checkout is using shared-secret auth. Playwright only drives OAuth2. */
 const SHARED_SECRET = 'Integration tests supported only for AUTH_MODE=oauth2.';

@@ -24,11 +24,11 @@ export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
 export async function ensurePartyHint(ctx: CommandContext, project: Project): Promise<Project> {
   if (project.hasEnvLocal && project.settings.partyHint) return project;
   if (ctx.dryRun) {
-    ctx.io.note(`${aside('No party hint yet. A real build runs qs setup first.')}\n`);
+    ctx.io.note(`${aside('No party hint yet. A real build runs pnpm qs setup first.')}\n`);
     return project;
   }
   if (process.stdin.isTTY !== true) {
-    throw new Error('Run qs setup (or qs setup --yes) first.');
+    throw new Error('Run pnpm qs setup (or pnpm qs setup --yes) first.');
   }
   await runSetup({
     projectDir: project.dir,

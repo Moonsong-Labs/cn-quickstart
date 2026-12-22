@@ -18,7 +18,7 @@ const MISSING_NETWORK = 'declared as external, but could not be found';
  * Submit an App Install Request from the App User participant.
  * `TEST_UNIQUE_REQUEST_TAG` and the other `TEST_*` identity variables are taken from the
  * environment when the env files do not define them. A missing Quickstart network prints
- * `Start Quickstart first: qs start.` after Compose's own error.
+ * `Start Quickstart first: pnpm qs start.` after Compose's own error.
  */
 export async function runInstallRequest(ctx: CommandContext): Promise<number> {
   const project = composeProject(ctx);
@@ -49,7 +49,7 @@ export async function runInstallRequest(ctx: CommandContext): Promise<number> {
     ctx.io.note(result.stderr.endsWith('\n') ? result.stderr : `${result.stderr}\n`);
   }
   if (result.code !== 0 && result.stderr.includes(MISSING_NETWORK)) {
-    ctx.io.note(`${bad('Start Quickstart first: qs start.')}\n`);
+    ctx.io.note(`${bad('Start Quickstart first: pnpm qs start.')}\n`);
   }
   return result.code;
 }

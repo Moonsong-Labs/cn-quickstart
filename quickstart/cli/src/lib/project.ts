@@ -1,11 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { expandEnvValue, parseDotEnv } from './env.ts';
-import { isMissing } from './fs.ts';
+import { readOptional } from './fs.ts';
 import { localnetCacheDir } from './localnet.ts';
 import { resolveProjectRoot } from './paths.ts';
 
@@ -75,18 +74,6 @@ export type Project = {
   hasEnvLocal: boolean;
   settings: Settings;
 };
-
-/**
- * Read a text file. A missing file is null. Any other error is rethrown.
- */
-function readOptional(path: string): string | null {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
 
 /**
  * First non-empty value. An empty string does not count, so a blank assignment
@@ -235,7 +222,7 @@ export function readProject(
  * Compose is always given that env file, and Docker fails less clearly when it is absent.
  */
 export function requireEnvLocal(project: Project): void {
-  if (!project.hasEnvLocal) throw new Error('Run qs setup first.');
+  if (!project.hasEnvLocal) throw new Error('Run pnpm qs setup first.');
 }
 
 /**

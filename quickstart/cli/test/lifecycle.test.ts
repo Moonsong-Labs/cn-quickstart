@@ -479,7 +479,7 @@ describe('runInstallRequest', () => {
     expect(compose?.env?.TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME).toBe('alice');
     expect(compose?.env?.TEST_APP_USER_PARTY).toBe('party-1');
     expect(io.output()).toBe('submitting\n');
-    expect(io.noted()).toContain('Start Quickstart first: qs start.');
+    expect(io.noted()).toContain('Start Quickstart first: pnpm qs start.');
     expect(noted()).toBe('');
   });
 });

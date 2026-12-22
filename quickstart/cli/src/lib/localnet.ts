@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: 0BSD
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { loggedRun } from './exec.ts';
-import { isMissing } from './fs.ts';
+import { isMissing, readOptional } from './fs.ts';
 import type { Project } from './project.ts';
 
 /** One row of `links.csv` after trimming and dropping comments. */
@@ -136,13 +135,7 @@ export function vendorDest(
  * Any filesystem error other than ENOENT is rethrown.
  */
 export function readLocalnetRow(projectDir: string): VendorRow | null {
-  let text: string;
-  try {
-    text = readFileSync(join(projectDir, 'links.csv'), 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
+  const text = readOptional(join(projectDir, 'links.csv')) ?? '';
   return parseLinks(text).find((row) => row.name === 'localnet') ?? null;
 }
 

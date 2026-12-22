@@ -78,7 +78,7 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
   ctx.io.note(
     `${bad(`The ${BACKEND_NAMES[existing]} backend container exists, but BACKEND selects ${BACKEND_NAMES[selected]}.`)}\n`,
   );
-  ctx.io.note(`${aside('Run qs stop first. It keeps the LocalNet volumes.')}\n`);
+  ctx.io.note(`${aside('Run pnpm qs stop first. It keeps the LocalNet volumes.')}\n`);
   return 1;
 }
 
@@ -113,7 +113,7 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
   if (status !== 0) return status;
   ctx.io.note(`${aside(`App UI     ${OPEN_TARGETS.app}`)}\n`);
   ctx.io.note(`${aside(`App user   ${OPEN_TARGETS['app-user-wallet']}`)}\n`);
-  ctx.io.note(`${aside('Logs       qs logs -f')}\n`);
+  ctx.io.note(`${aside('Logs       pnpm qs logs -f')}\n`);
   return 0;
 }
 
@@ -152,7 +152,8 @@ export async function runLogs(
  * Nothing is written to stdout except what Compose itself prints.
  */
 export async function runCompose(ctx: CommandContext, args: string[]): Promise<number> {
-  if (args.length === 0) throw new Error('Give a compose command, for example: qs compose config');
+  if (args.length === 0)
+    throw new Error('Give a compose command, for example: pnpm qs compose config');
   return composeFetched(ctx, composeProject(ctx), args);
 }
 
@@ -499,7 +500,7 @@ export function registerStack(program: Command, deps: CommandDeps): void {
     .addHelpText('after', () =>
       [
         '',
-        aside('Put qs flags before the compose arguments: qs compose --dry-run config.'),
+        aside('Put qs flags before the compose arguments: pnpm qs compose --dry-run config.'),
         aside('Set QS_EXTRA_COMPOSE_FILES or QS_EXTRA_ENV_FILES in .env.local'),
         aside('to append your own files. Separate paths with colons.'),
       ].join('\n'),

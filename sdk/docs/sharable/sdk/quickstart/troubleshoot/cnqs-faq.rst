@@ -159,7 +159,7 @@ Execute the following commands in order:
 
 4. ``pnpm qs start``
 
-**What should I do if a command stops with "Run qs setup first"?**
+**What should I do if a command stops with "Run pnpm qs setup first"?**
 
 The command needs the ``.env.local`` file, and it does not exist yet.
 Run ``pnpm qs setup`` to create the ``.env.local`` file.

@@ -1,11 +1,11 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Command, Option } from 'commander';
 import { upsertEnvFile } from '../lib/env.ts';
-import { isMissing } from '../lib/fs.ts';
+import { readOptional } from '../lib/fs.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { askText, askYesNo, type PromptIo } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
@@ -116,19 +116,6 @@ function testModeCaution(): string {
 }
 
 /**
- * Read `.env.local` as text. A missing file is an empty string, so the first run appends every key.
- * Any other read error is rethrown and nothing is written.
- */
-async function readExisting(path: string): Promise<string> {
-  try {
-    return await readFile(path, 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return '';
-    throw error;
-  }
-}
-
-/**
  * Resolve auth mode, party hint, and test mode, then update `.env.local`.
  * The party hint flag is validated before any question, so a bad one prints nothing and writes nothing.
  * A flag skips its question. `--yes` fills the remaining questions with defaults: oauth2, the
@@ -200,7 +187,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
   if (testMode === 'on') io.write(`${testModeCaution()}\n\n`);
 
   const path = join(options.projectDir, '.env.local');
-  const next = upsertEnvFile(await readExisting(path), [
+  const next = upsertEnvFile(readOptional(path) ?? '', [
     ['AUTH_MODE', authMode],
     ['PARTY_HINT', partyHint],
     ['TEST_MODE', testMode],

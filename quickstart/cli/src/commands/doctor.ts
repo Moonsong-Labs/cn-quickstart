@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
@@ -15,7 +15,7 @@ import {
 } from '../lib/docker.ts';
 import { dpmExecutable } from '../lib/dpm.ts';
 import { type Captured, PROBE_TIMEOUT_MS } from '../lib/exec.ts';
-import { isMissing } from '../lib/fs.ts';
+import { readOptional } from '../lib/fs.ts';
 import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { type Project, readProject } from '../lib/project.ts';
@@ -65,12 +65,7 @@ type Pin = { version: string; file: string };
  * Returns null when the file is absent.
  */
 function readRootFile(projectDir: string, file: string): string | null {
-  try {
-    return readFileSync(join(projectDir, '..', file), 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
+  return readOptional(join(projectDir, '..', file));
 }
 
 /** Node.js version from `.nvmrc`. Null when the file is absent. */
@@ -144,9 +139,13 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
   checks.push(localnetCheck(project));
 
   if (!project.hasEnvLocal) {
-    checks.push({ kind: 'warn', name: '.env.local', detail: 'missing. Run qs setup' });
+    checks.push({ kind: 'warn', name: '.env.local', detail: 'missing. Run pnpm qs setup' });
   } else if (!project.settings.partyHint) {
-    checks.push({ kind: 'warn', name: '.env.local', detail: 'has no PARTY_HINT. Run qs setup' });
+    checks.push({
+      kind: 'warn',
+      name: '.env.local',
+      detail: 'has no PARTY_HINT. Run pnpm qs setup',
+    });
   } else {
     checks.push({ kind: 'ok', name: '.env.local', detail: project.settings.partyHint });
   }
