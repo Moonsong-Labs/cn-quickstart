@@ -1,17 +1,13 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runDevFrontend } from '../src/commands/dev.ts';
 import { runBrowsers, runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import { tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 /**
  * Context for a checkout. `envLocal` is written when the test needs auth or test mode.
@@ -19,7 +15,7 @@ afterEach(() => cleaner.cleanup());
 async function ctx(
   envLocal?: string,
 ): Promise<{ context: CommandContext; dir: string; calls: { cmd: string[]; cwd: string }[] }> {
-  const dir = await tempProject(cleaner.dirs, envLocal);
+  const dir = await tempProject(envLocal);
   const fake = fakeRunner([{ code: 0 }]);
   return {
     dir,

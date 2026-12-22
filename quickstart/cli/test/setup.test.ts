@@ -3,15 +3,11 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runSetup } from '../src/commands/setup.ts';
 import { EndOfInputError } from '../src/lib/prompts.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
+import { tempProject } from './project-fixture.ts';
 
 /** Read `.env.local` from a temp project. Rejects when the file was not written. */
 async function localFile(dir: string): Promise<string> {
@@ -20,7 +16,7 @@ async function localFile(dir: string): Promise<string> {
 
 describe('runSetup', () => {
   test('accepts defaults: oauth2, derived party hint, test mode off', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo(['', '', '']);
     await runSetup({
       projectDir: dir,
@@ -43,7 +39,7 @@ describe('runSetup', () => {
   });
 
   test('writes shared-secret, a typed party hint and test mode on', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo(['n', 'Org-Func-2', 'yes']);
     await runSetup({
       projectDir: dir,
@@ -59,7 +55,7 @@ describe('runSetup', () => {
   });
 
   test('re-asks after an invalid answer, then keeps unrelated lines', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env.local'), '# comment\nOTHER=1\nAUTH_MODE=shared-secret\n');
     const io = scriptedIo(['maybe', 'y', 'bad', 'App-User-3', '0']);
     await runSetup({
@@ -77,7 +73,7 @@ describe('runSetup', () => {
   });
 
   test('refuses to invent a party hint when no username is available', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo(['', '', 'n', '']);
     await expect(
       runSetup({
@@ -92,7 +88,7 @@ describe('runSetup', () => {
   });
 
   test('--yes fails when there is no party-hint default', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     await expect(
       runSetup({
@@ -107,7 +103,7 @@ describe('runSetup', () => {
   });
 
   test('flags skip prompts and --dry-run writes nothing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     await runSetup({
       projectDir: dir,
@@ -128,7 +124,7 @@ describe('runSetup', () => {
   });
 
   test('writes APP_REWARDS when the flag is passed', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await runSetup({
       projectDir: dir,
       io: scriptedIo([]).io,
@@ -141,7 +137,7 @@ describe('runSetup', () => {
   });
 
   test('keeps APP_REWARDS when the flag is omitted', async () => {
-    const dir = await tempProject(cleaner.dirs, 'APP_REWARDS=off\n');
+    const dir = await tempProject('APP_REWARDS=off\n');
     await runSetup({
       projectDir: dir,
       io: scriptedIo([]).io,
@@ -153,7 +149,7 @@ describe('runSetup', () => {
   });
 
   test('rejects an invalid --app-rewards value', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await expect(
       runSetup({
         projectDir: dir,
@@ -167,7 +163,7 @@ describe('runSetup', () => {
   });
 
   test('rejects an invalid flag before asking anything', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     await expect(
       runSetup({

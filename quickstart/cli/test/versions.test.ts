@@ -3,23 +3,14 @@
 
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runCli } from '../src/cli.ts';
 import { rewriteSdkVersion, runVersionsSync } from '../src/commands/versions.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { readSdkLine } from '../src/lib/dpm.ts';
 import { scriptedIo } from './io.ts';
-import {
-  projectCleaner,
-  TEST_LOCALNET_REPO,
-  TEST_LOCALNET_SHA,
-  tempProject,
-} from './project-fixture.ts';
+import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 /** Full commit SHA returned by stubbed `git ls-remote` for a bumped Splice release tag. */
 const BUMPED_SHA = 'de3724016885ba7c88cb8bf8b94c47682386b5f5';
@@ -94,7 +85,7 @@ describe('rewriteSdkVersion', () => {
 
 describe('runVersionsSync', () => {
   test('repairs an invalid localnet commit in links.csv on a Splice bump', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
     /** Short commit typed by hand. Reading settings must not stop the command that fixes it. */
     await writeFile(
@@ -108,7 +99,7 @@ describe('runVersionsSync', () => {
   });
 
   test('rewrites manifests when the answer is yes, and leaves the proto pin', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(
       join(dir, '.env'),
       'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\nDAML_RUNTIME_VERSION=3.5.14\n',
@@ -151,7 +142,7 @@ describe('runVersionsSync', () => {
   });
 
   test('prefers the dereferenced commit SHA for an annotated Splice tag', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner([
       {
         stdout: `${TAG_OBJECT_SHA}\trefs/tags/0.11.0\n${BUMPED_SHA}\trefs/tags/0.11.0^{}\n`,
@@ -164,7 +155,7 @@ describe('runVersionsSync', () => {
   });
 
   test('fails without writing any files when the bumped Splice tag cannot be resolved', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     const context = syncCtx(dir, {
@@ -179,7 +170,7 @@ describe('runVersionsSync', () => {
   });
 
   test('fails without writing any files when the Daml packages cannot be listed', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     /** A file in place of `daml/`, because root can still read a directory with mode 000. */
@@ -196,7 +187,7 @@ describe('runVersionsSync', () => {
 
   test('leaves SPLICE_VERSION and links.csv unchanged when writing links.csv fails', async () => {
     /** Temporary checkout whose directory is made read-only so atomic replacement fails. */
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     await chmod(dir, 0o555);
@@ -215,7 +206,7 @@ describe('runVersionsSync', () => {
 
   test('updates links.csv when SPLICE_VERSION in env already matches the published version', async () => {
     /** Temporary checkout whose `.env` still holds an older Splice version. */
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
     /** Context whose shell environment overrides `SPLICE_VERSION` to the target release. */
     const context = syncCtx(dir, { env: { SPLICE_VERSION: '0.9.3' } });
@@ -224,7 +215,7 @@ describe('runVersionsSync', () => {
   });
 
   test('a yes updates only manifests whose sdk-version differs', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** Matching pin with a comment. Rewriting this file would drop the comment. */
     const kept = 'sdk-version: 3.5.2 # keep\n';
     await writeFile(join(dir, 'daml', 'licensing', 'daml.yaml'), kept);
@@ -242,7 +233,7 @@ describe('runVersionsSync', () => {
   });
 
   test.each(['n', ''])('leaves every daml.yaml unchanged when the answer is %j', async (answer) => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** Manifest before a declined update. The Splice pin in `.env` still moves. */
     const before = await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8');
     const io = scriptedIo([answer]);
@@ -257,7 +248,7 @@ describe('runVersionsSync', () => {
   });
 
   test('does not ask or rewrite when every sdk-version already matches', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** Pin that already matches the release, including a comment a rewrite would drop. */
     const pinned = 'sdk-version: 3.5.2 # keep\n';
     await writeFile(join(dir, 'daml', 'licensing', 'daml.yaml'), pinned);
@@ -280,7 +271,7 @@ describe('runVersionsSync', () => {
   });
 
   test('end of input leaves sdk-version unchanged and exits 0', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** Manifest before a closed stdin. End of input must not become exit 1. */
     const before = await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8');
     const io = scriptedIo([]);
@@ -301,7 +292,7 @@ describe('runVersionsSync', () => {
   });
 
   test('shows the current pins and a downgrade warning before asking', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     /** Notes printed by the time the answer is read. */
     let notedAtPrompt = '';
@@ -320,7 +311,7 @@ describe('runVersionsSync', () => {
   });
 
   test('does not warn when the published SDK is newer', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo(['n']);
     const context = syncCtx(dir, {
       io: io.io,
@@ -332,7 +323,7 @@ describe('runVersionsSync', () => {
   });
 
   test('dry-run shows the SDK change without asking and writes nothing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const before = await readFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'utf8');
     /** Env file before the command. A dry run must not apply the fetched Splice pin either. */
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
@@ -357,7 +348,7 @@ describe('runVersionsSync', () => {
   });
 
   test('refuses an existing tag unless --force', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const existing = fakeRunner([lsRemoteTag('0.8.4'), { code: 0 }]);
     const io = scriptedIo([]);
     /** Context whose tag lookup succeeds, so the tag is already there. */
@@ -377,7 +368,7 @@ describe('runVersionsSync', () => {
   });
 
   test('--force deletes the tag and creates it again', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nDOCKER_NETWORK=quickstart\n');
     const fake = fakeRunner([{ code: 0 }]);
     const context = syncCtx(dir, { runner: fake.runner, fetch: fetchVersions('0.8.4') });
@@ -391,7 +382,7 @@ describe('runVersionsSync', () => {
   });
 
   test('keeps a trailing CRLF newline in .env', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\r\nDOCKER_NETWORK=quickstart\r\n');
     expect(await runVersionsSync(syncCtx(dir), DEFAULT_OPTS)).toBe(0);
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(
@@ -400,7 +391,7 @@ describe('runVersionsSync', () => {
   });
 
   test('rejects a version that is not a plain version and writes nothing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const before = await readFile(join(dir, '.env'), 'utf8');
     const context = syncCtx(dir, {
       runner: fakeRunner().runner,
@@ -411,7 +402,7 @@ describe('runVersionsSync', () => {
   });
 
   test('rejects an SDK version that is not a plain version and writes nothing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const manifest = join(dir, 'daml', 'licensing', 'daml.yaml');
     const before = await readFile(manifest, 'utf8');
     const context = syncCtx(dir, {
@@ -424,7 +415,7 @@ describe('runVersionsSync', () => {
 
   test('does not write when --copy has no sibling checkout', async () => {
     /** Nested so `../../splice` stays inside this test's temp root. */
-    const dir = await tempProject(cleaner.dirs, undefined, true);
+    const dir = await tempProject(undefined, true);
     const before = await readFile(join(dir, '.env'), 'utf8');
     /** Captured prompts. A missing sibling must be reported before any question. */
     const io = scriptedIo([]);
@@ -438,7 +429,7 @@ describe('runVersionsSync', () => {
 
   test('does not write when the sibling checkout has no daml/dars', async () => {
     /** Nested so `../../splice` stays inside this test's temp root. */
-    const dir = await tempProject(cleaner.dirs, undefined, true);
+    const dir = await tempProject(undefined, true);
     const before = await readFile(join(dir, '.env'), 'utf8');
     /** Same path `assertSiblingSplice` checks: two directories above `quickstart/`. */
     const sibling = join(dir, '..', '..', 'splice');
@@ -450,7 +441,7 @@ describe('runVersionsSync', () => {
   });
 
   test('updates only vendored DARs from a sibling checkout', async () => {
-    const dir = await tempProject(cleaner.dirs, undefined, true);
+    const dir = await tempProject(undefined, true);
     const source = join(dir, '..', '..', 'splice', 'daml', 'dars');
     const target = join(dir, 'daml', 'dars');
     await mkdir(source, { recursive: true });
@@ -466,7 +457,7 @@ describe('runVersionsSync', () => {
   });
 
   test('refuses to tag a dirty tree after the rewrite', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** Tag commit lookup succeeds, tag is absent, then the working tree is dirty, so no `git tag` runs. */
     const fake = fakeRunner([lsRemoteTag('0.9.3'), { code: 1 }, { stdout: ' M .env\n' }]);
     const context = syncCtx(dir, { runner: fake.runner });
@@ -478,7 +469,7 @@ describe('runVersionsSync', () => {
   });
 
   test('rejects the old synchronizer.active shape', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const context = syncCtx(dir, {
       runner: fakeRunner().runner,
       fetch: async () => ({

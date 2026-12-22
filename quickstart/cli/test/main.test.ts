@@ -6,15 +6,11 @@ import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runCli } from '../src/cli.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import { tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 describe('runCli', () => {
   test('no command prints help and exits 0', async () => {
@@ -75,7 +71,7 @@ describe('runCli', () => {
   });
 
   test('setup --help does not write .env.local', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     expect(await runCli(['setup', '--help', '--project', dir], io.io)).toBe(0);
     expect(io.output()).toContain('--auth-mode');
@@ -83,7 +79,7 @@ describe('runCli', () => {
   });
 
   test('piped answers are all read', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const { stdout, stderr, status } = spawnSync(
       process.execPath,
       [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
@@ -104,7 +100,7 @@ describe('runCli', () => {
   });
 
   test('piped answers end qs while the pipe stays open', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** qs on a stdin pipe that stays open. The abort signal stops a qs that waits for the pipe to close. */
     const qs = spawn(
       process.execPath,
@@ -123,7 +119,7 @@ describe('runCli', () => {
   });
 
   test('shared flags before the command name reach setup', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     const code = await runCli(['--project', dir, '--dry-run', 'setup', '--yes'], io.io, {
       cwd: dir,
@@ -136,7 +132,7 @@ describe('runCli', () => {
   });
 
   test('compose forwards flags such as -f', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env.local'), 'PARTY_HINT=App-User-1\n');
     const io = scriptedIo([]);
     const fake = fakeRunner();
@@ -149,7 +145,7 @@ describe('runCli', () => {
   });
 
   test('compose config keeps headings off stdout', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env.local'), 'PARTY_HINT=App-User-1\n');
     const io = scriptedIo([]);
     const fake = fakeRunner();
@@ -165,7 +161,7 @@ describe('runCli', () => {
   });
 
   test('setup --yes writes .env.local from --project', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     const code = await runCli(['setup', '--yes', '--project', dir], io.io, {
       cwd: dir,
@@ -197,7 +193,7 @@ describe('runCli', () => {
   });
 
   test('test integration passes arguments after -- to Playwright', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner([{ code: 0 }]);
     const io = scriptedIo([]);
     const code = await runCli(
@@ -220,7 +216,7 @@ describe('runCli', () => {
   });
 
   test('--dry-run on the root reaches a nested command', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\n');
+    const dir = await tempProject('AUTH_MODE=oauth2\n');
     const fake = fakeRunner();
     const io = scriptedIo([]);
     const code = await runCli(['--dry-run', '--project', dir, 'demo', 'install-request'], io.io, {

@@ -3,28 +3,19 @@
 
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runDoctor } from '../src/commands/doctor.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { dpmExecutable } from '../src/lib/dpm.ts';
 import { type Runner, realRunner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import {
-  projectCleaner,
-  TEST_LOCALNET_REPO,
-  TEST_LOCALNET_SHA,
-  tempProject,
-} from './project-fixture.ts';
+import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { type Call, fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
 
 /** `dpm version -o json` listing one active, installed SDK. */
 function installedJson(version: string): { stdout: string } {
   return { stdout: `[{"version":"${version}","installed":true,"active":true}]\n` };
 }
-
-afterEach(() => cleaner.cleanup());
 
 /** Pin Node.js and pnpm in the checkout's parent, where the repository root keeps them. */
 async function writePins(dir: string): Promise<void> {
@@ -44,7 +35,7 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
   noted(): string;
   calls: Call[];
 }> {
-  const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
+  const dir = await tempProject('PARTY_HINT=App-User-1\n');
   await writePins(dir);
   const io = scriptedIo([]);
   const { runner, calls } = fakeRunner(script);
@@ -308,7 +299,7 @@ describe('runDoctor', () => {
   });
 
   test('warns when DPM_PATH is not executable and still prints the other checks', async () => {
-    const dir = await tempProject(cleaner.dirs, 'PARTY_HINT=App-User-1\n');
+    const dir = await tempProject('PARTY_HINT=App-User-1\n');
     await writePins(dir);
     /** File `DPM_PATH` names. Mode 644 makes the spawn fail with EACCES. */
     const dpmPath = join(dir, 'dpm');

@@ -3,16 +3,12 @@
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { logFileFor, parseEvent, runCapture } from '../src/commands/capture.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import { tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 describe('parseEvent', () => {
   test('keeps the action text after the name', () => {
@@ -36,7 +32,7 @@ describe('logFileFor', () => {
 
 describe('runCapture', () => {
   test('writes attached start events and follows their logs', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\n');
+    const dir = await tempProject('AUTH_MODE=oauth2\n');
     await mkdir(join(dir, 'logs', 'old'), { recursive: true });
     await writeFile(join(dir, 'logs', 'keep.txt'), 'gone');
     const fake = fakeRunner(
@@ -64,7 +60,7 @@ describe('runCapture', () => {
   });
 
   test('dry-run does not create logs/', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Dry-run context. `.env.local` is absent and must stay unneeded. */
@@ -84,7 +80,7 @@ describe('runCapture', () => {
   });
 
   test('returns 130 when SIGINT arrives during the stream', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\n');
+    const dir = await tempProject('AUTH_MODE=oauth2\n');
     const fake = fakeRunner([{ code: 0 }]);
     /** Lines implementation that signals before yielding, so the loop stops. */
     const lines = fake.runner.lines.bind(fake.runner);

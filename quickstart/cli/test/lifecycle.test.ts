@@ -3,7 +3,7 @@
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runInstallRequest } from '../src/commands/demo.ts';
@@ -11,12 +11,8 @@ import { existingBackend, runClean, runRestart, runStart, runStop } from '../src
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 /**
  * Context for a checkout that already has a party hint.
@@ -26,7 +22,7 @@ async function ctx(
   runner: Runner,
   scripted = scriptedIo([]),
 ): Promise<{ context: CommandContext; dir: string; noted(): string }> {
-  const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
+  const dir = await tempProject('AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
   return {
     dir,
     noted: scripted.noted,
@@ -49,7 +45,7 @@ function commands(calls: { cmd: string[] }[]): string[][] {
 
 describe('runBuild', () => {
   test('dry-run does not prompt or write when the party hint is missing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Dry-run context with no `.env.local`, so setup would otherwise write one. */
@@ -134,7 +130,7 @@ describe('runBuild', () => {
   });
 
   test('a TypeScript backend build requires .env.local', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Checkout with no `.env.local`, which Compose needs as an env file. */
@@ -494,7 +490,7 @@ describe('runClean', () => {
   });
 
   test('clean console does not need .env.local', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner([{ code: 0 }]);
     /** Checkout with no `.env.local`. Removing the container must still run. */
     const context: CommandContext = {

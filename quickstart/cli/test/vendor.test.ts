@@ -3,18 +3,14 @@
 
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runVendor } from '../src/commands/vendor.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { parseLinks, rewriteLinksSha } from '../src/lib/localnet.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import { tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 /** Full object id from `links.csv`. A short hash is not a valid fetch target. */
 const SHA = 'fa6b029f2563423f3f612302cfdc84986366479d';
@@ -57,7 +53,7 @@ describe('rewriteLinksSha', () => {
 
 describe('runVendor', () => {
   test('an unknown name lists the known ones', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const io = scriptedIo([]);
     const context: CommandContext = {
@@ -73,7 +69,7 @@ describe('runVendor', () => {
   });
 
   test('dry-run prints the row and does not fetch', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const fake = fakeRunner();
     const io = scriptedIo([]);
@@ -94,7 +90,7 @@ describe('runVendor', () => {
   });
 
   test('a failed fetch removes the temporary directory', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const calls: string[][] = [];
     const runner: Runner = {
@@ -131,7 +127,7 @@ describe('runVendor', () => {
   });
 
   test('replaces the cache directory from the sparse checkout and applies patches in order', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
@@ -208,7 +204,7 @@ describe('runVendor', () => {
   });
 
   test('fails loudly and keeps the existing cache when a patch fails to apply', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
@@ -257,7 +253,7 @@ describe('runVendor', () => {
   });
 
   test('leaves the destination when the checkout has no source', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
@@ -290,7 +286,7 @@ describe('runVendor', () => {
   });
 
   test('rejects a sha that git could read as an option', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS.replace(SHA, '--upload-pack=evil'));
     const fake = fakeRunner();
     const context: CommandContext = {
@@ -307,7 +303,7 @@ describe('runVendor', () => {
   });
 
   test('rejects an abbreviated sha before git fetch', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS.replace(SHA, SHA.slice(0, 7)));
     const fake = fakeRunner();
     const context: CommandContext = {
@@ -324,7 +320,7 @@ describe('runVendor', () => {
   });
 
   test('rejects a destination that leaves the checkout', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS.replace('.cache/', '../../outside/'));
     const fake = fakeRunner();
     const context: CommandContext = {
@@ -341,7 +337,7 @@ describe('runVendor', () => {
   });
 
   test('rejects a source that leaves the checkout', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(
       join(dir, 'links.csv'),
       LINKS.replace('cluster/compose/localnet/', '../../outside/localnet'),
