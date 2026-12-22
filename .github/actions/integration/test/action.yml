@@ -24,15 +24,6 @@ runs:
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
         df -h /
     - uses: ./.github/actions/setup/pnpm
-    - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
-      with:
-        distribution: temurin
-        java-version: '21'
-        cache: ${{ env.BACKEND != 'ts' && 'gradle' || '' }}
-        cache-dependency-path: |
-          quickstart/**/*.gradle*
-          quickstart/**/*.gradle.kts
-          quickstart/**/gradle-wrapper.properties
     - uses: ./.github/actions/setup/install-dpm
     - name: Configure Quickstart
       shell: bash
@@ -58,19 +49,19 @@ runs:
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
-        name: compose-logs-${{ env.BACKEND || 'java' }}
+        name: compose-logs
         path: ${{ runner.temp }}/compose-logs.txt
         if-no-files-found: ignore
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
-        name: playwright-report-${{ env.BACKEND || 'java' }}
+        name: playwright-report
         path: quickstart/integration-test/playwright-report/
         if-no-files-found: ignore
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
-        name: playwright-results-${{ env.BACKEND || 'java' }}
+        name: playwright-results
         path: |
           quickstart/integration-test/test-results/
           quickstart/integration-test/results.xml
@@ -78,6 +69,6 @@ runs:
     - uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
       if: always() && inputs.is-fork-pr != 'true' && hashFiles('quickstart/integration-test/results.xml') != ''
       with:
-        name: Integration tests${{ env.BACKEND == 'ts' && ' (TypeScript)' || '' }}
+        name: Integration tests
         path: quickstart/integration-test/results.xml
         reporter: java-junit

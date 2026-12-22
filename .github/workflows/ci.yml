@@ -208,11 +208,7 @@ jobs:
       - uses: ./.github/actions/daml/test
 
   integration-test:
-    name: Integration tests${{ matrix.backend == 'ts' && ' (TypeScript)' || '' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [java, ts]
+    name: Integration tests
     # Set the INTEGRATION_RUNNER repository variable to an 8-vCPU runner
     # label. Until then this uses the standard runner.
     runs-on: ${{ vars.INTEGRATION_RUNNER || 'ubuntu-latest' }}
@@ -221,8 +217,6 @@ jobs:
       contents: read
       checks: write
     env:
-      # Build and start the same backend for this matrix run.
-      BACKEND: ${{ matrix.backend }}
       COMPOSE_ANSI: never
       COMPOSE_PROGRESS: plain
       DEBIAN_FRONTEND: noninteractive
