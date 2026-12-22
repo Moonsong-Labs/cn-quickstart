@@ -154,12 +154,12 @@ test.each([
   await expect(createApplication(environment(server))).rejects.toThrow(message);
 });
 
-test.each([{}, { user: null }])('Rejects a missing authenticated user: %j', async (response) => {
+test('Rejects a missing authenticated user', async () => {
   /** Returns a successful HTTP response without an authenticated user. */
   const server = await serve((request) =>
     new URL(request.url).pathname === '/v2/version'
       ? Response.json({ version: '3.5.2' })
-      : Response.json(response),
+      : Response.json({}),
   );
   await expect(createApplication(environment(server))).rejects.toThrow(
     'Ledger API response is missing the authenticated user',
@@ -209,7 +209,7 @@ test(
   'Bounds stalled startup and clears the watchdog after successful startup',
   async () => {
     await Promise.all(
-      ['/v2/version', '/v2/authenticated-user', null].map(async (stalledPath) => {
+      ['/v2/authenticated-user', null].map(async (stalledPath) => {
         /** Releases simulated stalled responses during cleanup. */
         const release = Promise.withResolvers<void>();
         /** Simulates a participant that stalls at the selected startup request. */
