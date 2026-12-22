@@ -364,8 +364,8 @@ describe('runClean', () => {
     const args = fake.calls.flatMap((call) => call.cmd);
     expect(args).toContain('network=quickstart');
     expect(args).toContain('name=^quickstart$');
-    expect(args).toContain('name=^quickstart_');
-    expect(args).toContain('name=^create-app-install-request_');
+    expect(args).toContain('label=com.docker.compose.project=quickstart');
+    expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
     expect(args).toContain('docker/create-app-install-request/compose.yaml');
     expect(args).toContain('abc');
   });
@@ -470,29 +470,31 @@ describe('runClean', () => {
     ]);
     const { context, noted } = await ctx(fake.runner);
     expect(await runClean(context, 'sweep', false)).toBe(0);
-    /** Anchored name filters, in the order the sweep prints them. */
-    const filters = fake.calls.flatMap((call) =>
-      call.cmd.filter((arg) => arg.startsWith('name=^')),
-    );
-    expect(filters).toEqual([
-      'name=^quickstart$',
-      'name=^quickstart_',
-      'name=^create-app-install-request_',
+    expect(commands(fake.calls).at(-1)).toEqual([
+      'docker',
+      'volume',
+      'rm',
+      'create-app-install-request_onboarding',
     ]);
-    /** Docker treats the value after `name=` as a pattern. A longer project name must not match. */
-    const appVolumes = filters.at(-2)?.slice('name='.length) ?? '';
-    expect(new RegExp(appVolumes).test('quickstart_postgres')).toBe(true);
-    expect(new RegExp(appVolumes).test('quickstart-fork_postgres')).toBe(false);
-    const installRequest = filters.at(-1)?.slice('name='.length) ?? '';
-    expect(new RegExp(installRequest).test('create-app-install-request_onboarding')).toBe(true);
-    expect(new RegExp(installRequest).test('create-app-install-request-backup_onboarding')).toBe(
-      false,
-    );
-    expect(
-      fake.calls.some((call) => call.cmd.includes('create-app-install-request_onboarding')),
-    ).toBe(true);
-    expect(noted()).toContain('Removing volumes named create-app-install-request_');
+    expect(noted()).toContain('Removing volumes of project create-app-install-request');
     expect(noted()).toContain('(none)');
+  });
+
+  test('sweep finds volumes by the Compose project and containers by the network', async () => {
+    const fake = fakeRunner();
+    const { context } = await ctx(fake.runner);
+    context.env = { COMPOSE_PROJECT_NAME: 'my-stack', DOCKER_NETWORK: 'my-net' };
+    expect(await runClean(context, 'sweep', false)).toBe(0);
+    /** The project name applies to both stacks, so both volume groups use it. */
+    const filters = commands(fake.calls)
+      .filter((cmd) => cmd.includes('--filter'))
+      .map((cmd) => cmd.at(-1));
+    expect(filters).toEqual([
+      'network=my-net',
+      'name=^my-net$',
+      'label=com.docker.compose.project=my-stack',
+      'label=com.docker.compose.project=my-stack',
+    ]);
   });
 
   test('sweep --dry-run lists install-request volumes and deletes nothing', async () => {
@@ -501,7 +503,7 @@ describe('runClean', () => {
     context.dryRun = true;
     expect(await runClean(context, 'sweep', false)).toBe(0);
     const args = fake.calls.flatMap((call) => call.cmd);
-    expect(args).toContain('name=^create-app-install-request_');
+    expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
     expect(args).not.toContain('rm');
   });
 

@@ -412,8 +412,8 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove leftover containers, the project network, and volumes named after
- * the project or the install-request stack.
+ * Remove leftover containers, the project network, and the volumes of the app
+ * and install-request projects.
  * An empty group prints `(none)` and is not an error.
  */
 async function cleanSweep(ctx: CommandContext): Promise<number> {
@@ -424,19 +424,22 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove containers, the project network, and volumes named after the project
- * or the install-request stack.
+ * Remove containers, the project network, and the volumes of the app and
+ * install-request projects.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
   /**
-   * Volume prefixes with Compose's `_`. Docker reads `name=` as a pattern, so without the `_`
-   * a project named `quickstart` would also match the volumes of `quickstart-fork`.
+   * Volumes of one Compose project, found by the label that Compose sets. Docker matches a label
+   * exactly. A name filter is a pattern, where `quickstart_` also matches a project `quickstart_fork`.
    */
-  const appVolumes = `${composeProjectName(project)}_`;
-  const installRequestVolumes = `${composeProjectName(project, { stack: 'install-request' })}_`;
+  const projectVolumes = (name: string) => ({
+    title: `Removing volumes of project ${name}`,
+    list: ['docker', 'volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${name}`],
+    remove: ['docker', 'volume', 'rm'],
+  });
   const groups = [
     {
       title: `Removing containers on ${network}`,
@@ -448,16 +451,8 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       list: ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
       remove: ['docker', 'network', 'rm'],
     },
-    {
-      title: `Removing volumes named ${appVolumes}`,
-      list: ['docker', 'volume', 'ls', '-q', '--filter', `name=^${appVolumes}`],
-      remove: ['docker', 'volume', 'rm'],
-    },
-    {
-      title: `Removing volumes named ${installRequestVolumes}`,
-      list: ['docker', 'volume', 'ls', '-q', '--filter', `name=^${installRequestVolumes}`],
-      remove: ['docker', 'volume', 'rm'],
-    },
+    projectVolumes(composeProjectName(project)),
+    projectVolumes(composeProjectName(project, { stack: 'install-request' })),
   ];
   const options = { cwd: project.dir, env: definedEnv(ctx.env) };
   if (ctx.dryRun) {
