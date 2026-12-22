@@ -152,12 +152,6 @@ function licenseNumber(value: string) {
 }
 
 function renewalFeeAmount(value: string) {
-  if (
-    !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) ||
-    !Number.isFinite(Number(value))
-  ) {
-    throw new Error('Invalid renewal fee amount');
-  }
   // Node 24 supports raw JSON numbers, but the ES2024 typings do not expose rawJSON.
   return (JSON as JSON & { rawJSON(value: string): object }).rawJSON(value);
 }
