@@ -40,7 +40,7 @@ Both methods support parallel, repeatable end-to-end test runs without restartin
    - [``workflow.spec.ts``](../../quickstart/integration-test/tests/workflow.spec.ts) contains the main Licensing Workflow tests scenario, walking through login, wallet top-ups, AppInstallRequests, license creation and payments, etc.
 
 4. **qs Commands**
-   - ``pnpm qs test report``: Serves the Playwright HTML report on port 9323 (``http://0.0.0.0:9323``)
+   - ``pnpm qs test report``: Serves the Playwright HTML report on port 9323 (``http://localhost:9323``)
 
 ---
 
