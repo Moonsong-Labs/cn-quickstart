@@ -11,7 +11,7 @@ import {
   composeEnv,
   composeExisting,
   composeFetched,
-  composeProjectName,
+  resolveProjectName,
 } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
@@ -424,24 +424,13 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Compose project of the app stack, also when an extra Compose file sets `name:`.
- * Throws when Compose cannot read the files, because a guess could delete another project's volumes.
- */
-async function appProjectName(ctx: CommandContext, project: Project): Promise<string> {
-  if (project.settings.extraComposeFiles.length === 0) return composeProjectName(project);
-  const config = await composeCapture(ctx, project, ['config', '--format', 'json']);
-  if (config.code !== 0) {
-    throw new Error(`Could not read the Compose project name.\n${config.stderr.trim()}`);
-  }
-  return (JSON.parse(config.stdout) as { name: string }).name;
-}
-
-/**
  * Remove containers, the project network, and the volumes of the app and
  * install-request projects.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
   /**
@@ -464,16 +453,14 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       list: ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
       remove: ['docker', 'network', 'rm'],
     },
-    projectVolumes(await appProjectName(ctx, project)),
-    projectVolumes(composeProjectName(project, { stack: 'install-request' })),
+    projectVolumes(await resolveProjectName(ctx, project)),
+    projectVolumes(await resolveProjectName(ctx, project, { stack: 'install-request' })),
   ];
   const options = { cwd: project.dir, env: definedEnv(ctx.env) };
   if (ctx.dryRun) {
     for (const group of groups) await loggedRun(ctx.io, ctx.runner, group.list, options);
     return 0;
   }
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
   for (const group of groups) {
     ctx.io.note(`${paint('bold', group.title)}\n`);
     const ids = await idList(ctx, project.dir, group.list);

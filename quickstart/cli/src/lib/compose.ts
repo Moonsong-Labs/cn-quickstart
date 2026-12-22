@@ -202,7 +202,7 @@ function normalizeProjectName(name: string): string {
  * Next, `COMPOSE_PROJECT_NAME` from the environment or from the env files the other stacks pass.
  * Otherwise it is the normalized name of the directory holding the first `-f` file,
  * resolved from the checkout: `quickstart` for the app stack, for example.
- * Does not read a `name:` in a Compose file.
+ * Does not read a `name:` in a Compose file; `resolveProjectName` does.
  */
 export function composeProjectName(project: Project, opts?: ComposeCall): string {
   const args = composeArgs(project.settings, opts);
@@ -211,6 +211,38 @@ export function composeProjectName(project: Project, opts?: ComposeCall): string
   if (project.settings.composeProjectName !== undefined) return project.settings.composeProjectName;
   const first = args[args.indexOf('-f') + 1] ?? 'compose.yaml';
   return normalizeProjectName(basename(dirname(resolve(project.dir, first))));
+}
+
+/**
+ * `composeProjectName`, or the `name:` that an extra Compose file sets.
+ * Compose reads only the extra files for this, because the checkout and LocalNet files set no name.
+ * So it works without the LocalNet files.
+ * Throws when Compose cannot read them, because a guess could stop or delete another project.
+ */
+export async function resolveProjectName(
+  ctx: CommandContext,
+  project: Project,
+  opts?: ComposeCall,
+): Promise<string> {
+  const { settings } = project;
+  const extraFiles = (opts?.stack ?? 'app') === 'app' ? settings.extraComposeFiles : [];
+  if (settings.composeProjectName !== undefined || extraFiles.length === 0) {
+    return composeProjectName(project, opts);
+  }
+  const files = extraFiles.flatMap((file) => ['-f', file]);
+  const envFiles = ['--env-file', '.env', '--env-file', settings.localEnvFile ?? '.env.local'];
+  const config = await ctx.runner.capture(
+    [
+      ...['docker', 'compose', '--project-directory', '.', ...files],
+      ...[...envFiles, ...extraEnvArgs(settings)],
+      ...['config', '--no-consistency', '--format', 'json'],
+    ],
+    { cwd: project.dir, env: composeEnv(ctx.env, project) },
+  );
+  if (config.code !== 0) {
+    throw new Error(`Could not read the Compose project name.\n${config.stderr.trim()}`);
+  }
+  return (JSON.parse(config.stdout) as { name: string }).name;
 }
 
 /**
@@ -243,7 +275,7 @@ export async function composeExisting(
   opts?: ComposeCall,
 ): Promise<number> {
   if (await localnetPresent(project)) return compose(ctx, project, args, opts);
-  const name = composeProjectName(project, opts);
+  const name = await resolveProjectName(ctx, project, opts);
   ctx.io.note(`LocalNet files are missing; running Compose by project name '${name}'.\n`);
   return loggedRun(ctx.io, ctx.runner, ['docker', 'compose', '-p', name, ...args], {
     cwd: project.dir,

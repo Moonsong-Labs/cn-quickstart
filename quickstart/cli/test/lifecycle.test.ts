@@ -498,8 +498,8 @@ describe('runClean', () => {
   });
 
   test('sweep takes the project name from Compose when there are extra Compose files', async () => {
-    /** Captures: the Compose configuration, docker info, then empty lists. */
-    const fake = fakeRunner([{ stdout: '{"name":"from-compose"}' }]);
+    /** Captures: docker info, the Compose configuration, then empty lists. */
+    const fake = fakeRunner([{ code: 0 }, { stdout: '{"name":"from-compose"}' }]);
     const { context } = await ctx(fake.runner);
     context.env = { QS_EXTRA_COMPOSE_FILES: 'extra.yaml' };
     expect(await runClean(context, 'sweep', false)).toBe(0);
@@ -509,11 +509,11 @@ describe('runClean', () => {
   });
 
   test('sweep removes nothing when Compose cannot read the project name', async () => {
-    const fake = fakeRunner([{ code: 1, stderr: 'no such file: extra.yaml' }]);
+    const fake = fakeRunner([{ code: 0 }, { code: 1, stderr: 'no such file: extra.yaml' }]);
     const { context } = await ctx(fake.runner);
     context.env = { QS_EXTRA_COMPOSE_FILES: 'extra.yaml' };
     await expect(runClean(context, 'sweep', false)).rejects.toThrow('no such file: extra.yaml');
-    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls).toHaveLength(2);
   });
 
   test('sweep --dry-run lists install-request volumes and deletes nothing', async () => {
