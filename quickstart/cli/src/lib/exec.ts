@@ -42,6 +42,8 @@ export type Captured = {
 export type BackgroundChild = {
   /** Kill the child. A second call does nothing harmful. */
   stop(): void;
+  /** Resolves to the child status once it exits, also after `stop`. Never rejects. */
+  exited: Promise<number>;
 };
 
 /** Where a background child appends its combined output. */
@@ -220,6 +222,7 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
       stop() {
         child.kill();
       },
+      exited: closed(child).catch(() => 1),
     };
   } finally {
     closeSync(output);
@@ -261,7 +264,7 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
       return (async function* empty() {})();
     },
     background() {
-      return Promise.resolve({ stop() {} });
+      return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
     },
   };
 }

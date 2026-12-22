@@ -4,7 +4,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { dryRunRunner, formatCommand, realRunner } from '../src/lib/exec.ts';
 
 const dirs: string[] = [];
@@ -120,8 +120,18 @@ describe('realRunner background', () => {
       cwd: dir,
       output,
     });
-    await vi.waitFor(async () => expect(await readFile(output, 'utf8')).toBe('earlier\nstarted\n'));
+    expect(await child.exited).toBe(0);
+    expect(await readFile(output, 'utf8')).toBe('earlier\nstarted\n');
+  });
+
+  test('stop ends the child, and exited reports the signal', async () => {
+    const dir = await tempDir();
+    const child = await realRunner().background(['sleep', '60'], {
+      cwd: dir,
+      output: join(dir, 'out.log'),
+    });
     child.stop();
+    expect(await child.exited).toBe(143);
   });
 
   test('rejects when the child cannot start', async () => {
