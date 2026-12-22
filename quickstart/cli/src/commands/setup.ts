@@ -225,7 +225,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
     ...(appRewards === undefined ? [] : [['APP_REWARDS', appRewards] as [string, string]]),
   ]);
   if (options.dryRun) {
-    io.write(`${warn('Dry run. .env.local was not written.')}\n\n${next}`);
+    io.write(`${warn('Dry run. .env.local was not written.')}\n\n${next}\n`);
     return;
   }
   await writeFile(path, next);
