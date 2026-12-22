@@ -1,14 +1,10 @@
 import type { JsCantonError } from '@canton-network/core-ledger-client';
-import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
-import { ContractId } from '@daml/types';
-import { Pool } from 'pg';
-import { afterEach, expect, test, vi } from 'vitest';
-import { createApp } from '../src/app.ts';
-import { readApplicationConfig } from '../src/config/application.ts';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing.ts';
+import { expect, test, vi } from 'vitest';
+import type { createApp } from '../src/app.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
+import { exerciseResponse, sharedSecretApp, stubLedger, stubPool } from './fixtures/app.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
 
-const pools: Pool[] = [];
 const providerParty = 'provider-party';
 const contractId = 'request-contract';
 const commandId = 'accept-command';
@@ -27,121 +23,25 @@ function requestRow(id: string, provider: string, user: string) {
   };
 }
 
-/** Confirms a consuming installation request exercise with the result from its choice. */
-function exerciseResponse(
-  choice: string,
-  choiceArgument: LedgerCommonSchemas['ExercisedEvent']['choiceArgument'],
-  exerciseResult: LedgerCommonSchemas['ExercisedEvent']['exerciseResult'],
-  id = contractId,
-) {
-  /** Describes the exercised Daml choice and its contract result. */
-  const event: LedgerCommonSchemas['Event'] = {
-    ExercisedEvent: {
-      offset: 42,
-      nodeId: 0,
-      contractId: ContractId(AppInstallRequest).decoder.runWithException(id),
-      templateId: AppInstallRequest.templateId,
-      choice,
-      choiceArgument,
-      actingParties: [providerParty],
-      consuming: true,
-      witnessParties: [providerParty],
-      lastDescendantNodeId: 0,
-      exerciseResult,
-      packageName: 'quickstart-licensing',
-      acsDelta: true,
-    },
-  };
-  return {
-    transaction: {
-      updateId: 'request-action-update',
-      offset: 42,
-      events: [event],
-      effectiveAt: '2026-11-24T12:00:00Z',
-      recordTime: '2026-11-24T12:00:00Z',
-      synchronizerId: 'synchronizer::test',
-    },
-  };
-}
+/** The ledger's response to a rejection, whose choice returns Daml Unit. */
+const rejectResponse = exerciseResponse(
+  contractId,
+  AppInstallRequest.AppInstallRequest_Reject.choiceName,
+  {},
+);
 
-/** Returns the installation contract ID produced by the accept choice. */
-function acceptResponse(id = contractId, installationId = 'created-installation') {
-  return exerciseResponse(
+/** Builds an app whose PQS returns `rows` and whose ledger returns `ledgerResponse`. */
+function setup(
+  rows: readonly object[],
+  ledgerResponse: unknown = exerciseResponse(
+    contractId,
     AppInstallRequest.AppInstallRequest_Accept.choiceName,
-    { installMeta: { values: installMeta.data }, meta: { values: operationMeta.data } },
-    ContractId(AppInstall).decoder.runWithException(installationId),
-    id,
-  );
-}
-
-/** Returns Daml Unit after the ledger consumes the rejected request. */
-function rejectResponse() {
-  return exerciseResponse(
-    AppInstallRequest.AppInstallRequest_Reject.choiceName,
-    { meta: { values: operationMeta.data } },
-    {},
-  );
-}
-
-/** Creates a real app with shared-secret sessions and observable PQS and ledger boundaries. */
-function setup(rows: object[], ledgerResponse: unknown = acceptResponse()) {
-  /** The query stub returns PQS contract rows without opening a connection. */
-  const pqs = new Pool();
-  pools.push(pqs);
-  const query = vi.spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
-  /** Captures Ledger API submissions made by the app provider. */
-  const submissions: { path: string; body: unknown }[] = [];
-  const ledgerResult = vi.fn(async () => ledgerResponse);
-  const client = {
-    async post(path: string, body: unknown) {
-      submissions.push({ path, body });
-      return ledgerResult();
-    },
-  };
-  /** Uses the provider party configured for this test's authorization checks. */
-  const application = readApplicationConfig({
-    AUTH_MODE: 'shared-secret',
-    APP_PROVIDER_PARTY: providerParty,
-  });
-  /** Connects the fake participant client and PQS pool to the real HTTP application. */
-  const app = createApp({
-    ...appDependencies,
-    ledger: { client, ledgerUserId: 'backend-service' } as never,
-    application,
-    pqs,
-  });
-
-  /** Starts a normal browser session through the shared-secret login endpoint. */
-  async function login(username: string) {
-    /** Holds the response containing the new session cookie. */
-    const response = await app.handle(
-      new Request('http://localhost/login', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ username }),
-      }),
-    );
-    expect(response.status).toBe(302);
-    /** Returns the session cookie used by authenticated routes. */
-    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toMatch(/^JSESSIONID=/);
-    return cookie;
-  }
-
-  /** Registers a customer tenant through the authenticated provider endpoint. */
-  async function registerCustomer(cookie: string, partyId: string) {
-    /** Holds the tenant registration response. */
-    const response = await app.handle(
-      new Request('http://localhost/admin/tenant-registrations', {
-        method: 'POST',
-        headers: { cookie, 'content-type': 'application/json' },
-        body: JSON.stringify({ tenantId: 'Customer', partyId, users: ['customer'] }),
-      }),
-    );
-    expect(response.status).toBe(201);
-  }
-
-  return { app, login, registerCustomer, query, submissions, ledgerResult };
+    'created-installation',
+  ),
+) {
+  const { pool, query } = stubPool(rows);
+  const { ledger, post } = stubLedger(ledgerResponse);
+  return { ...sharedSecretApp(providerParty, { ledger, pqs: pool }), query, post };
 }
 
 /** Sends an acceptance request with the API's query command ID and metadata shape. */
@@ -182,13 +82,9 @@ function reject(
   );
 }
 
-afterEach(async () => {
-  await Promise.all(pools.splice(0).map((pool) => pool.end()));
-});
-
 test('Accepts a request as AppProvider and returns the installation from the ledger result', async () => {
   /** Supplies the active request observed by the provider. */
-  const { app, login, query, submissions } = setup([
+  const { app, login, query, post } = setup([
     requestRow(contractId, providerParty, 'customer-party'),
   ]);
   /** Authenticates the AppProvider through its regular shared-secret session. */
@@ -211,11 +107,11 @@ test('Accepts a request as AppProvider and returns the installation from the led
     'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
     ['quickstart-licensing:Licensing.AppInstall:AppInstallRequest', contractId],
   );
-  expect(submissions).toHaveLength(1);
-  expect(submissions[0]?.path).toBe('/v2/commands/submit-and-wait-for-transaction');
-  expect(submissions[0]?.body).toEqual({
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0]?.[0]).toBe('/v2/commands/submit-and-wait-for-transaction');
+  expect(post.mock.calls[0]?.[1]).toEqual({
     commands: {
-      userId: 'backend-service',
+      userId: appDependencies.ledger.ledgerUserId,
       commandId,
       actAs: [providerParty],
       readAs: [providerParty],
@@ -242,12 +138,12 @@ test('Accepts a request as AppProvider and returns the installation from the led
 
 test('Requires authentication and AppProvider authorization before reading or exercising the request', async () => {
   /** Supplies an active request for a customer and the configured provider. */
-  const { app, login, registerCustomer, query, submissions } = setup([
+  const { app, login, register, query, post } = setup([
     requestRow(contractId, providerParty, 'customer-party'),
   ]);
   /** Creates the customer login using the normal tenant registration flow. */
   const provider = await login('app-provider');
-  await registerCustomer(provider, 'customer-party');
+  await register(provider, 'customer', 'customer-party');
   /** Authenticates as a customer with no AppProvider role. */
   const customer = await login('customer');
   /** Sends the same acceptance request without any session. */
@@ -267,7 +163,7 @@ test('Requires authentication and AppProvider authorization before reading or ex
   const forbidden = await accept(app, customer);
   expect(forbidden.status).toBe(403);
   expect(query).not.toHaveBeenCalled();
-  expect(submissions).toEqual([]);
+  expect(post).not.toHaveBeenCalled();
 });
 
 test('Returns not found without submitting when the request is absent or belongs to another provider', async () => {
@@ -277,7 +173,7 @@ test('Returns not found without submitting when the request is absent or belongs
   const provider = await missing.login('app-provider');
   const response = await accept(missing.app, provider);
   expect(response.status).toBe(404);
-  expect(missing.submissions).toEqual([]);
+  expect(missing.post).not.toHaveBeenCalled();
 
   /** A live request addressed to another provider is not eligible for acceptance here. */
   const foreign = setup([requestRow(contractId, 'other-provider', 'customer-party')]);
@@ -285,18 +181,18 @@ test('Returns not found without submitting when the request is absent or belongs
   const foreignProvider = await foreign.login('app-provider');
   const denied = await accept(foreign.app, foreignProvider);
   expect(denied.status).toBe(404);
-  expect(foreign.submissions).toEqual([]);
+  expect(foreign.post).not.toHaveBeenCalled();
 });
 
 test('Returns 404 when PQS still lists an installation request already accepted on Canton', async () => {
-  const { app, login, query, submissions, ledgerResult } = setup([
+  const { app, login, query, post } = setup([
     requestRow(contractId, providerParty, 'customer-party'),
   ]);
   const provider = await login('app-provider');
   expect((await accept(app, provider)).status).toBe(201);
 
   // PQS keeps returning the same row while Canton has already consumed the request.
-  ledgerResult.mockRejectedValueOnce({
+  post.mockRejectedValueOnce({
     code: 'CONTRACT_NOT_FOUND',
     cause: `Contract could not be found with id ${contractId}`,
     context: {},
@@ -308,8 +204,8 @@ test('Returns 404 when PQS still lists an installation request already accepted 
   const response = await accept(app, provider, contractId, secondCommandId);
 
   expect(query).toHaveBeenCalledTimes(2);
-  expect(submissions).toHaveLength(2);
-  expect(submissions[1]?.body).toMatchObject({
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1]?.[1]).toMatchObject({
     commands: {
       commandId: secondCommandId,
       commands: [
@@ -342,16 +238,14 @@ test.each([
 ])(
   'Logs only safe details when acceptance fails with %s',
   async (_case, failure, expectedFields) => {
-    const { app, login, submissions, ledgerResult } = setup([
-      requestRow(contractId, providerParty, 'customer-party'),
-    ]);
-    ledgerResult.mockRejectedValueOnce(failure);
+    const { app, login, post } = setup([requestRow(contractId, providerParty, 'customer-party')]);
+    post.mockRejectedValueOnce(failure);
     const provider = await login('app-provider');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const response = await accept(app, provider);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-    expect(submissions).toHaveLength(1);
+    expect(post).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith('Processing installation action failed', {
       errorName: 'LedgerApiError',
@@ -364,8 +258,8 @@ test.each([
 
 test('Logs the command and update IDs when the confirmed acceptance result cannot be decoded', async () => {
   const ledgerResponse = exerciseResponse(
+    contractId,
     AppInstallRequest.AppInstallRequest_Accept.choiceName,
-    { installMeta: { values: installMeta.data }, meta: { values: operationMeta.data } },
     {},
   );
   const { app, login } = setup(
@@ -399,7 +293,7 @@ test.each([
   ['nonstring metadata value', commandId, { installMeta, meta: { data: { reason: 42 } } }],
 ])('Rejects an acceptance with %s before reading PQS', async (_case, queryCommandId, body) => {
   /** Provides an otherwise valid request so schema errors are the only failure. */
-  const { app, login, query, submissions } = setup([
+  const { app, login, query, post } = setup([
     requestRow(contractId, providerParty, 'customer-party'),
   ]);
   /** Authenticates as AppProvider through the ordinary browser login. */
@@ -418,12 +312,12 @@ test.each([
   expect(response.status).toBe(400);
   expect(response.headers.get('content-type')).toContain('application/problem+json');
   expect(query).not.toHaveBeenCalled();
-  expect(submissions).toEqual([]);
+  expect(post).not.toHaveBeenCalled();
 });
 
 test('Returns 404 for an unsupported request action suffix', async () => {
   /** Provides an active request that would be accepted by the supported action. */
-  const { app, login, query, submissions } = setup([
+  const { app, login, query, post } = setup([
     requestRow(contractId, providerParty, 'customer-party'),
   ]);
   /** Authenticates as AppProvider before trying an unsupported action. */
@@ -441,14 +335,12 @@ test('Returns 404 for an unsupported request action suffix', async () => {
   );
   expect(response.status).toBe(404);
   expect(query).not.toHaveBeenCalled();
-  expect(submissions).toEqual([]);
+  expect(post).not.toHaveBeenCalled();
 });
 
 test('Normalizes empty choice metadata to empty values', async () => {
   /** Supplies an eligible request and captures the choice sent to the ledger. */
-  const { app, login, submissions } = setup([
-    requestRow(contractId, providerParty, 'customer-party'),
-  ]);
+  const { app, login, post } = setup([requestRow(contractId, providerParty, 'customer-party')]);
   /** Authenticates as AppProvider and submits empty metadata objects. */
   const cookie = await login('app-provider');
   const response = await app.handle(
@@ -462,8 +354,8 @@ test('Normalizes empty choice metadata to empty values', async () => {
     ),
   );
   expect(response.status).toBe(201);
-  expect(submissions).toHaveLength(1);
-  const body = submissions[0]?.body as {
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = post.mock.calls[0]?.[1] as {
     commands: { commands: { ExerciseCommand: { choiceArgument: unknown } }[] };
   };
   expect(body.commands.commands[0]?.ExerciseCommand.choiceArgument).toEqual({
@@ -473,17 +365,17 @@ test('Normalizes empty choice metadata to empty values', async () => {
 });
 
 test('Rejects a request as AppProvider and returns an empty response', async () => {
-  const { app, login, query, submissions } = setup(
+  const { app, login, query, post } = setup(
     [requestRow(contractId, providerParty, 'customer-party')],
-    rejectResponse(),
+    rejectResponse,
   );
   const response = await reject(app, await login('app-provider'));
 
   expect(response.status).toBe(204);
   expect(await response.text()).toBe('');
   expect(query).toHaveBeenCalledTimes(1);
-  expect(submissions).toHaveLength(1);
-  expect(submissions[0]?.body).toMatchObject({
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
     commands: {
       commandId,
       actAs: [providerParty],
@@ -503,9 +395,9 @@ test('Rejects a request as AppProvider and returns an empty response', async () 
 });
 
 test('Rejects a request even when the unused installMeta field is malformed', async () => {
-  const { app, login, submissions } = setup(
+  const { app, login, post } = setup(
     [requestRow(contractId, providerParty, 'customer-party')],
-    rejectResponse(),
+    rejectResponse,
   );
   const provider = await login('app-provider');
   const body = { meta: operationMeta, installMeta: { data: { unexpected: 42 } } };
@@ -513,8 +405,8 @@ test('Rejects a request even when the unused installMeta field is malformed', as
   const response = await reject(app, provider, contractId, body);
 
   expect(response.status).toBe(204);
-  expect(submissions).toHaveLength(1);
-  expect(submissions[0]?.body).toMatchObject({
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
     commands: {
       commands: [
         {
@@ -529,7 +421,7 @@ test('Rejects a request even when the unused installMeta field is malformed', as
 });
 
 test('Returns 400 for a rejection with a numeric metadata map before reading PQS', async () => {
-  const { app, login, query, submissions } = setup([
+  const { app, login, query, post } = setup([
     requestRow(contractId, providerParty, 'customer-party'),
   ]);
   const response = await reject(app, await login('app-provider'), contractId, {
@@ -539,23 +431,23 @@ test('Returns 400 for a rejection with a numeric metadata map before reading PQS
   expect(response.status).toBe(400);
   expect(response.headers.get('content-type')).toContain('application/problem+json');
   expect(query).not.toHaveBeenCalled();
-  expect(submissions).toEqual([]);
+  expect(post).not.toHaveBeenCalled();
 });
 
 test('Does not query PQS for a customer rejection and returns not found for absent or foreign requests', async () => {
   const unauthorized = setup([requestRow(contractId, providerParty, 'customer-party')]);
   const provider = await unauthorized.login('app-provider');
-  await unauthorized.registerCustomer(provider, 'customer-party');
+  await unauthorized.register(provider, 'customer', 'customer-party');
   const customer = await unauthorized.login('customer');
   expect((await reject(unauthorized.app, customer)).status).toBe(403);
   expect(unauthorized.query).not.toHaveBeenCalled();
-  expect(unauthorized.submissions).toEqual([]);
+  expect(unauthorized.post).not.toHaveBeenCalled();
 
   const missing = setup([]);
   expect((await reject(missing.app, await missing.login('app-provider'))).status).toBe(404);
-  expect(missing.submissions).toEqual([]);
+  expect(missing.post).not.toHaveBeenCalled();
 
   const foreign = setup([requestRow(contractId, 'other-provider', 'customer-party')]);
   expect((await reject(foreign.app, await foreign.login('app-provider'))).status).toBe(404);
-  expect(foreign.submissions).toEqual([]);
+  expect(foreign.post).not.toHaveBeenCalled();
 });

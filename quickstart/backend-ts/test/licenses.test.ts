@@ -1,32 +1,12 @@
 import type { JsCantonError } from '@canton-network/core-ledger-client';
 import { ContractId } from '@daml/types';
-import { Pool } from 'pg';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
-import { createApp } from '../src/app.ts';
-import { readApplicationConfig } from '../src/config/application.ts';
 import { License, RenewalSettlementReference } from '../src/daml/licensing.ts';
 import { TokenRegistryError } from '../src/integrations/token-registry/error.ts';
 import { findActiveLicenses, type RenewalRegistry } from '../src/modules/licenses/index.ts';
+import { exerciseResponse, sharedSecretApp, stubLedger, stubPool } from './fixtures/app.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
-
-const pools: Pool[] = [];
-
-function poolWithRows(rows: readonly object[] = []) {
-  const pool = new Pool({
-    host: '127.0.0.1',
-    database: 'pqs-test',
-    user: 'pqs-test',
-    password: 'test',
-  });
-  pools.push(pool);
-  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
-  return { pool, query };
-}
-
-afterEach(async () => {
-  await Promise.all(pools.splice(0).map((pool) => pool.end()));
-});
 
 const licensePayload = (provider: string, user: string, licenseNum: string) => ({
   provider,
@@ -77,7 +57,7 @@ function licenseApp(
   ledger = appDependencies.ledger,
   registry?: RenewalRegistry,
 ) {
-  const { pool, query } = poolWithRows();
+  const { pool, query } = stubPool();
   query.mockImplementation((_sql: unknown, values?: unknown) => {
     const party = Array.isArray(values) ? values[4] : undefined;
     return Promise.resolve({
@@ -86,30 +66,7 @@ function licenseApp(
       ),
     }) as never;
   });
-  const application = readApplicationConfig({
-    AUTH_MODE: 'shared-secret',
-    APP_PROVIDER_PARTY: 'provider::test',
-  });
-  const app = createApp({ ...appDependencies, application, ledger, pqs: pool, registry });
-  const request = (path: string, options?: RequestInit) =>
-    app.handle(new Request(`http://localhost${path}`, options));
-  async function login(username: string) {
-    const response = await request('/login', {
-      method: 'POST',
-      body: new URLSearchParams({ username }),
-    });
-    expect(response.status).toBe(302);
-    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toMatch(/^JSESSIONID=/);
-    return cookie;
-  }
-  const register = (cookie: string, username: string, partyId: string) =>
-    request('/admin/tenant-registrations', {
-      method: 'POST',
-      headers: { cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
-    });
-  return { request, login, register, query };
+  return { ...sharedSecretApp('provider::test', { ledger, pqs: pool, registry }), query };
 }
 
 test('Lists party-visible licenses and renewals with the API fields, ordering and deadline boundaries', async () => {
@@ -149,8 +106,8 @@ test('Lists party-visible licenses and renewals with the API fields, ordering an
     row('other-provider', licensePayload('another-provider::test', 'another::test', '1')),
   ]);
   const admin = await login('app-provider');
-  expect((await register(admin, 'customer', user)).status).toBe(201);
-  expect((await register(admin, 'outsider', 'outsider::test')).status).toBe(201);
+  await register(admin, 'customer', user);
+  await register(admin, 'outsider', 'outsider::test');
 
   const response = await request('/licenses', { headers: { cookie: admin } });
   expect(response.status).toBe(200);
@@ -265,25 +222,10 @@ const expireCommandId = 'expire+command';
 const expireMetadata = { reason: 'Customer offboarded', Note: 'Submitted note' };
 
 function expirationApp() {
-  const post = vi.fn(async (_path: string, _body: unknown) => ({
-    transaction: {
-      updateId: 'expiration-update',
-      events: [
-        {
-          ExercisedEvent: {
-            contractId: expireContractId,
-            choice: License.License_Expire.choiceName,
-            nodeId: 0,
-            exerciseResult: {},
-          },
-        },
-      ],
-    },
-  }));
-  const { request, login, register, query } = licenseApp([], {
-    ...appDependencies.ledger,
-    client: { post } as unknown as typeof appDependencies.ledger.client,
-  });
+  const { ledger, post } = stubLedger(
+    exerciseResponse(expireContractId, License.License_Expire.choiceName, {}),
+  );
+  const { request, login, register, query } = licenseApp([], ledger);
 
   function seedLicense(payload = licensePayload('provider::test', 'user::test', '1')) {
     query.mockResolvedValueOnce({ rows: [{ contract_id: expireContractId, payload }] } as never);
@@ -309,7 +251,7 @@ test.each([
   async ({ username, note }) => {
     const { login, register, query, post, seedLicense, expire } = expirationApp();
     const admin = await login('app-provider');
-    expect((await register(admin, 'customer', 'user::test')).status).toBe(201);
+    await register(admin, 'customer', 'user::test');
     const cookie = username === 'app-provider' ? admin : await login(username);
     seedLicense();
 
@@ -365,7 +307,7 @@ test.each([
 ])('Forbids expiration by $name without submitting a command', async ({ requester, provider }) => {
   const { login, register, post, seedLicense, expire } = expirationApp();
   const admin = await login('app-provider');
-  expect((await register(admin, 'requester', requester)).status).toBe(201);
+  await register(admin, 'requester', requester);
   seedLicense(licensePayload(provider, 'user::test', '1'));
 
   expect((await expire(await login('requester'))).status).toBe(403);
@@ -419,33 +361,14 @@ const renewalBody = `{
 /** Builds an app whose renewals succeed once `seedLicense` runs. Until then the license is missing. */
 function renewalApp() {
   const getRegistryAdminId = vi.fn(async () => 'registry::test');
-  const post = vi.fn(async (_path: string, _body: unknown) => ({
-    transaction: {
-      updateId: 'renewal-update',
-      events: [
-        {
-          ExercisedEvent: {
-            contractId: renewalContractId,
-            choice: License.License_Renew.choiceName,
-            nodeId: 0,
-            exerciseResult: 'new-renewal-request',
-          },
-        },
-      ],
-    },
-  }));
-  const { request, login, register, query } = licenseApp(
-    [],
-    {
-      ...appDependencies.ledger,
-      client: { post } as unknown as typeof appDependencies.ledger.client,
-    },
-    {
-      getRegistryAdminId,
-      getAllocationFactoryContext: vi.fn(),
-      getSettlementFactoryContext: vi.fn(),
-    },
+  const { ledger, post } = stubLedger(
+    exerciseResponse(renewalContractId, License.License_Renew.choiceName, 'new-renewal-request'),
   );
+  const { request, login, register, query } = licenseApp([], ledger, {
+    getRegistryAdminId,
+    getAllocationFactoryContext: vi.fn(),
+    getSettlementFactoryContext: vi.fn(),
+  });
 
   /** Makes the next PQS query return the license, owned by the given provider. */
   function seedLicense(provider = 'provider::test') {
@@ -521,7 +444,7 @@ test('Checks admin access before parsing or reading PQS for a renewal', async ()
   const { query, getRegistryAdminId, post, login, register, renew } = renewalApp();
   expect((await renew('', '{', null)).status).toBe(401);
   const admin = await login('app-provider');
-  expect((await register(admin, 'customer', 'provider::test')).status).toBe(201);
+  await register(admin, 'customer', 'provider::test');
   expect((await renew(await login('customer'), '{', null)).status).toBe(403);
   expect((await renew(admin, '{')).status).toBe(400);
   expect((await renew(admin, renewalBody, null)).status).toBe(400);
@@ -609,25 +532,12 @@ const withdrawCommandId = 'withdraw+command';
 
 /** Builds an app whose withdrawals succeed once `seedRequest` runs. Until then the request is missing. */
 function withdrawalApp() {
-  const post = vi.fn(async (_path: string, _body: unknown) => ({
-    transaction: {
-      updateId: 'withdrawal-update',
-      events: [
-        {
-          ExercisedEvent: {
-            contractId: withdrawContractId,
-            choice: AllocationRequest.AllocationRequest_Withdraw.choiceName,
-            nodeId: 0,
-            exerciseResult: { meta: { values: {} } },
-          },
-        },
-      ],
-    },
-  }));
-  const { request, login, register, query } = licenseApp([], {
-    ...appDependencies.ledger,
-    client: { post } as unknown as typeof appDependencies.ledger.client,
-  });
+  const { ledger, post } = stubLedger(
+    exerciseResponse(withdrawContractId, AllocationRequest.AllocationRequest_Withdraw.choiceName, {
+      meta: { values: {} },
+    }),
+  );
+  const { request, login, register, query } = licenseApp([], ledger);
   /** Makes the next PQS query return an allocation request that this party executes. */
   function seedRequest(executor = 'provider::test') {
     query.mockResolvedValueOnce({
@@ -711,7 +621,7 @@ test('Authorizes withdrawal before any query and rejects blank IDs and unknown a
   const { login, register, withdraw, query, post } = withdrawalApp();
   expect((await withdraw('', null)).status).toBe(401);
   const admin = await login('app-provider');
-  expect((await register(admin, 'customer', 'provider::test')).status).toBe(201);
+  await register(admin, 'customer', 'provider::test');
   expect((await withdraw(await login('customer'))).status).toBe(403);
   expect((await withdraw(admin, null)).status).toBe(400);
   expect((await withdraw(admin, ' ')).status).toBe(400);
@@ -767,7 +677,7 @@ test('Rejects an impossible settlement deadline before contacting any dependency
 });
 
 test('preserves the database error cause', async () => {
-  const { pool, query } = poolWithRows();
+  const { pool, query } = stubPool();
   const databaseError = new Error('connection rejected');
   query.mockRejectedValue(databaseError as never);
 
@@ -806,6 +716,6 @@ const invalidRows = [
 ];
 
 test.each(invalidRows)('rejects an invalid $field row', async ({ row: invalidRow, expected }) => {
-  const { pool } = poolWithRows([invalidRow]);
+  const { pool } = stubPool([invalidRow]);
   await expect(findActiveLicenses(pool, 'user::test')).rejects.toThrow(expected);
 });

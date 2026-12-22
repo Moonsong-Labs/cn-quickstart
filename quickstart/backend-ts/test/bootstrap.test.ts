@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApplication } from '../src/bootstrap.ts';
+import { login } from './fixtures/login.ts';
 import { startServer, type TestServer } from './fixtures/server.ts';
 
 const STARTUP_PROCESS_TIMEOUT_MS = 5_000;
@@ -92,13 +93,7 @@ test('Waits for the Ledger API and serves authenticated installations through th
   expect(config).toEqual({ port: 8081, apiDocsEnabled: false });
   expect(query).toHaveBeenCalledTimes(1);
 
-  const login = await app.handle(
-    new Request('http://localhost/login', {
-      method: 'POST',
-      body: new URLSearchParams({ username: 'app-provider' }),
-    }),
-  );
-  const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
+  const cookie = await login(app, 'app-provider');
   const get = (path: string) =>
     app.handle(new Request(`http://localhost${path}`, { headers: { cookie } }));
   expect(await (await get('/user')).json()).toMatchObject({ party: 'provider-party' });
