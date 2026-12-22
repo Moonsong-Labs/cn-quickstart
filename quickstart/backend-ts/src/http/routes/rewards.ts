@@ -3,10 +3,8 @@
 
 import { Elysia, t } from 'elysia';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
-import { LedgerApiError } from '../../integrations/ledger/error.ts';
-import { ScanError } from '../../integrations/scan/error.ts';
 import { loadRewards, type RewardSources } from '../../modules/rewards/index.ts';
-import { errorResponse, problemMediaType } from '../plugins/errors.ts';
+import { actionError, actionProblem, errorResponse } from '../plugins/errors.ts';
 import { requireAdmin } from '../require-admin.ts';
 
 /** Path of the App Provider's rewards. */
@@ -53,7 +51,7 @@ const rewardsResponse = t.Object({
 
 /**
  * Serves `GET /rewards` to the App Provider. Other users get 403, and a request without a session or bearer
- * gets 401. Without `sources`, because Scan is not configured, it answers 503. A Scan, ledger or PQS failure
+ * gets 401. Without `sources`, because Scan is not configured, it answers 503. Any other failure
  * is logged by name and answers 500. Names of updates are cached while they stay in the window.
  */
 export function rewardRoutes(
@@ -66,26 +64,14 @@ export function rewardRoutes(
 
   return new Elysia({ name: 'rewards' }).get(
     rewardsPath,
-    async ({ request, cookie, set, status }) => {
+    async ({ request, cookie, set }) => {
       set.headers['cache-control'] = 'no-store';
       await requireAdmin(resolveCaller, { request, cookie });
-      if (!sources) {
-        set.headers['content-type'] = problemMediaType;
-        return status(503, { message: 'Rewards need SCAN_URL to be set' });
-      }
-      try {
-        return await loadRewards(sources, provider, stepCache);
-      } catch (error) {
-        console.error('Loading rewards failed', {
-          errorName: error instanceof Error ? error.name : 'unknown error',
-          ...(error instanceof ScanError && { message: error.message }),
-          ...(error instanceof LedgerApiError && { updateId: error.updateId }),
-        });
-        set.headers['content-type'] = problemMediaType;
-        return status(500, { message: 'Internal Server Error' });
-      }
+      if (!sources) throw actionProblem(503, 'Rewards need SCAN_URL to be set');
+      return loadRewards(sources, provider, stepCache);
     },
     {
+      error: (context) => actionError(context, 'Not found', 'Loading rewards failed'),
       response: {
         200: rewardsResponse,
         401: errorResponse,

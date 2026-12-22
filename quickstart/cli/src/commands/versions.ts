@@ -8,7 +8,7 @@ import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
 import { damlYamlFiles, readSdkLine } from '../lib/dpm.ts';
-import { parseDotEnv } from '../lib/env.ts';
+import { parseDotEnv, upsertEnvFile } from '../lib/env.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
 import { projectFromContext } from '../lib/project.ts';
@@ -18,7 +18,7 @@ import { warn } from '../lib/style.ts';
 
 /** What `qs versions sync` should do beyond printing the versions. */
 type SyncOptions = {
-  /** Network name used in `docs.<network>.global.canton.network`. Defaults to `dev` at the command. */
+  /** Network name. Defaults to `dev` at the command. */
   network: string;
   /** Create the git tag `splice-<version>` when true. */
   tag: boolean;
@@ -33,11 +33,7 @@ type SyncOptions = {
  * A file that uses CRLF keeps CRLF, including a trailing newline.
  */
 export function rewriteSdkVersion(text: string, version: string): string {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^(\s*sdk-version:\s*).*$/, `$1${version}`))
-    .join(newline);
+  return text.replace(/^([ \t]*sdk-version:).*$/gm, `$1 ${version}`);
 }
 
 /**
@@ -61,28 +57,6 @@ function spliceTag(version: string): string {
 
 function spliceTagMessage(version: string): string {
   return `Works against Canton Network version running ${version}`;
-}
-
-/**
- * Replace `KEY=` lines and keep the file's own newline style.
- * A trailing newline stays. CRLF stays CRLF. A missing key is appended.
- * A file with no trailing newline is still written without one.
- */
-function rewriteEnvAssignment(text: string, key: string, value: string): string {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  const trailing = /\r?\n$/.test(text);
-  /** Lines without the terminator the split turned into a final empty element. */
-  let lines = text.length === 0 ? [] : text.split(/\r?\n/);
-  if (trailing && lines.at(-1) === '') lines = lines.slice(0, -1);
-  let found = false;
-  lines = lines.map((line) => {
-    if (!line.startsWith(`${key}=`)) return line;
-    found = true;
-    return `${key}=${value}`;
-  });
-  if (!found) lines.push(`${key}=${value}`);
-  const body = lines.join(newline);
-  return trailing ? `${body}${newline}` : body;
 }
 
 /**
@@ -161,8 +135,9 @@ type Published = {
  * Throws when the request fails or the version is not a string. The old `synchronizer.active` shape throws too.
  */
 async function publishedVersion(ctx: CommandContext, network: string): Promise<Published> {
-  /** Info URL. `dev`, `test`, and `main` are the networks the endpoint publishes. */
-  const url = `https://docs.${network}.global.canton.network.sync.global/info`;
+  /** The MainNet host has no network name. */
+  const host = network === 'main' ? 'docs' : `docs.${network}`;
+  const url = `https://${host}.global.canton.network.sync.global/info`;
   const response = await (ctx.fetch ?? fetch)(url);
   if (!response.ok) throw new Error(`Could not read the Splice version for '${network}'.`);
   const body = (await response.json()) as {
@@ -366,7 +341,7 @@ async function rewriteSpliceVersion(
   const text = await readFile(path, 'utf8');
   ctx.io.note(`.env: SPLICE_VERSION -> ${version}\n`);
   if (!ctx.dryRun) {
-    await writeFile(path, rewriteEnvAssignment(text, 'SPLICE_VERSION', version));
+    await writeFile(path, upsertEnvFile(text, [['SPLICE_VERSION', version]]));
   }
 }
 

@@ -11,6 +11,7 @@ import {
   composeEnv,
   composeExisting,
   composeFetched,
+  composeProjectName,
 } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
@@ -411,8 +412,7 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove leftover containers, the project network, and volumes named after
- * the project or the install-request stack.
+ * Remove leftover containers, the project network, and the project volumes.
  * An empty group prints `(none)` and is not an error.
  */
 async function cleanSweep(ctx: CommandContext): Promise<number> {
@@ -423,109 +423,50 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove containers, the project network, and volumes named after the project
- * or the install-request stack.
+ * Remove containers, the project network, and the project volumes.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
-  /** Volume prefix including Compose's `_`, so a longer project name is kept. */
-  const installRequest = 'create-app-install-request_';
+  /** Docker matches a label exactly, but a name as a pattern. */
+  const projectVolumes = (name: string) => ({
+    title: `Removing volumes of project ${name}`,
+    list: ['docker', 'volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${name}`],
+    remove: ['docker', 'volume', 'rm'],
+  });
+  const groups = [
+    {
+      title: `Removing containers on ${network}`,
+      list: ['docker', 'ps', '-aq', '--filter', `network=${network}`],
+      remove: ['docker', 'rm', '-f'],
+    },
+    {
+      title: `Removing network ${network}`,
+      list: ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
+      remove: ['docker', 'network', 'rm'],
+    },
+    projectVolumes(composeProjectName(project)),
+    projectVolumes(composeProjectName(project, { stack: 'install-request' })),
+  ];
+  const options = { cwd: project.dir, env: definedEnv(ctx.env) };
   if (ctx.dryRun) {
-    await loggedRun(ctx.io, ctx.runner, ['docker', 'ps', '-aq', '--filter', `network=${network}`], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
-    await loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
-      { cwd: project.dir, env: definedEnv(ctx.env) },
-    );
-    await loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['docker', 'volume', 'ls', '-q', '--filter', `name=^${network}`],
-      { cwd: project.dir, env: definedEnv(ctx.env) },
-    );
-    await loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['docker', 'volume', 'ls', '-q', '--filter', `name=^${installRequest}`],
-      { cwd: project.dir, env: definedEnv(ctx.env) },
-    );
+    for (const group of groups) await loggedRun(ctx.io, ctx.runner, group.list, options);
     return 0;
   }
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  ctx.io.note(`${paint('bold', `Removing containers on ${network}`)}\n`);
-  const containers = await idList(ctx, project.dir, [
-    'docker',
-    'ps',
-    '-aq',
-    '--filter',
-    `network=${network}`,
-  ]);
-  if (containers.length === 0) ctx.io.note(`${aside('(none)')}\n`);
-  else {
-    const status = await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', ...containers], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
+  for (const group of groups) {
+    ctx.io.note(`${paint('bold', group.title)}\n`);
+    const ids = await idList(ctx, project.dir, group.list);
+    if (ids.length === 0) {
+      ctx.io.note(`${aside('(none)')}\n`);
+      continue;
+    }
+    const status = await loggedRun(ctx.io, ctx.runner, [...group.remove, ...ids], options);
     if (status !== 0) return status;
   }
-  ctx.io.note(`${paint('bold', `Removing network ${network}`)}\n`);
-  /** Network ids whose name is exactly `network`. The filter is anchored so a longer name is kept. */
-  const networks = await idList(ctx, project.dir, [
-    'docker',
-    'network',
-    'ls',
-    '-q',
-    '--filter',
-    `name=^${network}$`,
-  ]);
-  if (networks.length === 0) ctx.io.note(`${aside('(none)')}\n`);
-  else {
-    const status = await loggedRun(ctx.io, ctx.runner, ['docker', 'network', 'rm', ...networks], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
-    if (status !== 0) return status;
-  }
-  ctx.io.note(`${paint('bold', `Removing volumes named ${network}`)}\n`);
-  const projectVolumes = await removeVolumes(ctx, project, network);
-  if (projectVolumes !== 0) return projectVolumes;
-  ctx.io.note(`${paint('bold', `Removing volumes named ${installRequest}`)}\n`);
-  return removeVolumes(ctx, project, installRequest);
-}
-
-/**
- * Remove Docker volumes whose names start with `prefix`.
- * An empty list prints `(none)` and returns 0. The caller prints the heading.
- * A failed `docker volume rm` returns its status.
- */
-async function removeVolumes(
-  ctx: CommandContext,
-  project: Project,
-  prefix: string,
-): Promise<number> {
-  const volumes = await idList(ctx, project.dir, [
-    'docker',
-    'volume',
-    'ls',
-    '-q',
-    '--filter',
-    `name=^${prefix}`,
-  ]);
-  if (volumes.length === 0) {
-    ctx.io.note(`${aside('(none)')}\n`);
-    return 0;
-  }
-  return loggedRun(ctx.io, ctx.runner, ['docker', 'volume', 'rm', ...volumes], {
-    cwd: project.dir,
-    env: definedEnv(ctx.env),
-  });
+  return 0;
 }
 
 /**
@@ -533,7 +474,6 @@ async function removeVolumes(
  * A non-zero status throws, because a failed listing should not look like an empty group.
  */
 async function idList(ctx: CommandContext, cwd: string, cmd: string[]): Promise<string[]> {
-  /** Listing result. Dry-run still executes this, since it only reads Docker. */
   const result = await ctx.runner.capture(cmd, { cwd, env: definedEnv(ctx.env) });
   if (result.code !== 0) {
     throw new Error(`${cmd.join(' ')} failed (exit ${result.code}).`);
@@ -648,7 +588,7 @@ export function registerStack(program: Command, deps: CommandDeps): void {
         ),
         row(
           'sweep',
-          'Containers on the project network, that network, and volumes named after it or the install request',
+          'Containers on the project network, that network, and the volumes of the app and install-request projects',
         ),
         row('all', 'build, then docker, then sweep. Asks first unless --yes'),
         row('console', 'The canton-console container, leaving the stack running'),
