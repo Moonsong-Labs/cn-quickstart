@@ -204,11 +204,15 @@ test('Administrative bearer during JWKS rotation verifies tokens without kid', a
   });
   try {
     const issuer = `${server.url.origin}/issuer`;
+    /** Uses app-specific settings to exercise overrides during key rotation. */
+    const adminBearer = { audience: 'quickstart-admin-api', clientId: 'onboarding-client' };
     const application = readApplicationConfig({
       AUTH_MODE: 'oauth2',
       APP_PROVIDER_PARTY: 'provider::test',
       AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: 'web',
       AUTH_APP_PROVIDER_ISSUER_URL: issuer,
+      AUTH_APP_PROVIDER_ADMIN_AUDIENCE: adminBearer.audience,
+      AUTH_APP_PROVIDER_ADMIN_CLIENT_ID: adminBearer.clientId,
       LEDGER_OAUTH_ALLOW_HTTP: 'true',
     });
     const app = createApp({ ...appDependencies, application });
@@ -218,8 +222,8 @@ test('Administrative bearer during JWKS rotation verifies tokens without kid', a
     async function list(key: CryptoKey, kid?: string, claims: JWTPayload = {}) {
       const token = await new SignJWT({
         iss: issuer,
-        aud: onboardingBearer.audience,
-        azp: onboardingBearer.clientId,
+        aud: adminBearer.audience,
+        azp: adminBearer.clientId,
         exp: now + 300,
         ...claims,
       })
@@ -243,7 +247,7 @@ test('Administrative bearer during JWKS rotation verifies tokens without kid', a
       current: await list(current.privateKey),
       unrelated: await list(unrelated.privateKey),
       wrongIssuer: await list(current.privateKey, undefined, { iss: `${issuer}/other` }),
-      wrongAudience: await list(current.privateKey, undefined, { aud: 'another-audience' }),
+      wrongAudience: await list(current.privateKey, undefined, { aud: onboardingBearer.audience }),
     }).toEqual({
       previous: 200,
       current: 200,

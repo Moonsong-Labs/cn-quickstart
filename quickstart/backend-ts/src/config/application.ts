@@ -3,12 +3,6 @@ import { AuthMode, readAuthMode, readProviderIssuer } from './auth-mode.ts';
 /** Describes the validated AppProvider settings and authentication configuration returned by the loader. */
 export type ApplicationConfig = ReturnType<typeof readApplicationConfig>;
 
-/** Audience and client of the access tokens that Quickstart onboarding sends to administer tenants. */
-const ADMIN_BEARER = {
-  audience: 'https://canton.network.global',
-  clientId: 'app-provider-validator',
-};
-
 /** Loads the AppProvider tenant and validates the settings for the selected authentication mode. */
 export function readApplicationConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -49,7 +43,16 @@ export function readApplicationConfig(
     oidc: {
       issuer,
       clientId,
-      adminBearer: ADMIN_BEARER,
+      adminBearer: {
+        audience:
+          env.AUTH_APP_PROVIDER_ADMIN_AUDIENCE?.trim() ||
+          env.AUTH_APP_PROVIDER_AUDIENCE?.trim() ||
+          'https://canton.network.global',
+        clientId:
+          env.AUTH_APP_PROVIDER_ADMIN_CLIENT_ID?.trim() ||
+          env.AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID?.trim() ||
+          'app-provider-validator',
+      },
       testProfile: env.TEST_MODE === 'on',
       allowHttp,
       publicOrigin: publicOrigin.origin,
