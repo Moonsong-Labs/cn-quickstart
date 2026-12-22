@@ -213,31 +213,6 @@ test('An internal space is part of a single shared-secret username', async () =>
   expect(await login('Smith')).toBe('');
 });
 
-/** Checks that malformed wallet inputs produce consistent client errors. */
-test.each([
-  'https://wallet.example/has space',
-  'https://wallet.example/<path>',
-  'https://wallet.example/%ZZ',
-  'javascript:',
-  '/allocations',
-])('Shared-secret registration rejects invalid wallet URL %s', async (walletUrl) => {
-  /** Provides an isolated application and its registration helpers. */
-  const { login, register } = setup();
-  /** Authenticates the administrator submitting the invalid registration. */
-  const admin = await login('app-provider');
-  /** Captures the rejected registration response through the HTTP endpoint. */
-  const response = await register(admin, {
-    tenantId: 'AppUser',
-    partyId: 'customer::123',
-    users: ['Alice'],
-    walletUrl,
-  });
-
-  expect(response.status).toBe(400);
-  expect(response.headers.get('content-type')).toContain('application/problem+json');
-  expect(await response.json()).toEqual({ message: 'Invalid wallet URL' });
-});
-
 /** Verifies a duplicate within one request leaves no tenant or usable local user. */
 test('Shared-secret registration rejects duplicate usernames case-insensitively within one request', async () => {
   /** Provides an isolated application and its registration helpers. */

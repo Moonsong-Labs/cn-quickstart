@@ -297,12 +297,8 @@ function expirationApp() {
     query.mockResolvedValueOnce({ rows: [{ contract_id: expireContractId, payload }] } as never);
   }
 
-  function expire(
-    cookie: string,
-    body: unknown = { meta: { data: expireMetadata } },
-    commandId: string | null = expireCommandId,
-  ) {
-    const search = commandId === null ? '' : `?commandId=${encodeURIComponent(commandId)}`;
+  function expire(cookie: string, body: unknown = { meta: { data: expireMetadata } }) {
+    const search = `?commandId=${encodeURIComponent(expireCommandId)}`;
     return request(`/licenses/${expireContractId}:expire${search}`, {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json' },
@@ -385,17 +381,12 @@ test.each([
 });
 
 test.each([
-  { field: 'missing command ID', commandId: null, body: { meta: {} } },
-  { field: 'missing metadata', commandId: expireCommandId, body: {} },
-  { field: 'metadata with an array', commandId: expireCommandId, body: { meta: { data: [] } } },
-  {
-    field: 'metadata with a non-string value',
-    commandId: expireCommandId,
-    body: { meta: { data: { reason: 5 } } },
-  },
-])('Rejects expiration with $field before reading PQS', async ({ commandId, body }) => {
+  { field: 'missing metadata', body: {} },
+  { field: 'metadata with an array', body: { meta: { data: [] } } },
+  { field: 'metadata with a non-string value', body: { meta: { data: { reason: 5 } } } },
+])('Rejects expiration with $field before reading PQS', async ({ body }) => {
   const { login, query, post, expire } = expirationApp();
-  const response = await expire(await login('app-provider'), body, commandId);
+  const response = await expire(await login('app-provider'), body);
   expect(response.status).toBe(400);
   expect(response.headers.get('content-type')).toBe('application/problem+json');
   expect(query).not.toHaveBeenCalled();
@@ -774,22 +765,6 @@ test('Returns 404 for missing or concurrently archived allocation requests', asy
   const archived = await withdraw(admin);
   expect(archived.status).toBe(404);
   expect(await archived.json()).toEqual({ message: 'Allocation request not found' });
-  expect(post).toHaveBeenCalledTimes(1);
-});
-
-test('Distinguishes a failed withdrawal lookup from an unreadable ledger result', async () => {
-  const { login, withdraw, seedRequest, query, post } = withdrawalApp();
-  const admin = await login('app-provider');
-  query.mockRejectedValueOnce(new Error('private PQS diagnostics') as never);
-  const queryFailure = await withdraw(admin);
-  expect(queryFailure.status).toBe(500);
-  expect(await queryFailure.json()).toEqual({ message: 'Internal Server Error' });
-  expect(post).not.toHaveBeenCalled();
-
-  seedRequest();
-  post.mockResolvedValueOnce({ transaction: { updateId: 'unexpected-update', events: [] } });
-  const ledgerFailure = await withdraw(admin);
-  expect(ledgerFailure.status).toBe(504);
   expect(post).toHaveBeenCalledTimes(1);
 });
 

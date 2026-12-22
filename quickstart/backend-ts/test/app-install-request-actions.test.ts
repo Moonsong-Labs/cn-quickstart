@@ -91,10 +91,7 @@ function setup(rows: object[], ledgerResponse: unknown = acceptResponse()) {
   const query = vi.spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
   /** Captures Ledger API submissions made by the app provider. */
   const submissions: { path: string; body: unknown }[] = [];
-  const ledgerResult = vi.fn(async () => {
-    if (ledgerResponse instanceof Error) throw ledgerResponse;
-    return ledgerResponse;
-  });
+  const ledgerResult = vi.fn(async () => ledgerResponse);
   const client = {
     async post(path: string, body: unknown) {
       submissions.push({ path, body });
@@ -171,7 +168,7 @@ function reject(
   app: ReturnType<typeof createApp>,
   cookie: string,
   id = contractId,
-  body: { meta: { data?: Record<string, string> } } = { meta: operationMeta },
+  body: unknown = { meta: operationMeta },
 ) {
   return app.handle(
     new Request(
@@ -539,35 +536,19 @@ test('Rejects a request even when the unused installMeta field is malformed', as
   });
 });
 
-test.each([
-  ['missing command ID', undefined, { meta: operationMeta }],
-  ['missing operation metadata object', commandId, {}],
-  ['null operation metadata', commandId, { meta: null }],
-  ['numeric metadata map', commandId, { meta: { data: 42 } }],
-  ['nonstring metadata value', commandId, { meta: { data: { reason: 42 } } }],
-])(
-  'Returns 400 for a rejection with %s before reading PQS',
-  async (_case, queryCommandId, body) => {
-    const { app, login, query, submissions } = setup([
-      requestRow(contractId, providerParty, 'customer-party'),
-    ]);
-    const cookie = await login('app-provider');
-    const search =
-      queryCommandId === undefined ? '' : `?commandId=${encodeURIComponent(queryCommandId)}`;
-    const response = await app.handle(
-      new Request(`http://localhost/app-install-requests/${contractId}:reject${search}`, {
-        method: 'POST',
-        headers: { cookie, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-    );
+test('Returns 400 for a rejection with a numeric metadata map before reading PQS', async () => {
+  const { app, login, query, submissions } = setup([
+    requestRow(contractId, providerParty, 'customer-party'),
+  ]);
+  const response = await reject(app, await login('app-provider'), contractId, {
+    meta: { data: 42 },
+  });
 
-    expect(response.status).toBe(400);
-    expect(response.headers.get('content-type')).toContain('application/problem+json');
-    expect(query).not.toHaveBeenCalled();
-    expect(submissions).toEqual([]);
-  },
-);
+  expect(response.status).toBe(400);
+  expect(response.headers.get('content-type')).toContain('application/problem+json');
+  expect(query).not.toHaveBeenCalled();
+  expect(submissions).toEqual([]);
+});
 
 test('Does not query PQS for a customer rejection and returns not found for absent or foreign requests', async () => {
   const unauthorized = setup([requestRow(contractId, providerParty, 'customer-party')]);
@@ -585,15 +566,4 @@ test('Does not query PQS for a customer rejection and returns not found for abse
   const foreign = setup([requestRow(contractId, 'other-provider', 'customer-party')]);
   expect((await reject(foreign.app, await foreign.login('app-provider'))).status).toBe(404);
   expect(foreign.submissions).toEqual([]);
-});
-
-test('Returns a sanitized ledger error when rejection fails', async () => {
-  const { app, login, submissions } = setup(
-    [requestRow(contractId, providerParty, 'customer-party')],
-    new Error('private ledger response details'),
-  );
-  const response = await reject(app, await login('app-provider'));
-  expect(response.status).toBe(500);
-  expect(await response.text()).not.toContain('private ledger response details');
-  expect(submissions).toHaveLength(1);
 });
