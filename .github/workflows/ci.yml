@@ -49,7 +49,6 @@ jobs:
       daml: ${{ steps.resolve.outputs.daml }}
       stack: ${{ steps.resolve.outputs.stack }}
       ledger: ${{ steps.resolve.outputs.ledger }}
-      java_backend: ${{ steps.filter.outputs.java_backend }}
       # Daml inputs of the generated bindings the backend compiles against.
       bindings: ${{ steps.resolve.outputs.bindings }}
     steps:
@@ -119,14 +118,6 @@ jobs:
               - 'quickstart/daml/licensing/**'
               - 'quickstart/daml/dars/**'
               - '.github/actions/setup/install-dpm/**'
-            java_backend:
-              - 'quickstart/backend/**'
-              - 'quickstart/buildSrc/**'
-              - 'quickstart/gradle/**'
-              - 'quickstart/gradle*'
-              - 'quickstart/*.gradle.kts'
-              - 'quickstart/daml/**'
-              - 'quickstart/.env'
       - id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -199,7 +190,7 @@ jobs:
   backend:
     name: Backend build and test
     needs: [changes]
-    if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.bindings == 'true' || needs.changes.outputs.java_backend == 'true'
+    if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.bindings == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
