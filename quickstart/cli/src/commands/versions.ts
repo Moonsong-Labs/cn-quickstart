@@ -18,7 +18,7 @@ import { warn } from '../lib/style.ts';
 
 /** What `qs versions sync` should do beyond printing the versions. */
 export type SyncOptions = {
-  /** Network name used in `docs.<network>.global.canton.network`. Defaults to `dev` at the command. */
+  /** Network name: `dev`, `test` or `main`. Defaults to `dev` at the command. */
   network: string;
   /** Create the git tag `splice-<version>` when true. */
   tag: boolean;
@@ -174,8 +174,9 @@ type Published = {
  * Throws when the request fails or the version is not a string. The old `synchronizer.active` shape throws too.
  */
 async function publishedVersion(ctx: CommandContext, network: string): Promise<Published> {
-  /** Info URL. `dev`, `test`, and `main` are the networks the endpoint publishes. */
-  const url = `https://docs.${network}.global.canton.network.sync.global/info`;
+  /** MainNet publishes its info on the host with no network name. */
+  const host = network === 'main' ? 'docs' : `docs.${network}`;
+  const url = `https://${host}.global.canton.network.sync.global/info`;
   const response = await (ctx.fetch ?? fetch)(url);
   if (!response.ok) throw new Error(`Could not read the Splice version for '${network}'.`);
   const body = (await response.json()) as {

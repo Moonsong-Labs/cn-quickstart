@@ -482,6 +482,30 @@ describe('runVersionsSync', () => {
     expect(io.noted()).not.toContain('No sibling');
   });
 
+  test('reads the MainNet info from the host with no network name', async () => {
+    const dir = await tempProject(cleaner.dirs);
+    /** URLs in the order the command fetched them. */
+    const urls: string[] = [];
+    const answer = fetchVersions('0.9.3');
+    const context: CommandContext = {
+      io: scriptedIo([]).io,
+      env: {},
+      cwd: dir,
+      cliDir: dir,
+      dryRun: true,
+      project: dir,
+      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
+      fetch: (input) => {
+        urls.push(String(input));
+        return answer(input);
+      },
+    };
+    expect(
+      await runVersionsSync(context, { network: 'main', tag: false, force: false, copy: false }),
+    ).toBe(0);
+    expect(urls[0]).toBe('https://docs.global.canton.network.sync.global/info');
+  });
+
   test('refuses an existing tag unless --force', async () => {
     const dir = await tempProject(cleaner.dirs);
     const existing = fakeRunner([lsRemoteTag('0.8.4'), { code: 0 }]);
