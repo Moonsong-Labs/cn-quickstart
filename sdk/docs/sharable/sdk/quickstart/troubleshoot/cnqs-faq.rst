@@ -85,28 +85,6 @@ Splice documentation for guidance regarding version information.
 
 All Splice DARs are available in the `Splice repository <https://github.com/hyperledger-labs/splice/tree/main/daml/dars>`__.
 
-**What version of the Java SDK does the CN Quickstart use?**
-
-The CN App Quickstart uses Java SDK version ``Eclipse Temurin JDK version 21``.
-The Java SDK runs within the Docker container.
-
-This information is specified in ``quickstart/compose.yaml`` and ``.env``, respectively.
-
-``quickstart/compose.yaml``
-
-::
-
-   services:
-   backend-service:
-      image: "eclipse-temurin:${JAVA_VERSION}"
-
-``.env``
-
-::
-
-   JAVA_VERSION=21-jdk
-
-
 **How do I resolve Docker containers that fail unexpectedly?**
 
 Starting the CN App Quickstart while running Docker Desktop version 4.38.0 may result in java.lang.NullPointerException errors:

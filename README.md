@@ -200,7 +200,7 @@ If a container fails to start, there are a few things to try:
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
 - Start fresh with `pnpm qs clean all` and then manually delete all Docker images and volumes.
 
-**Note**: The Java backend build runs Gradle on the host and needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
+**Note**: The Java backend build runs Gradle on the host and needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset.
 
 If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
 1. `pnpm qs setup`              # optional
@@ -319,7 +319,7 @@ The `AppUser` organization is registered on the Quickstart startup by calling th
 
 # Port mappings
 
-Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the JVM debug port, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
+Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
 
 ## Web UIs
 
@@ -335,8 +335,7 @@ Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the 
 
 | Service | Port | Description |
 |---------|------|-------------|
-| Backend Service | 8080 | Spring Boot backend for Licensing workflow |
-| Backend Debug (JVM) | 5005 | Remote JVM debugging (when `DEBUG_ENABLED=true`) |
+| Backend Service | 8080 | TypeScript backend for the licensing workflow |
 
 ## Canton Participant Ledger API
 
@@ -561,21 +560,6 @@ Run:
 pnpm qs restart backend
 ```
 This command restarts the backend, handles dependent services (e.g., register-app-user-tenant), and rebuilds the service if needed.
-
-#### Debug backend service
-Enable remote JVM debugging by setting:
-```bash
-export DEBUG_ENABLED=true
-pnpm qs restart backend
-```
-This opens port 5005. Use the following JVM agent options for your remote debugger:
-```
--agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
-```
-Configure your IDE (IntelliJ, VS Code) to attach to port 5005 for step-through debugging.
-
-Example in IntelliJ Idea
-![remote-debug-settings](sdk/docs/images/remote-debug-settings.png)
 
 ### Viewing logs
 For interactive local log inspection we recommend lnav (https://lnav.org/). Install the Canton log format and use it to view ``*.clog`` files. Example Canton lnav format definition:
