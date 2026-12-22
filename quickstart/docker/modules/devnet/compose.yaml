@@ -272,13 +272,13 @@ services:
       AUTH_APP_PROVIDER_BACKEND_SECRET: ${AUTH_APP_PROVIDER_BACKEND_SECRET:-05dmL9DAUmDnIlfoZ5EQ7pKskWmhBlNz}
       AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID:-app-provider-backend-oidc}
     volumes:
-      - ../../backend-service/start-ts.sh:/app/start-ts.sh:ro
+      - ../../backend-service/start.sh:/app/start.sh:ro
       - onboarding:/onboarding:ro
     networks:
       - default
       - splice-validator
     entrypoint: ["/bin/bash"]
-    command: ["/app/start-ts.sh"]
+    command: ["/app/start.sh"]
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-8089}:${BACKEND_PORT:-8089}"

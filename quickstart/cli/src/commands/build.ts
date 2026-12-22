@@ -14,7 +14,7 @@ import { step } from '../lib/step.ts';
 import { aside } from '../lib/style.ts';
 import { runSetup } from './setup.ts';
 
-/** Which piece `qs build` should build. Omitted means all of them, in order. */
+/** Which piece `qs build` should build. Omitted builds the full application. */
 export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
 
 /**
@@ -64,34 +64,21 @@ async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> 
   });
 }
 
-/**
- * Build the selected backend.
- * Java runs Gradle; `skipDamlCompile` stops Gradle compiling Daml again after a full build.
- * TypeScript builds the `backend-service` image, which compiles Daml and generates the bindings
- * itself, so restarting the backend runs the new code. That needs `.env.local` (not for
- * `--dry-run`) and Docker, and ignores `skipDamlCompile`.
- */
-async function buildBackend(
+/** Build all Compose images or just the requested service images. */
+async function buildImages(
   ctx: CommandContext,
   project: Project,
-  skipDamlCompile: boolean,
+  services: string[] = [],
 ): Promise<number> {
-  if (project.settings.backend === 'ts') {
-    if (!ctx.dryRun) requireEnvLocal(project);
-    /** Docker preflight. Skipped for `--dry-run`. */
-    const docker = await ensureDocker(ctx);
-    if (docker !== 0) return docker;
-    return composeFetched(ctx, project, ['build', 'backend-service']);
-  }
-
-  const cmd = ['./gradlew', ':backend:build'];
-  if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
+  if (!ctx.dryRun) requireEnvLocal(project);
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
+  return composeFetched(ctx, project, ['build', ...services]);
 }
 
 /**
  * Build one piece, or the whole stack when `target` is omitted.
- * The whole stack is frontend, Daml, backend, then images. A failed step stops the rest.
+ * The whole stack builds the frontend, Daml, and all images (including the backend). A failed step stops the rest.
  * Only the whole stack demands a party hint. Image builds also require `.env.local` and Docker.
  */
 export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promise<number> {
@@ -99,8 +86,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
   let project = projectFromContext(ctx);
   if (target === undefined) project = await ensurePartyHint(ctx, project);
 
-  const targets: BuildTarget[] =
-    target === undefined ? ['frontend', 'daml', 'backend', 'images'] : [target];
+  const targets: BuildTarget[] = target === undefined ? ['frontend', 'daml', 'images'] : [target];
 
   for (const piece of targets) {
     if (piece === 'frontend') {
@@ -117,17 +103,13 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
     }
     if (piece === 'backend') {
       const status = await step(ctx.io, 'Building backend', 'Backend built', () =>
-        buildBackend(ctx, project, target === undefined),
+        buildImages(ctx, project, ['backend-service']),
       );
       if (status !== 0) return status;
     }
     if (piece === 'images') {
-      if (!ctx.dryRun) requireEnvLocal(project);
-      /** Docker preflight. Skipped for `--dry-run`. */
-      const docker = await ensureDocker(ctx);
-      if (docker !== 0) return docker;
       const status = await step(ctx.io, 'Building images', 'Images built', () =>
-        composeFetched(ctx, project, ['build']),
+        buildImages(ctx, project),
       );
       if (status !== 0) return status;
     }
@@ -142,7 +124,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
 export function registerBuild(program: Command, deps: CommandDeps): void {
   deps
     .addSharedOptions(program.command('build'))
-    .description('Build the frontend, Daml, backend, and images')
+    .description('Build the frontend, Daml, and Docker images')
     .addArgument(
       new Argument('[target]', 'Piece to build').choices(['frontend', 'backend', 'daml', 'images']),
     )

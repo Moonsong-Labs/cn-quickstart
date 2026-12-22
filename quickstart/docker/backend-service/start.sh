@@ -1,22 +1,20 @@
 #!/bin/bash
-# Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
-# SPDX-License-Identifier: 0BSD
+# Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 
-set -eou pipefail
+set -euo pipefail
 
-# source all scripts from /onboarding/backend-service/on so that env variables exported by them are available in the main process
-for script in /onboarding/backend-service/on/*.sh; do
-# shellcheck disable=SC1090
-  [ -f "$script" ] && source "$script"
-done
+. /onboarding/backend-service/on/backend-service.sh
 
-# CAUTION: Not intended for use in production environments.
-# Activates the test profile in the backend service.
-# When enabled, party ID resolution is derived from the JWT token's party_id claim, overriding the tenant registration's party ID.
-# This feature is designed for testing purposes to generate a unique AppUser party for each test run and ensure isolation.
-if [ "$TEST_MODE" == "on" ]; then
-  export SPRING_PROFILES_ACTIVE="$SPRING_PROFILES_ACTIVE,test"
+# Onboarding supplies an OAuth client user ID or a shared-secret username for ledger calls.
+if [ "$AUTH_MODE" = oauth2 ]; then
+  export LEDGER_API_USER_ID="$AUTH_APP_PROVIDER_BACKEND_USER_ID"
+else
+  export LEDGER_API_USER_ID="$AUTH_APP_PROVIDER_BACKEND_USER_NAME"
 fi
 
-tar -xf /backend.tar -C /opt
-/opt/backend/bin/backend
+# Use the onboarding registry endpoint unless the operator supplied an override.
+export TOKEN_REGISTRY_URL="${TOKEN_REGISTRY_URL:-$REGISTRY_BASE_URI}"
+# Scan serves the registry, so the rewards page reads Scan at the same address unless overridden.
+export SCAN_URL="${SCAN_URL:-$REGISTRY_BASE_URI}"
+exec node src/server.ts

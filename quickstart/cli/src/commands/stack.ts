@@ -19,7 +19,7 @@ import { damlYamlFiles } from '../lib/dpm.ts';
 import type { Captured } from '../lib/exec.ts';
 import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
-import { type Backend, composeProject, type Project, projectFromContext } from '../lib/project.ts';
+import { composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
@@ -78,76 +78,50 @@ async function composeCapture(
   });
 }
 
-/** Image `compose.ts.yaml` gives the TypeScript backend. Used only for unlabeled containers. */
+/** Identify the TypeScript image for containers created before backend labels existed. */
 const TS_BACKEND_IMAGE = 'quickstart-backend-ts:local';
 
-/** Label each backend Compose file puts on `backend-service`, with the `BACKEND` value. */
-const BACKEND_LABEL = 'quickstart.backend';
-
-/** Names for the `BACKEND` values in messages. */
-const BACKEND_NAMES: Record<Backend, string> = { java: 'Java', ts: 'TypeScript' };
-
-/**
- * Backend an existing `backend-service` container runs, from `label|image` as `docker inspect`
- * printed it. The label wins, so an image replaced in an extra Compose file still counts.
- * A container from before the label existed falls back to the image: the TypeScript image, or
- * Java for any other. Returns undefined when nothing was printed.
- */
-export function existingBackend(inspected: string): Backend | undefined {
-  const [label = '', image = ''] = inspected.trim().split('|');
-  if (label === 'java' || label === 'ts') return label;
-  if (image === '') return undefined;
-  return image === TS_BACKEND_IMAGE ? 'ts' : 'java';
-}
-
-/**
- * Return 1, with a message, when the `backend-service` container, running or stopped, belongs
- * to the other backend. `up --no-recreate` would keep that container and still report success.
- * Returns 0 when it matches, when there is no container, or when Docker cannot be asked.
- * Reads only, so it also runs for `--dry-run`.
- */
+/** Refuse to reuse an old backend container, including stopped containers. */
 async function checkExistingBackend(ctx: CommandContext, project: Project): Promise<number> {
-  /** Label and image of the existing container. Non-zero status means none, or no Docker. */
   const inspected = await ctx.runner.capture(
     [
       'docker',
       'container',
-      'inspect',
+      'ls',
+      '--all',
+      '--no-trunc',
+      '--filter',
+      `label=com.docker.compose.project=${composeProjectName(project)}`,
+      '--filter',
+      'label=com.docker.compose.service=backend-service',
       '--format',
-      `{{index .Config.Labels "${BACKEND_LABEL}"}}|{{.Config.Image}}`,
-      'backend-service',
+      '{{.Label "quickstart.backend"}}|{{.Image}}|{{.Command}}',
     ],
     { cwd: project.dir, env: definedEnv(ctx.env) },
   );
   if (inspected.code !== 0) return 0;
-  const existing = existingBackend(inspected.stdout);
-  const selected = project.settings.backend;
-  if (existing === undefined || existing === selected) return 0;
-  ctx.io.note(
-    `${bad(`The ${BACKEND_NAMES[existing]} backend container exists, but BACKEND selects ${BACKEND_NAMES[selected]}.`)}\n`,
-  );
+  const containers = inspected.stdout.trim().split(/\r?\n/).filter(Boolean);
+  const incompatible = containers.some((line) => {
+    const [label, image] = line.split('|');
+    // Containers created with the previous startup script need a fresh bind mount.
+    if (line.includes('/app/start-ts.sh')) return true;
+    return label ? label !== 'ts' : image !== TS_BACKEND_IMAGE;
+  });
+  if (!incompatible) return 0;
+  ctx.io.note(`${bad('The existing backend container must be replaced.')}\n`);
   ctx.io.note(`${aside('Run qs stop first. It keeps the LocalNet volumes.')}\n`);
   return 1;
 }
 
-/** Print which backend this command builds and starts, and the setting that chose it. */
-function noteBackend(ctx: CommandContext, project: Project): void {
-  /** Selected backend. TypeScript unless `BACKEND` says otherwise. */
-  const backend = project.settings.backend;
-  ctx.io.note(`${aside(`Backend    ${BACKEND_NAMES[backend]} (BACKEND=${backend})`)}\n`);
-}
-
 /**
  * Build unless `noBuild`, then start the stack in the background.
- * Prints the selected backend, then fails before building when the existing backend container
- * is the other backend.
+ * Refuses to reuse a legacy backend container before building.
  * Prints the two UIs and the logs command when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
-  const selected = projectFromContext(ctx);
-  noteBackend(ctx, selected);
+  const initialProject = projectFromContext(ctx);
   /** Backend check. Runs first, so a mismatch does not wait for a build. */
-  const matched = await checkExistingBackend(ctx, selected);
+  const matched = await checkExistingBackend(ctx, initialProject);
   if (matched !== 0) return matched;
   if (!noBuild) {
     const built = await runBuild(ctx);
@@ -219,9 +193,8 @@ export async function runRestart(ctx: CommandContext, target?: string): Promise<
   return restartService(ctx, target);
 }
 
-/** Print the selected backend, rebuild it, then recreate the tenant registration container. */
+/** Rebuild the backend, then recreate it and the tenant registration container. */
 async function restartBackend(ctx: CommandContext): Promise<number> {
-  noteBackend(ctx, projectFromContext(ctx));
   /** Backend build. Includes the Daml compile, because this path did not just run `dpm`. */
   const built = await runBuild(ctx, 'backend');
   if (built !== 0) return built;
