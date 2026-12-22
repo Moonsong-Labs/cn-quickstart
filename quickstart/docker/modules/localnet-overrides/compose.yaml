@@ -3,11 +3,22 @@
 #
 # QuickStart overrides layered on top of the fetched Splice LocalNet compose.yaml.
 # Add extra environment variables, mounts, or ports for LocalNet services here.
+x-bounded-logs: &bounded-logs
+  # Canton logs about 7 MB a minute at DEBUG, even when idle, and Docker keeps all of it by default.
+  # This keeps the last 25 minutes or so of Canton, which is what `qs logs --open` can show.
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: "4"
+
 services:
   postgres:
     # splice does not recover when it starts without a database.
     restart: always
+  canton:
+    logging: *bounded-logs
   splice:
+    logging: *bounded-logs
     environment:
       # How long a mining round lasts before the next one opens. Splice's default is 10m.
       SPLICE_APP_SV_INITIAL_TICK_DURATION: ${SPLICE_APP_SV_INITIAL_TICK_DURATION:-1m}
