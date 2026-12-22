@@ -1,25 +1,7 @@
-import { Pool } from 'pg';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { AppInstall, License, LicenseRenewalRequest } from '../src/daml/licensing.ts';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
-
-const pools: Pool[] = [];
-
-function poolWithRows(rows: object[] = []) {
-  const pool = new Pool({
-    host: '127.0.0.1',
-    database: 'pqs-test',
-    user: 'pqs-test',
-    password: 'test',
-  });
-  pools.push(pool);
-  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
-  return { pool, query };
-}
-
-afterEach(async () => {
-  await Promise.all(pools.splice(0).map((pool) => pool.end()));
-});
+import { stubPool } from './fixtures/app.ts';
 
 const licenseKey = {
   provider: 'provider::test',
@@ -28,7 +10,7 @@ const licenseKey = {
 };
 
 test('lists active contracts by the encoded template key and decodes all matches', async () => {
-  const { pool, query } = poolWithRows([
+  const { pool, query } = stubPool([
     {
       contract_id: 'license-1',
       payload: {
@@ -67,7 +49,7 @@ test('lists active contracts by the encoded template key and decodes all matches
 });
 
 test('rejects invalid and unkeyed contract keys before querying PQS', async () => {
-  const { pool, query } = poolWithRows();
+  const { pool, query } = stubPool();
 
   // @ts-expect-error License keys require provider, user, and uuid.
   await expect(listActiveByKey(pool, License, { provider: 'provider::test' })).rejects.toThrow(
@@ -84,7 +66,7 @@ test('rejects invalid and unkeyed contract keys before querying PQS', async () =
 });
 
 test('wraps key query failures with template context and preserves the cause', async () => {
-  const { pool, query } = poolWithRows();
+  const { pool, query } = stubPool();
   const databaseError = new Error('connection rejected');
   query.mockRejectedValue(databaseError as never);
 
@@ -96,7 +78,7 @@ test('wraps key query failures with template context and preserves the cause', a
 });
 
 test('wraps malformed key-query payloads with contract context', async () => {
-  const { pool } = poolWithRows([{ contract_id: 'bad-license', payload: { provider: 42 } }]);
+  const { pool } = stubPool([{ contract_id: 'bad-license', payload: { provider: 42 } }]);
 
   await expect(listActiveByKey(pool, License, licenseKey)).rejects.toThrow(
     'Failed to decode PQS contract bad-license for #quickstart-licensing:Licensing.License:License',
@@ -119,7 +101,7 @@ test('decodes renewal amounts, time values, and large integers without conversio
     requestedAt: '2026-10-22T12:00:00.123456Z',
     description: 'Renew test license',
   };
-  const { pool } = poolWithRows([{ contract_id: 'renewal-1', payload }]);
+  const { pool } = stubPool([{ contract_id: 'renewal-1', payload }]);
 
   const contract = await findActiveById(pool, LicenseRenewalRequest, 'renewal-1');
 
@@ -128,7 +110,7 @@ test('decodes renewal amounts, time values, and large integers without conversio
 });
 
 test('rejects a lookup that returns multiple active contracts', async () => {
-  const { pool } = poolWithRows([
+  const { pool } = stubPool([
     { contract_id: 'first', payload: {} },
     { contract_id: 'second', payload: {} },
   ]);
@@ -139,7 +121,7 @@ test('rejects a lookup that returns multiple active contracts', async () => {
 });
 
 test('wraps contract decoding errors with template and contract context', async () => {
-  const { pool } = poolWithRows([{ contract_id: 'bad-payload', payload: { user: 42 } }]);
+  const { pool } = stubPool([{ contract_id: 'bad-payload', payload: { user: 42 } }]);
 
   const error = await listActive(pool, AppInstall).then(
     () => {
@@ -158,7 +140,7 @@ test('wraps contract decoding errors with template and contract context', async 
 });
 
 test('wraps query failures with template context and preserves the cause', async () => {
-  const { pool, query } = poolWithRows();
+  const { pool, query } = stubPool();
   const databaseError = new Error('connection rejected');
   query.mockRejectedValue(databaseError as never);
 
@@ -170,7 +152,7 @@ test('wraps query failures with template context and preserves the cause', async
 });
 
 test('wraps lookup query failures with template context and preserves the cause', async () => {
-  const { pool, query } = poolWithRows();
+  const { pool, query } = stubPool();
   const databaseError = new Error('connection rejected');
   query.mockRejectedValue(databaseError as never);
 

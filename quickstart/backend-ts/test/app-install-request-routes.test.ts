@@ -1,55 +1,10 @@
-import { Pool } from 'pg';
-import { afterEach, expect, test, vi } from 'vitest';
-import { createApp } from '../src/app.ts';
-import { readApplicationConfig } from '../src/config/application.ts';
-import { appDependencies } from './fixtures/dependencies.ts';
-
-/** Keeps the test pools available for cleanup after each request scenario. */
-const pools: Pool[] = [];
+import { expect, test, vi } from 'vitest';
+import { sharedSecretApp, stubPool } from './fixtures/app.ts';
 
 /** Builds an app that uses real shared-secret sessions and a stubbed PQS query. */
 function setup(rows: object[]) {
-  /** The query stub prevents the pool from opening a database connection. */
-  const pool = new Pool();
-  pools.push(pool);
-  /** Captures the SQL and returns rows in the same shape as PQS. */
-  const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows } as never);
-  /** Uses the built-in provider login to register the test tenants. */
-  const application = readApplicationConfig({
-    AUTH_MODE: 'shared-secret',
-    APP_PROVIDER_PARTY: 'provider-party',
-  });
-  /** Runs the route with the same wiring as the backend server. */
-  const app = createApp({ ...appDependencies, application, pqs: pool });
-
-  /** Logs in through the normal endpoint and extracts the issued session cookie. */
-  const login = async (username: string) => {
-    /** Holds the login redirect and the session cookie for subsequent requests. */
-    const response = await app.handle(
-      new Request('http://localhost/login', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ username }),
-      }),
-    );
-    expect(response.status).toBe(302);
-    /** The browser cookie contains the session issued by the login handler. */
-    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(cookie).toMatch(/^JSESSIONID=/);
-    return cookie;
-  };
-
-  /** Registers a tenant via the provider's authenticated administration endpoint. */
-  const register = (cookie: string, tenant: object) =>
-    app.handle(
-      new Request('http://localhost/admin/tenant-registrations', {
-        method: 'POST',
-        headers: { cookie, 'content-type': 'application/json' },
-        body: JSON.stringify(tenant),
-      }),
-    );
-
-  return { app, login, query, register };
+  const { pool, query } = stubPool(rows);
+  return { ...sharedSecretApp('provider-party', { pqs: pool }), query };
 }
 
 /** Builds a PQS row with the original ledger metadata field names. */
@@ -77,10 +32,6 @@ function installRow(
   return { ...row, payload: { ...row.payload, numLicensesCreated } };
 }
 
-afterEach(async () => {
-  await Promise.all(pools.splice(0).map((pool) => pool.end()));
-});
-
 test('Lists installation requests visible to the authenticated party with API metadata', async () => {
   const { app, login, register, query } = setup([
     requestRow('user-request', 'customer-party', 'provider-party', 'Customer request'),
@@ -88,15 +39,7 @@ test('Lists installation requests visible to the authenticated party with API me
     requestRow('unrelated-request', 'unrelated-party', 'another-provider', 'Hidden request'),
   ]);
   const admin = await login('app-provider');
-  expect(
-    (
-      await register(admin, {
-        tenantId: 'Customer',
-        partyId: 'customer-party',
-        users: ['customer'],
-      })
-    ).status,
-  ).toBe(201);
+  await register(admin, 'customer', 'customer-party');
   const response = await app.handle(
     new Request('http://localhost/app-install-requests', {
       headers: { cookie: await login('customer') },
@@ -211,15 +154,7 @@ test('Lists only the installations visible to each party with their exact licens
   ]);
   /** Registers a non-admin customer with a party different from the provider. */
   const providerCookie = await login('app-provider');
-  expect(
-    (
-      await register(providerCookie, {
-        tenantId: 'Customer',
-        partyId: 'customer-party',
-        users: ['customer'],
-      })
-    ).status,
-  ).toBe(201);
+  await register(providerCookie, 'customer', 'customer-party');
 
   /** Calls the listing endpoint using a real authenticated session. */
   async function list(cookie: string) {
