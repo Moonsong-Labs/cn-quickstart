@@ -47,10 +47,9 @@ describe('runIntegration', () => {
   test('an unset test mode still runs the suite', async () => {
     const { context, dir, calls } = await ctx('AUTH_MODE=oauth2\n');
     expect(await runIntegration(context, ['--grep', 'wallet'], false)).toBe(0);
-    expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'pnpm', 'pnpm']);
+    expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'pnpm', 'pnpm']);
     expect(calls.at(-1)?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'test', '--grep', 'wallet']);
     expect(calls.at(-1)?.cwd).toBe(`${dir}/integration-test`);
-    expect(calls[1]?.cmd).toEqual(['docker', 'rm', '-f', 'environment-init']);
   });
 
   test('passes the backend from .env.local to the suite', async () => {
@@ -65,13 +64,12 @@ describe('runIntegration', () => {
     /** Commands after the Docker probe, in the order they run. */
     const commands = calls.slice(1).map((call) => call.cmd);
     expect(commands).toEqual([
-      ['docker', 'rm', '-f', 'environment-init'],
       ['pnpm', 'install', '--frozen-lockfile'],
       ['pnpm', 'exec', 'playwright', 'install', 'chromium'],
       ['pnpm', 'exec', 'playwright', 'test'],
     ]);
+    expect(calls[2]?.cwd).toBe(`${dir}/integration-test`);
     expect(calls[3]?.cwd).toBe(`${dir}/integration-test`);
-    expect(calls[4]?.cwd).toBe(`${dir}/integration-test`);
   });
 });
 

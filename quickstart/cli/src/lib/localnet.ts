@@ -33,7 +33,7 @@ const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
  * Parse `links.csv`. Blank lines and lines whose trim starts with `#` are skipped.
- * Each field is trimmed, a trailing `\r` is removed, and a trailing `/` is removed from the paths.
+ * Each field is trimmed, and a trailing `/` is removed from the paths.
  * A row without four fields is skipped.
  */
 export function parseLinks(text: string): VendorRow[] {
@@ -41,7 +41,7 @@ export function parseLinks(text: string): VendorRow[] {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.length === 0 || line.startsWith('#')) continue;
-    const fields = line.split(',').map((field) => field.trim().replace(/\r$/, ''));
+    const fields = line.split(',').map((field) => field.trim());
     const repo = fields[0];
     const sha = fields[1];
     const source = fields[2]?.replace(/\/+$/, '');

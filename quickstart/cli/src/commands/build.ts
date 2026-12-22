@@ -20,7 +20,6 @@ export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
  * Require a party hint before a full build.
  * A terminal with no hint runs `setup`. A pipe fails instead of waiting for input.
  * `--dry-run` does not prompt and does not write `.env.local`.
- * After a real setup, a still-empty hint fails and asks the user to try again.
  */
 export async function ensurePartyHint(ctx: CommandContext, project: Project): Promise<Project> {
   if (project.hasEnvLocal && project.settings.partyHint) return project;
@@ -39,12 +38,7 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
     yes: false,
   });
   /** Checkout reread so the new party hint is visible. */
-  const updated = projectFromContext(ctx);
-  requireEnvLocal(updated);
-  if (!updated.settings.partyHint) {
-    throw new Error('Setup did not produce a valid .env.local. Please try again.');
-  }
-  return updated;
+  return projectFromContext(ctx);
 }
 
 /**

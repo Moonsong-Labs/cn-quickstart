@@ -345,7 +345,7 @@ async function rewriteSpliceVersion(
   }
 }
 
-/** Sibling Splice checkout, two directories above `quickstart/`. The path `sync-network.sh` used. */
+/** Sibling Splice checkout, two directories above `quickstart/`. */
 function siblingSpliceDir(projectDir: string): string {
   return join(projectDir, '..', '..', 'splice');
 }

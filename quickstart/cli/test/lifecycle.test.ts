@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runInstallRequest } from '../src/commands/demo.ts';
-import { existingBackend, runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
+import { runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
@@ -120,18 +120,6 @@ describe('runBuild', () => {
   });
 });
 
-describe('existingBackend', () => {
-  test.each([
-    ['ts|example/quickstart-ts:dev', 'ts'],
-    ['java|example/custom:1', 'java'],
-    ['|quickstart-backend-ts:local', 'ts'],
-    ['|eclipse-temurin:21-jdk', 'java'],
-    ['', undefined],
-  ])('reads %j as %s', (inspected, expected) => {
-    expect(existingBackend(`${inspected}\n`)).toBe(expected);
-  });
-});
-
 describe('runStart', () => {
   test.each([false, true])(
     'rejects an invalid BACKEND before launching tools (no-build=%s)',
@@ -155,12 +143,13 @@ describe('runStart', () => {
   });
 
   test.each([
-    ['ts', 'java|eclipse-temurin:21-jdk', 'The Java backend container exists'],
-    ['java', 'ts|quickstart-backend-ts:local', 'The TypeScript backend container exists'],
+    ['ts', 'java', 'The Java backend container exists'],
+    ['ts', '', 'The Java backend container exists'],
+    ['java', 'ts', 'The TypeScript backend container exists'],
   ])(
-    'refuses BACKEND=%s while the other backend container exists',
-    async (backend, image, message) => {
-      const fake = fakeRunner([{ stdout: `${image}\n` }]);
+    'refuses BACKEND=%s while the existing container has the label "%s"',
+    async (backend, label, message) => {
+      const fake = fakeRunner([{ stdout: `${label}\n` }]);
       const { context, noted } = await ctx(fake.runner);
       context.env.BACKEND = backend;
       expect(await runStart(context, false)).toBe(1);
@@ -170,8 +159,8 @@ describe('runStart', () => {
     },
   );
 
-  test('starts when the label matches, even with a custom image', async () => {
-    const fake = fakeRunner([{ stdout: 'ts|example/quickstart-ts:dev\n' }]);
+  test('starts when the label matches', async () => {
+    const fake = fakeRunner([{ stdout: 'ts\n' }]);
     const { context } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     expect(await runStart(context, true)).toBe(0);
@@ -179,7 +168,7 @@ describe('runStart', () => {
   });
 
   test('prints the selected backend', async () => {
-    const fake = fakeRunner();
+    const fake = fakeRunner([{ code: 1 }]);
     const { context, noted } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     expect(await runStart(context, true)).toBe(0);

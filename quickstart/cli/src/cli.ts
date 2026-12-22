@@ -149,9 +149,10 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
 
   /**
    * Context for one action. `--dry-run` and `--project` are read from both sides of the command name.
+   * A `--project` before the name wins.
    */
   function commandContext(command: Command): CommandContext {
-    const flags = mergedFlags(command);
+    const flags = command.optsWithGlobals<SharedFlags>();
     const dryRun = flags.dryRun === true;
     return {
       io,
@@ -177,28 +178,6 @@ function addSharedOptions(command: Command): Command {
       '--project <dir>',
       'Quickstart directory. Default: search upwards from the current directory',
     );
-}
-
-/**
- * Combine parent and subcommand copies of the shared flags.
- * A value on the subcommand wins. An unset subcommand flag keeps the parent value.
- */
-function mergedFlags(command: Command): SharedFlags {
-  const local = command.opts<SharedFlags>();
-  /**
-   * Flags from every ancestor, nearest first.
-   * A nested command such as `test integration` has the group and the root above it.
-   */
-  const ancestors: SharedFlags[] = [];
-  let parent = command.parent;
-  while (parent) {
-    ancestors.push(parent.opts<SharedFlags>());
-    parent = parent.parent;
-  }
-  return {
-    dryRun: local.dryRun === true || ancestors.some((flags) => flags.dryRun === true),
-    project: local.project ?? ancestors.find((flags) => flags.project !== undefined)?.project,
-  };
 }
 
 /**

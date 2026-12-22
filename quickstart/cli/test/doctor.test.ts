@@ -307,11 +307,10 @@ describe('runDoctor', () => {
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** Live spawn for dpm only, so the test sees the real EACCES. */
-    const real = realRunner();
     const runner: Runner = {
       ...fake.runner,
       capture(cmd, opts) {
-        if (cmd[0] === dpmPath) return real.capture(cmd, opts);
+        if (cmd[0] === dpmPath) return realRunner.capture(cmd, opts);
         return fake.runner.capture(cmd, opts);
       },
     };

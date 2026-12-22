@@ -76,18 +76,6 @@ export type Project = {
   settings: Settings;
 };
 
-/** Where `loadProject` looks, and which environment supplies the fallback values. */
-export type ProjectInput = {
-  /** Working directory for a relative `--project` and for the upward search. */
-  cwd: string;
-  /** CLI source directory, searched when `cwd` is not inside a checkout. */
-  cliDir: string;
-  /** Process environment. A non-empty value beats the files, and the files beat defaults. */
-  env: Record<string, string | undefined>;
-  /** `--project`, when passed. */
-  project?: string;
-};
-
 /**
  * Read a text file. A missing file is null. Any other error is rethrown.
  */
@@ -254,19 +242,6 @@ export function readProject(
 }
 
 /**
- * Resolve the checkout and read it. Throws when `SPLICE_VERSION` is missing,
- * because an empty `IMAGE_TAG` would make Compose pull `:latest`.
- */
-export function loadProject(input: ProjectInput): Project {
-  const dir = resolveProjectRoot(input.cwd, input.cliDir, input.project);
-  const project = readProject(dir, input.env);
-  if (project.settings.splice.length === 0) {
-    throw new Error('SPLICE_VERSION is not set in .env.');
-  }
-  return project;
-}
-
-/**
  * Throw when `.env.local` is missing.
  * Compose is always given that env file, and Docker fails less clearly when it is absent.
  */
@@ -275,16 +250,15 @@ export function requireEnvLocal(project: Project): void {
 }
 
 /**
- * Load the checkout for this command.
- * Throws when the directory cannot be found or `SPLICE_VERSION` is missing.
+ * Load the checkout for this command. Throws when the directory cannot be found, or when
+ * `SPLICE_VERSION` is missing, because an empty `IMAGE_TAG` would make Compose pull `:latest`.
  */
 export function projectFromContext(ctx: CommandContext): Project {
-  return loadProject({
-    cwd: ctx.cwd,
-    cliDir: ctx.cliDir,
-    env: ctx.env,
-    ...(ctx.project !== undefined ? { project: ctx.project } : {}),
-  });
+  const project = readProject(resolveProjectRoot(ctx.cwd, ctx.cliDir, ctx.project), ctx.env);
+  if (project.settings.splice.length === 0) {
+    throw new Error('SPLICE_VERSION is not set in .env.');
+  }
+  return project;
 }
 
 /**

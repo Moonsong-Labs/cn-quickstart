@@ -47,10 +47,6 @@ export async function runIntegration(
   /** Daemon check. The suite talks to the running stack. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', 'environment-init'], {
-    cwd: project.dir,
-    env: definedEnv(ctx.env),
-  });
   /** Workspace install. Playwright is a dependency of `integration-test`. */
   const installed = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: project.dir,

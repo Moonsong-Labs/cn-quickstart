@@ -120,9 +120,6 @@ function shellStatus(code: number | null, signal: NodeJS.Signals | null): number
 
 /** Status once the child and its streams close, from `shellStatus`. */
 function closed(child: ChildProcess): Promise<number> {
-  if (child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve(shellStatus(child.exitCode, child.signalCode));
-  }
   return new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (code: number | null, signal: NodeJS.Signals | null) =>
@@ -227,22 +224,12 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
 }
 
 /** Runner that executes commands. `run` inherits the terminal. `capture` collects both streams. */
-export function realRunner(): Runner {
-  return {
-    run(cmd, opts) {
-      return runAttached(cmd, opts);
-    },
-    capture(cmd, opts) {
-      return captureText(cmd, opts);
-    },
-    lines(cmd, opts) {
-      return readLines(cmd, opts);
-    },
-    background(cmd, opts) {
-      return spawnBackground(cmd, opts);
-    },
-  };
-}
+export const realRunner: Runner = {
+  run: runAttached,
+  capture: captureText,
+  lines: readLines,
+  background: spawnBackground,
+};
 
 /**
  * Runner used for `--dry-run`. `run`, `lines`, and `background` do not spawn.
@@ -272,8 +259,7 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
  */
 export function selectRunner(dryRun: boolean, injected?: Runner): Runner {
   if (injected) return injected;
-  const real = realRunner();
-  return dryRun ? dryRunRunner(real) : real;
+  return dryRun ? dryRunRunner(realRunner) : realRunner;
 }
 
 /**

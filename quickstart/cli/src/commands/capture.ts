@@ -13,7 +13,7 @@ import { paint } from '../lib/style.ts';
 /** Services whose logs are written with the `.clog` suffix lnav expects. */
 const CLOG_SERVICES = new Set(['canton', 'splice', 'backend-service']);
 
-/** Docker event actions `capture-logs` subscribed to. */
+/** Docker event filters for the container lifecycle. */
 const EVENT_FILTERS = [
   'type=container',
   'event=start',

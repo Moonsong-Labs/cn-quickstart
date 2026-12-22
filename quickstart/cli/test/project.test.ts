@@ -5,8 +5,9 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { composeArgs } from '../src/lib/compose.ts';
-import { loadProject, readProject } from '../src/lib/project.ts';
+import { projectFromContext, readProject } from '../src/lib/project.ts';
 import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { testContext } from './runner.ts';
 
 /** `$` followed by `{name}`, the brace form Make expands in an included env file. */
 function braced(name: string): string {
@@ -143,11 +144,9 @@ describe('readProject', () => {
     ]);
   });
 
-  test('loadProject throws when SPLICE_VERSION is missing', async () => {
+  test('projectFromContext throws when SPLICE_VERSION is missing', async () => {
     const dir = await tempProject();
     await writeFile(join(dir, '.env'), 'DOCKER_NETWORK=quickstart\n');
-    expect(() => loadProject({ cwd: dir, cliDir: dir, env: {}, project: dir })).toThrow(
-      'SPLICE_VERSION is not set',
-    );
+    expect(() => projectFromContext(testContext(dir))).toThrow('SPLICE_VERSION is not set');
   });
 });
