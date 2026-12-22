@@ -1,96 +1,14 @@
 import { expect, test } from 'vitest';
-import { AppInstall, License, LicenseRenewalRequest } from '../src/daml/licensing.ts';
-import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
+import { AppInstall, LicenseRenewalRequest } from '../src/daml/licensing.ts';
+import { findActiveById, listActive } from '../src/integrations/pqs/contracts.ts';
 import { stubPool } from './fixtures/app.ts';
-
-const licenseKey = {
-  provider: 'provider::test',
-  user: 'user::test',
-  uuid: '00000000-0000-4000-8000-000000000001',
-};
-
-test('lists active contracts by the encoded template key and decodes all matches', async () => {
-  const { pool, query } = stubPool([
-    {
-      contract_id: 'license-1',
-      payload: {
-        provider: licenseKey.provider,
-        user: licenseKey.user,
-        uuid: licenseKey.uuid,
-        licenseNum: '9007199254740993',
-        expiresAt: '2026-10-30T00:00:00Z',
-        params: { meta: { values: {} } },
-      },
-    },
-    {
-      contract_id: 'license-2',
-      payload: {
-        provider: licenseKey.provider,
-        user: licenseKey.user,
-        uuid: licenseKey.uuid,
-        licenseNum: '9007199254740993',
-        expiresAt: '2026-10-31T00:00:00Z',
-        params: { meta: { values: {} } },
-      },
-    },
-  ]);
-
-  const contracts = await listActiveByKey(pool, License, licenseKey);
-
-  expect(query).toHaveBeenCalledWith(
-    'SELECT contract_id, payload FROM active($1) WHERE contract_key = $2::jsonb',
-    ['quickstart-licensing:Licensing.License:License', JSON.stringify(licenseKey)],
-  );
-  expect(contracts.map(({ contractId }) => contractId.toString())).toEqual([
-    'license-1',
-    'license-2',
-  ]);
-  expect(contracts[0]?.payload.licenseNum).toBe('9007199254740993');
-});
-
-test('rejects invalid and unkeyed contract keys before querying PQS', async () => {
-  const { pool, query } = stubPool();
-
-  // @ts-expect-error License keys require provider, user, and uuid.
-  await expect(listActiveByKey(pool, License, { provider: 'provider::test' })).rejects.toThrow(
-    'Failed to encode PQS contract key',
-  );
-  // @ts-expect-error provider must be a Daml Party string.
-  await expect(listActiveByKey(pool, License, { ...licenseKey, provider: 42 })).rejects.toThrow(
-    'Failed to encode PQS contract key',
-  );
-  await expect(listActiveByKey(pool, AppInstall, undefined)).rejects.toThrow(
-    'Failed to encode PQS contract key',
-  );
-  expect(query).not.toHaveBeenCalled();
-});
-
-test('wraps key query failures with template context and preserves the cause', async () => {
-  const { pool, query } = stubPool();
-  const databaseError = new Error('connection rejected');
-  query.mockRejectedValue(databaseError as never);
-
-  await expect(listActiveByKey(pool, License, licenseKey)).rejects.toMatchObject({
-    message:
-      'Failed to list active PQS contracts by key for #quickstart-licensing:Licensing.License:License',
-    cause: databaseError,
-  });
-});
-
-test('wraps malformed key-query payloads with contract context', async () => {
-  const { pool } = stubPool([{ contract_id: 'bad-license', payload: { provider: 42 } }]);
-
-  await expect(listActiveByKey(pool, License, licenseKey)).rejects.toThrow(
-    'Failed to decode PQS contract bad-license for #quickstart-licensing:Licensing.License:License',
-  );
-});
 
 test('decodes renewal amounts, time values, and large integers without conversion', async () => {
   const payload = {
     requestId: 'renewal-1',
     provider: 'provider::test',
     user: 'user::test',
-    uuid: licenseKey.uuid,
+    uuid: '00000000-0000-4000-8000-000000000001',
     licenseNum: '9007199254740993',
     licenseFeeAmount: '123456789012345678.1234567890',
     licenseFeeInstrumentId: { admin: 'issuer::test', id: 'test-token' },
