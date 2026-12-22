@@ -385,12 +385,13 @@ Debugging and logs
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-debugging-log-commands-start
 
-    pnpm qs logs --capture  # Start log capture (separate terminal)
+    pnpm qs logs --open     # Follow the logs of every container in lnav
+    pnpm qs logs --capture  # Copy the logs to quickstart/logs
     pnpm qs shell           # Open Daml Shell for ledger queries
 
 .. cf-docs-snippet-cn-quickstart-project-structure-debugging-log-commands-end
 
-See :ref:`quickstart-debugging-and-troubleshooting-lnav` for log analysis techniques.
+See :ref:`quickstart-debugging-and-troubleshooting-lnav` to learn how to find the cause of a failed command.
 
 Next steps
 ==========

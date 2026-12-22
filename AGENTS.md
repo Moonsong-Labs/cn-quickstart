@@ -42,6 +42,20 @@ Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs
 
 Details: [LocalNet](https://docs.canton.network/sdks-tools/development-tools/localnet).
 
+## Finding a failure in the logs
+
+Copy the logs of every container to `quickstart/logs/`, then read them with [lnav](https://lnav.org/downloads) 0.13.0 or later. Run lnav from `quickstart/`; `-n` prints the result instead of opening the viewer:
+
+```bash
+pnpm qs logs --capture
+TZ=UTC lnav -n -I config/lnav -c ';SELECT * FROM qs_errors' logs
+TZ=UTC lnav -n -I config/lnav -c '|qs-trace <trace-id>' logs
+```
+
+`qs_errors` lists every warning and error with its trace ID. `|qs-trace` prints one request across the backend, Canton and Splice. With `BACKEND=ts`, the backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, search the files in `logs/` for the trace ID.
+
+`pnpm qs start`, `stop` and `clean` also copy the logs. Each copy replaces the last one. For people, `pnpm qs logs --open` opens the viewer. See [Debugging and troubleshooting with lnav](sdk/docs/sharable/sdk/quickstart/operate/lnav-in-cn.rst).
+
 ## Common Daml and Ledger API pitfalls
 
 - Define Daml interfaces in their own package, separate from the templates that implement them, and build both with a `multi-package.yaml` and `dpm build --all`. A package that defines and implements an interface fails to compile. See [Interfaces](https://docs.canton.network/appdev/modules/m3-interfaces).

@@ -71,8 +71,8 @@ More detailed instructions are provided below.
 5. `Configure the local development <#deploy-a-validator-on-localnet>`__ environment: ``pnpm qs setup``
 6. When prompted, enable OAuth2, disable TEST MODE, and leave the party hint blank to use the default value.
 7. Build the application: ``pnpm qs build``
-8. In a new terminal window, from the repository root, initiate log collection: ``pnpm qs logs --capture``
-9. Return to the previous terminal window to start the application and Canton services: ``pnpm qs start``
+8. Start the application and Canton services: ``pnpm qs start``
+9. Optional - In a new terminal window, from the repository root, follow the logs in `lnav <https://lnav.org/downloads>`__: ``pnpm qs logs --open``
 10. Optional - In a separate shell, from the repository root, run the `Canton Console <#connecting-to-the-local-canton-nodes>`__: ``pnpm qs console``
 11. Optional - In a fourth shell, from the repository root, begin the Daml Shell: ``pnpm qs shell``
 12. When complete, `close the application <#closing-the-application>`__ and other services with: ``pnpm qs stop && pnpm qs clean all``
@@ -162,17 +162,19 @@ Build the application.
 .. image:: images/07-build-success-1.png
    :alt: Build success
 
-In a new terminal window, from the repository root, initiate log collection.
-
-::
-
-   pnpm qs logs --capture
-
-Once complete, return to the previous terminal to start the application and Canton services.
+Start the application and Canton services.
 
 ::
 
    pnpm qs start
+
+To follow the logs of every container, install `lnav <https://lnav.org/downloads>`__ and run this in a new terminal window, from the repository root.
+
+::
+
+   pnpm qs logs --open
+
+See :ref:`quickstart-debugging-and-troubleshooting-lnav` to learn how to find a problem in them.
 
 Connecting to the Local Canton Nodes
 ------------------------------------
