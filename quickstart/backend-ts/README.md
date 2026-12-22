@@ -104,6 +104,9 @@ log.info('License renewed', { commandId, contractId });
 
 - Every line of a request has the same `trace-id`. The backend continues the caller's trace when the
   request has a W3C `traceparent` header, and starts a new trace otherwise.
+- Every `fetch` that a request makes carries its trace, so Canton and Splice log the work under the
+  same `trace-id`. The response returns the ID in the `x-trace-id` header, and the UI shows it in
+  error messages.
 - Each request is logged once, with its method, path, status, and duration. Successful `/health`
   checks are not logged.
 - Each ledger command is logged when it is submitted and when it commits or fails.
