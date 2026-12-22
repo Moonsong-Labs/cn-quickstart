@@ -239,7 +239,6 @@ export async function expireLicense(
     argument: { actor: providerParty, meta: { values } },
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return 'expired';
 }
@@ -265,7 +264,6 @@ export async function withdrawLicenseRenewalRequest(
     },
     commandId,
     actAs: [provider],
-    readAs: [provider],
   });
   return 'withdrawn';
 }
@@ -304,7 +302,6 @@ export async function requestLicenseRenewal(
     },
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return 'created';
 }

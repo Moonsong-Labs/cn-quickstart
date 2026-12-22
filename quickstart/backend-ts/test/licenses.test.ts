@@ -272,7 +272,6 @@ test.each([
           userId: appDependencies.ledger.ledgerUserId,
           commandId: expireCommandId,
           actAs: ['provider::test'],
-          readAs: ['provider::test'],
           commands: [
             {
               ExerciseCommand: {
@@ -414,7 +413,6 @@ test('Requests a renewal as AppProvider with the exact fee, deadlines and comman
         userId: appDependencies.ledger.ledgerUserId,
         commandId: renewalCommandId,
         actAs: ['provider::test'],
-        readAs: ['provider::test'],
         commands: [
           {
             ExerciseCommand: {
@@ -596,7 +594,6 @@ test('Confirms withdrawal on the AllocationRequest interface using the provider 
         userId: appDependencies.ledger.ledgerUserId,
         commandId: withdrawCommandId,
         actAs: ['provider::test'],
-        readAs: ['provider::test'],
         commands: [
           {
             ExerciseCommand: {
