@@ -179,6 +179,10 @@ Access service logs in terminal using:
 
 ``pnpm qs logs``
 
+Read the logs of every service as one timeline in ``lnav`` with:
+
+``pnpm qs logs --open``
+
 Access git logs in terminal with:
 
 ``git log``

@@ -100,26 +100,20 @@ In this tutorial, you're making API calls to simulate the steps taken in the Qui
 then include them as Bearer tokens in API calls.
 Start the application and tools from the ``quickstart/`` directory.
 
-Begin capture logs
-~~~~~~~~~~~~~~~~~~
+Open the logs
+~~~~~~~~~~~~~
 
-``pnpm qs logs --capture``
+Run the Quickstart application with ``pnpm qs start``.
+When it is ready, open a second terminal window and run ``pnpm qs logs --open``.
+This shows the logs of every container in lnav, and follows them while you work.
 
-Allow capture logs to run in its terminal window.
-In a new terminal window, run the Quickstart application with ``pnpm qs start``.
-Once complete, this can become your working terminal window.
-After ``pnpm qs start`` completes, open a new terminal window to initiate lnav.
-Start lnav with ``lnav logs/*.clog`` to capture and analyze logs.
-If there are no clogs you might try running ``pnpm qs stop && pnpm qs clean all`` then rerunning ``pnpm qs start``.
-Alternatively, you can begin this guide to make transactions on the ledger.
-This should cause clogs to self-generate.
-This command launches lnav to trace transactions, debug issues, and monitor system behavior as you work.
-Keep lnav running in its terminal window.
+Type the lnav commands in this tutorial into that window.
+lnav shows the lines that match any of your ``:filter-in`` filters. Type ``|qs-view`` to remove them before you start the next one.
+If a filter shows nothing, type ``:set-min-log-level debug``, because Canton logs most of the details at ``DEBUG``.
 
-Lnav Guidance
-^^^^^^^^^^^^^
+See :ref:`quickstart-debugging-and-troubleshooting-lnav` to install lnav, and to learn how to follow one API call through Canton.
 
-For detailed guidance on navigating lnav, and understanding the custom format, see ``Debugging and troubleshooting with lnav``.
+.. _quickstart-json-api-get-a-token:
 
 Get a Token
 ~~~~~~~~~~~
@@ -167,7 +161,7 @@ List existing parties and include the token in API requests
 View Party and DSO activity in lnav
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-View Party activity in lnav with the ``filter-in`` command followed by the app provider or app user IDs.
+View Party activity in lnav with the ``:filter-in`` command followed by the app provider or app user IDs.
 
 .. code-block:: text
    :name: cf-docs-snippet-cn-quickstart-json-api-lnav-filter-app-provider-start
@@ -265,7 +259,7 @@ See the new participant Alice in lnav
 .. code-block:: text
    :name: cf-docs-snippet-cn-quickstart-json-api-lnav-filter-alice-name-start
 
-   :filter-in: Alice
+   :filter-in Alice
 
 .. cf-docs-snippet-cn-quickstart-json-api-lnav-filter-alice-name-end
 
@@ -274,7 +268,7 @@ or
 .. code-block:: text
    :name: cf-docs-snippet-cn-quickstart-json-api-lnav-filter-alice-id-start
 
-   :filter-in: ALICE_ID
+   :filter-in ALICE_ID
 
 .. cf-docs-snippet-cn-quickstart-json-api-lnav-filter-alice-id-end
 

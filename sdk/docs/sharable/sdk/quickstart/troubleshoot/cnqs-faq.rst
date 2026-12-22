@@ -181,7 +181,10 @@ This provides access to useful commands like:
 
 **How can I see application logs?**
 
-Use ``pnpm qs logs`` or ``docker logs <container-name>``.
+Run ``pnpm qs logs --open`` to read the logs of every container as one timeline in ``lnav``.
+See :ref:`quickstart-debugging-and-troubleshooting-lnav`.
+
+To print them in the terminal instead, use ``pnpm qs logs`` or ``docker logs <container-name>``.
 
 **Why do backend configurations disappear after restarting the backend service?**
 
@@ -284,8 +287,7 @@ This should be reflected in the default behavior.
 
 **How can I begin using lnav with the Quickstart application on MacOS?**
 
-On MacOS, ``lnav`` can be installed with ``brew install lnav``.
-``pnpm qs logs --capture`` needs no extra tools.
+Install ``lnav`` with ``brew install lnav``, then run ``pnpm qs logs --open`` while the application runs.
 
 **Best practices & common pitfalls**
 ------------------------------------
@@ -360,10 +362,11 @@ Run ``pnpm qs --help`` to list the commands, and ``pnpm qs <command> --help`` fo
 +----------------------------------+------------------------------------------------+
 | ``pnpm qs logs -f``              | Follow logs of Docker containers.              |
 +----------------------------------+------------------------------------------------+
-| ``pnpm qs logs --capture``       | Consumes Docker events and starts capturing    |
-|                                  | logs to the ``logs/`` directory for each       |
-|                                  | service when a ``start`` Docker event is       |
-|                                  | observed. Ideal for diagnostic purposes.       |
+| ``pnpm qs logs --open``          | Follow the logs of every container in          |
+|                                  | ``lnav``.                                      |
++----------------------------------+------------------------------------------------+
+| ``pnpm qs logs --capture``       | Copy the logs of every container to the        |
+|                                  | ``logs/`` directory, then exit.                |
 +----------------------------------+------------------------------------------------+
 | ``pnpm qs compose config``       | Displays finalized configuration for each      |
 |                                  | service started by ``pnpm qs start``. Dynamic  |
