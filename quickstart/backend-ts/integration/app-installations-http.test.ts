@@ -8,8 +8,8 @@ import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing.ts
 import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
-import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { startServer, type TestServer } from '../test/fixtures/server.ts';
+import { createAppInstallRequest } from './fixtures/ledger.ts';
 import { waitForPqs } from './fixtures/pqs.ts';
 
 /** Checks a known contract ID without requiring PQS to have indexed its template yet. */
@@ -22,14 +22,8 @@ async function isActiveInPqs(pqs: Pool, contractId: string) {
 }
 
 /** Reads active contracts for one template as seen by the specified ledger party. */
-async function activeContracts(
-  { client }: LedgerConnection,
-  party: string,
-  templateId: string,
-  atOffset?: number,
-) {
-  /** Uses the command completion offset when reading a newly created request. */
-  const offset = atOffset ?? (await client.get('/v2/state/ledger-end')).offset;
+async function activeContracts({ client }: LedgerConnection, party: string, templateId: string) {
+  const { offset } = await client.get('/v2/state/ledger-end');
   if (offset === undefined) throw new Error('Ledger API did not return a ledger-end offset');
   /** Uses the Ledger API independently of the HTTP backend and PQS. */
   const contracts = await client.post('/v2/state/active-contracts', {
@@ -132,23 +126,11 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     async function createRequest(timeoutMs?: number) {
       /** Distinguishes this request from onboarding and other integration fixtures. */
       const metadata = { integrationTest: randomUUID() };
-      /** Captures the user participant's completion offset for the new request. */
-      const { completionOffset } = await createAppInstallRequest(
-        user,
-        { provider: providerParty, user: userParty, meta: { values: metadata } },
-        randomUUID(),
-      );
-      /** Locates the request returned by the user participant's ACS. */
-      const matches = (
-        await activeContracts(user, userParty, AppInstallRequest.templateId, completionOffset)
-      ).filter(
-        (event) =>
-          AppInstallRequest.decoder.runWithException(event.createArgument).meta.values
-            .integrationTest === metadata.integrationTest,
-      );
-      expect(matches).toHaveLength(1);
-      /** Uses the real contract ID in all subsequent HTTP operations. */
-      const contractId = matches[0].contractId;
+      const contractId = await createAppInstallRequest(user, {
+        provider: providerParty,
+        user: userParty,
+        meta: { values: metadata },
+      });
       await waitForPqs('the new installation request', () => isActiveInPqs(pqs, contractId), {
         timeoutMs,
         retrySchemaErrors: 'include-undefined-column',

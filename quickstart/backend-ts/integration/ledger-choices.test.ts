@@ -27,9 +27,9 @@ import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
 import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
 import { createTokenRegistry } from '../src/integrations/token-registry/client.ts';
-import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { findActiveLicenses } from '../src/modules/licenses/index.ts';
 import { startServer } from '../test/fixtures/server.ts';
+import { createAppInstallRequest } from './fixtures/ledger.ts';
 import { waitForPqs as pollPqs } from './fixtures/pqs.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
@@ -65,17 +65,9 @@ beforeAll(async () => {
   user = { client, ledgerUserId };
 }, TEST_TIMEOUT_MS);
 
-/**
- * Returns active created events for a template visible to a party at the supplied
- * offset, defaulting to the current ledger end.
- */
-async function snapshot(
-  connection: typeof provider,
-  party: string,
-  templateId: string,
-  atOffset?: number,
-) {
-  const offset = atOffset ?? (await connection.client.get('/v2/state/ledger-end')).offset;
+/** Returns the created events of the active contracts of a template that a party can see. */
+async function snapshot(connection: typeof provider, party: string, templateId: string) {
+  const { offset } = await connection.client.get('/v2/state/ledger-end');
   if (offset === undefined) throw new Error('Ledger API did not return a ledger-end offset');
   const contracts = await connection.client.post('/v2/state/active-contracts', {
     activeAtOffset: offset,
@@ -120,29 +112,11 @@ async function waitForPqs(
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
 async function createRequest() {
-  const tag = randomUUID();
-  const confirmation = await createAppInstallRequest(
-    user,
-    {
-      provider: providerParty,
-      user: userParty,
-      meta: { values: { integrationTest: tag } },
-    },
-    randomUUID(),
-  );
-  const contracts = await snapshot(
-    user,
-    userParty,
-    AppInstallRequest.templateId,
-    confirmation.completionOffset,
-  );
-  const matching = contracts.filter(
-    (event) =>
-      AppInstallRequest.decoder.runWithException(event.createArgument).meta.values
-        .integrationTest === tag,
-  );
-  expect(matching).toHaveLength(1);
-  const contractId = ContractId(AppInstallRequest).decoder.runWithException(matching[0].contractId);
+  const contractId = await createAppInstallRequest(user, {
+    provider: providerParty,
+    user: userParty,
+    meta: { values: {} },
+  });
 
   const deadline = Date.now() + VISIBILITY_TIMEOUT_MS;
   while (Date.now() < deadline) {
@@ -174,20 +148,13 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
   }
 
   async function issueLicense(customer: string) {
-    const { completionOffset } = await createAppInstallRequest(
-      admin,
-      { provider: providerParty, user: customer, meta: { values: {} } },
-      randomUUID(),
-    );
-    const [request] = await snapshot(
-      admin,
-      customer,
-      AppInstallRequest.templateId,
-      completionOffset,
-    );
-    if (!request) throw new Error('The fixture installation request is missing');
+    const requestId = await createAppInstallRequest(admin, {
+      provider: providerParty,
+      user: customer,
+      meta: { values: {} },
+    });
     const installId = await exerciseChoice(provider, {
-      contractId: ContractId(AppInstallRequest).decoder.runWithException(request.contractId),
+      contractId: requestId,
       choice: AppInstallRequest.AppInstallRequest_Accept,
       argument: { installMeta: { values: {} }, meta: { values: {} } },
       commandId: randomUUID(),
