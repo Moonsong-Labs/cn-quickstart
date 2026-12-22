@@ -67,7 +67,7 @@ const LoginView: React.FC = () => {
         ) : (
           <form
             name="f"
-            action="login/shared-secret"
+            action="/login/shared-secret"
             method="POST"
             className="flex max-w-md items-end gap-3"
           >
