@@ -3,7 +3,7 @@
 
 ---
 networks:
-  default:
+  quickstart:
     external: true
     name: ${DOCKER_NETWORK}
 
@@ -17,6 +17,8 @@ services:
       DAML_SHELL_POSTGRES_USERNAME: "${DB_USER}"
       DAML_SHELL_POSTGRES_PASSWORD: "${DB_PASSWORD}"
       DAML_SHELL_POSTGRES_DATABASE: "${SHELL_DB:-pqs-app-provider}"
+    networks:
+      - ${DOCKER_NETWORK}
     command: --connect
     stdin_open: true
     tty: true
