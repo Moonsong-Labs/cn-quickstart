@@ -267,12 +267,49 @@ describe('OIDC callbacks and tenant permissions', () => {
         expect(xsrf).not.toContain('HttpOnly');
         const csrfCookie = xsrf?.split(';')[0] ?? '';
         const token = csrfCookie.slice('XSRF-TOKEN='.length);
+        /** Reproduces the frontend's empty JSON POST with the browser cookies. */
+        const logout = (cookie: string, csrf?: string) =>
+          app.handle(
+            new Request('http://internal/logout', {
+              method: 'POST',
+              headers: {
+                cookie,
+                'content-type': 'application/json',
+                ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
+              },
+            }),
+          );
+        const cookies = `${session}; ${csrfCookie}`;
+        /** Checks that only a session with its CSRF token, or a trusted bearer, reaches PQS. */
+        async function checkAction(
+          path: string,
+          body: object | undefined,
+          { cookie, csrf, wrongCsrf }: { cookie: string; csrf: string; wrongCsrf: string },
+        ) {
+          const post = (headers: Record<string, string>) =>
+            app.handle(
+              new Request(`http://internal${path}?commandId=action-test`, {
+                method: 'POST',
+                headers: body ? { 'content-type': 'application/json', ...headers } : headers,
+                body: JSON.stringify(body),
+              }),
+            );
+          const session = { cookie, 'X-XSRF-TOKEN': csrf };
+
+          query.mockClear();
+          expect((await post({ cookie })).status).toBe(403);
+          expect((await post({ cookie, 'X-XSRF-TOKEN': wrongCsrf })).status).toBe(403);
+          expect((await post({ ...session, authorization: 'Bearer invalid' })).status).toBe(401);
+          expect(query).not.toHaveBeenCalled();
+
+          // For both credential types, reaching PQS with a missing contract gives a 404.
+          query.mockResolvedValueOnce({ rows: [] } as never);
+          expect((await post(session)).status).toBe(404);
+          query.mockResolvedValueOnce({ rows: [] } as never);
+          expect((await post({ authorization: `Bearer ${providerAccessToken}` })).status).toBe(404);
+          expect(query).toHaveBeenCalledTimes(2);
+        }
         if (scenario === 'success') {
-          const browser = { cookie: `${session}; ${csrfCookie}` };
-          const authorizedHeaders: Record<string, string>[] = [
-            { ...browser, 'x-xsrf-token': token },
-            { authorization: `Bearer ${providerAccessToken}` },
-          ];
           for (const [path, body] of [
             [
               '/licenses/missing:renew',
@@ -288,82 +325,11 @@ describe('OIDC callbacks and tenant permissions', () => {
               { renewalRequestContractId: 'missing', allocationContractId: 'allocation' },
             ],
             ['/license-renewal-requests/missing:withdraw', undefined],
-          ] as const) {
-            const mutate = (headers: Record<string, string>) =>
-              app.handle(
-                new Request(`http://internal${path}?commandId=renewal-action`, {
-                  method: 'POST',
-                  headers: body ? { 'content-type': 'application/json', ...headers } : headers,
-                  body: JSON.stringify(body),
-                }),
-              );
-            query.mockClear();
-            expect((await mutate(browser)).status).toBe(403);
-            expect(
-              (await mutate({ ...browser, 'x-xsrf-token': token, authorization: 'Bearer invalid' }))
-                .status,
-            ).toBe(401);
-            expect(query).not.toHaveBeenCalled();
-            for (const headers of authorizedHeaders) {
-              query.mockResolvedValueOnce({ rows: [] } as never);
-              expect((await mutate(headers)).status).toBe(404);
-            }
-            expect(query).toHaveBeenCalledTimes(2);
-          }
-        }
-        /** Reproduces the frontend's empty JSON POST with the browser cookies. */
-        const logout = (cookie: string, csrf?: string) =>
-          app.handle(
-            new Request('http://internal/logout', {
-              method: 'POST',
-              headers: {
-                cookie,
-                'content-type': 'application/json',
-                ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
-              },
-            }),
-          );
-        const cookies = `${session}; ${csrfCookie}`;
-        if (scenario === 'success') {
-          for (const { path, body } of [
-            { path: '/app-install-requests/missing:accept', body: { installMeta: {}, meta: {} } },
-            { path: '/app-install-requests/missing:reject', body: { meta: {} } },
-            { path: '/app-installs/missing:create-license', body: { params: {} } },
-          ]) {
-            /** Exercises the authorization gate before a request reaches the participant. */
-            function mutate(headers: Record<string, string>) {
-              return app.handle(
-                new Request(`http://internal${path}?commandId=action-test`, {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/json', ...headers },
-                  body: JSON.stringify(body),
-                }),
-              );
-            }
-
-            query.mockClear();
-            expect((await mutate({ cookie: cookies })).status).toBe(403);
-            expect((await mutate({ cookie: cookies, 'X-XSRF-TOKEN': 'wrong' })).status).toBe(403);
-            expect(
-              (
-                await mutate({
-                  cookie: cookies,
-                  'X-XSRF-TOKEN': token,
-                  authorization: 'Bearer invalid',
-                })
-              ).status,
-            ).toBe(401);
-            expect(query).not.toHaveBeenCalled();
-
-            // For both credential types, reaching PQS with a missing contract gives a 404.
-            query.mockResolvedValueOnce({ rows: [] } as never);
-            expect((await mutate({ cookie: cookies, 'X-XSRF-TOKEN': token })).status).toBe(404);
-            query.mockResolvedValueOnce({ rows: [] } as never);
-            expect((await mutate({ authorization: `Bearer ${providerAccessToken}` })).status).toBe(
-              404,
-            );
-            expect(query).toHaveBeenCalledTimes(2);
-          }
+            ['/app-install-requests/missing:accept', { installMeta: {}, meta: {} }],
+            ['/app-install-requests/missing:reject', { meta: {} }],
+            ['/app-installs/missing:create-license', { params: {} }],
+          ] as const)
+            await checkAction(path, body, { cookie: cookies, csrf: token, wrongCsrf: 'wrong' });
         }
         /** Exercises a tenant ID that collides with the reserved administrator role. */
         const customerTenantId = scenario === 'reserved-tenant-id' ? 'ROLE_ADMIN' : 'AppUser';
@@ -507,46 +473,12 @@ describe('OIDC callbacks and tenant permissions', () => {
             );
             expect(forbiddenRenewal.status).toBe(403);
             expect(query).not.toHaveBeenCalled();
-            for (const path of ['/app-installs/missing:cancel', '/licenses/missing:expire']) {
-              /** Exercises authenticated actions without submitting a ledger command. */
-              function mutate(headers: Record<string, string>) {
-                return app.handle(
-                  new Request(`http://internal${path}?commandId=action-test`, {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json', ...headers },
-                    body: JSON.stringify({ meta: {} }),
-                  }),
-                );
-              }
-
-              query.mockClear();
-              expect((await mutate({ cookie: browserCookies })).status).toBe(403);
-              expect((await mutate({ cookie: browserCookies, 'X-XSRF-TOKEN': token })).status).toBe(
-                403,
+            for (const path of ['/app-installs/missing:cancel', '/licenses/missing:expire'])
+              await checkAction(
+                path,
+                { meta: {} },
+                { cookie: browserCookies, csrf: customerCsrf ?? '', wrongCsrf: token },
               );
-              expect(
-                (
-                  await mutate({
-                    cookie: browserCookies,
-                    'X-XSRF-TOKEN': customerCsrf ?? '',
-                    authorization: 'Bearer invalid',
-                  })
-                ).status,
-              ).toBe(401);
-              expect(query).not.toHaveBeenCalled();
-
-              // A valid customer session or provider bearer passes auth and reaches the PQS lookup.
-              query.mockResolvedValueOnce({ rows: [] } as never);
-              expect(
-                (await mutate({ cookie: browserCookies, 'X-XSRF-TOKEN': customerCsrf ?? '' }))
-                  .status,
-              ).toBe(404);
-              query.mockResolvedValueOnce({ rows: [] } as never);
-              expect(
-                (await mutate({ authorization: `Bearer ${providerAccessToken}` })).status,
-              ).toBe(404);
-              expect(query).toHaveBeenCalledTimes(2);
-            }
           }
           /** Returns the response to a customer callback with its original attempt cookie. */
           function finish(attempt: Awaited<ReturnType<typeof startCustomer>>) {

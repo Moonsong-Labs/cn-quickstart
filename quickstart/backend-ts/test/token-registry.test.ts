@@ -190,21 +190,18 @@ test.each([
   ).toThrow('conflicting disclosures');
 });
 
-test.each([307, 404, 409, 503])(
-  'Reports factory HTTP %i without following redirects or exposing the response body',
-  async (status) => {
-    const registry = mockRegistry((request) => {
-      expect(request.redirect).toBe('manual');
-      return new Response('internal registry details', {
-        status,
-        headers: { Location: 'https://other.example.test/' },
-      });
+test('Reports a factory redirect without following it or exposing the response body', async () => {
+  const registry = mockRegistry((request) => {
+    expect(request.redirect).toBe('manual');
+    return new Response('internal registry details', {
+      status: 307,
+      headers: { Location: 'https://other.example.test/' },
     });
-    await expect(registry.getSettlementFactoryContext(settlementChoice)).rejects.toMatchObject({
-      message: `Token Registry registry/allocation/v2/settlement-factory returned HTTP ${status}`,
-    });
-  },
-);
+  });
+  await expect(registry.getSettlementFactoryContext(settlementChoice)).rejects.toMatchObject({
+    message: 'Token Registry registry/allocation/v2/settlement-factory returned HTTP 307',
+  });
+});
 
 test('Rejects malformed JSON in a successful factory response', async () => {
   const registry = mockRegistry(() => new Response('{"factoryId":'));

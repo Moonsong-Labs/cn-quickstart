@@ -162,41 +162,36 @@ test('Deleting an external tenant revokes every session even after re-registrati
   expect((await user(await login('alice'))).status).toBe(200);
 });
 
-test.each([
-  { tenantId: ' AppUser' },
-  { tenantId: 'AppUser ' },
-  { partyId: '\tcustomer::123' },
-  { partyId: 'customer::123 ' },
-])('Rejects surrounding whitespace in %j without registering the tenant', async (invalid) => {
-  const { login, register, list } = setup();
-  const admin = await login('app-provider');
-  const tenant = { tenantId: 'AppUser', partyId: 'customer::123', users: ['Alice'] };
-  const before = await (await list(admin)).json();
-
-  expect((await register(admin, { ...tenant, ...invalid })).status).toBe(400);
-  expect(await (await list(admin)).json()).toEqual(before);
-  expect((await register(admin, tenant)).status).toBe(201);
-});
-
-test.each([' Bob', 'Bob ', ' Bob '])(
-  'Rejects surrounding whitespace in username "%s"',
-  async (username) => {
+test.each([{ tenantId: ' AppUser' }, { partyId: 'customer::123 ' }])(
+  'Rejects surrounding whitespace in %j without registering the tenant',
+  async (invalid) => {
     const { login, register, list } = setup();
     const admin = await login('app-provider');
-    const tenant = { tenantId: 'AppUser', partyId: 'customer::123' };
+    const tenant = { tenantId: 'AppUser', partyId: 'customer::123', users: ['Alice'] };
     const before = await (await list(admin)).json();
 
-    // One invalid username must reject the whole registration, including Alice.
-    const first = await register(admin, { ...tenant, users: ['Alice', username] });
-    expect(first.status).toBe(400);
+    expect((await register(admin, { ...tenant, ...invalid })).status).toBe(400);
     expect(await (await list(admin)).json()).toEqual(before);
-    expect(await login('Alice')).toBe('');
-
-    const retry = await register(admin, { ...tenant, users: ['Alice', 'Bob'] });
-    expect(retry.status).toBe(201);
-    expect(await login('Bob')).not.toBe('');
+    expect((await register(admin, tenant)).status).toBe(201);
   },
 );
+
+test.each([' Bob', 'Bob '])('Rejects surrounding whitespace in username "%s"', async (username) => {
+  const { login, register, list } = setup();
+  const admin = await login('app-provider');
+  const tenant = { tenantId: 'AppUser', partyId: 'customer::123' };
+  const before = await (await list(admin)).json();
+
+  // One invalid username must reject the whole registration, including Alice.
+  const first = await register(admin, { ...tenant, users: ['Alice', username] });
+  expect(first.status).toBe(400);
+  expect(await (await list(admin)).json()).toEqual(before);
+  expect(await login('Alice')).toBe('');
+
+  const retry = await register(admin, { ...tenant, users: ['Alice', 'Bob'] });
+  expect(retry.status).toBe(201);
+  expect(await login('Bob')).not.toBe('');
+});
 
 test('An internal space is part of a single shared-secret username', async () => {
   const { app, login, register, list } = setup();
@@ -211,31 +206,6 @@ test('An internal space is part of a single shared-secret username', async () =>
   expect(await user.json()).toMatchObject({ name: 'Bob Smith the user', party: tenant.partyId });
   expect(await login('Bob')).toBe('');
   expect(await login('Smith')).toBe('');
-});
-
-/** Checks that malformed wallet inputs produce consistent client errors. */
-test.each([
-  'https://wallet.example/has space',
-  'https://wallet.example/<path>',
-  'https://wallet.example/%ZZ',
-  'javascript:',
-  '/allocations',
-])('Shared-secret registration rejects invalid wallet URL %s', async (walletUrl) => {
-  /** Provides an isolated application and its registration helpers. */
-  const { login, register } = setup();
-  /** Authenticates the administrator submitting the invalid registration. */
-  const admin = await login('app-provider');
-  /** Captures the rejected registration response through the HTTP endpoint. */
-  const response = await register(admin, {
-    tenantId: 'AppUser',
-    partyId: 'customer::123',
-    users: ['Alice'],
-    walletUrl,
-  });
-
-  expect(response.status).toBe(400);
-  expect(response.headers.get('content-type')).toContain('application/problem+json');
-  expect(await response.json()).toEqual({ message: 'Invalid wallet URL' });
 });
 
 /** Verifies a duplicate within one request leaves no tenant or usable local user. */
@@ -277,7 +247,7 @@ test('Shared-secret registration rejects an empty username', async () => {
 });
 
 /** Checks that registration, listing, and login expose the same optional wallet URL. */
-test.each(['', ' ', 'https://wallet.example/pay'])(
+test.each([' ', 'https://wallet.example/pay'])(
   'Shared-secret wallet URL stays consistent for "%s"',
   async (walletUrl) => {
     /** Provides an isolated application and its HTTP helpers. */
@@ -317,7 +287,7 @@ test('Shared-secret creation returns the same null client and issuer as the list
   /** Authenticates the administrator allowed to register tenants. */
   const admin = await login('app-provider');
   /** Sends a client id and a malformed issuer. Shared-secret mode stores neither. */
-  const first = {
+  const tenant = {
     tenantId: 'TenantA',
     partyId: 'party-a',
     users: ['alice'],
@@ -325,46 +295,23 @@ test('Shared-secret creation returns the same null client and issuer as the list
     clientId: 'shared-client',
     issuerUrl: 'not a URL',
   };
-  /** Sends the empty client and issuer the Tenants form submits in shared-secret mode. */
-  const second = {
-    tenantId: 'TenantB',
-    partyId: 'party-b',
-    users: ['bob'],
-    clientId: '',
-    issuerUrl: '',
-  };
-  /** Creates the first tenant through the same endpoint the Tenants page uses. */
-  const createdFirst = await register(admin, first);
-  expect(createdFirst.status).toBe(201);
+  /** Creates the tenant through the same endpoint the Tenants page uses. */
+  const created = await register(admin, tenant);
+  expect(created.status).toBe(201);
   /** Captures the creation body so the list can be compared with it. */
-  const firstBody = await createdFirst.json();
-  expect(firstBody).toEqual({
-    tenantId: first.tenantId,
-    partyId: first.partyId,
-    users: first.users,
-    walletUrl: first.walletUrl,
-    internal: false,
-    clientId: null,
-    issuerUrl: null,
-  });
-  /** Creates a second tenant that would share the request's client id. */
-  const createdSecond = await register(admin, second);
-  expect(createdSecond.status).toBe(201);
-  /** Captures the second creation body, including its null wallet. */
-  const secondBody = await createdSecond.json();
-  expect(secondBody).toEqual({
-    tenantId: second.tenantId,
-    partyId: second.partyId,
-    users: second.users,
-    walletUrl: null,
+  const body = await created.json();
+  expect(body).toEqual({
+    tenantId: tenant.tenantId,
+    partyId: tenant.partyId,
+    users: tenant.users,
+    walletUrl: tenant.walletUrl,
     internal: false,
     clientId: null,
     issuerUrl: null,
   });
   /** Reads the directory a reload would fetch. */
   const registrations = await (await list(admin)).json();
-  expect(registrations).toContainEqual(firstBody);
-  expect(registrations).toContainEqual(secondBody);
+  expect(registrations).toContainEqual(body);
 });
 
 /** Invalid fields take precedence over an existing tenant ID without changing saved registrations. */

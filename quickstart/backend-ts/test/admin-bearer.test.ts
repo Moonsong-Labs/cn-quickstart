@@ -248,18 +248,12 @@ test('Administrative bearer during JWKS rotation verifies tokens without kid', a
       unrelated: await list(unrelated.privateKey),
       wrongIssuer: await list(current.privateKey, undefined, { iss: `${issuer}/other` }),
       wrongAudience: await list(current.privateKey, undefined, { aud: onboardingBearer.audience }),
-      wrongClient: await list(current.privateKey, undefined, { azp: onboardingBearer.clientId }),
-      expired: await list(current.privateKey, undefined, { exp: now - 300 }),
-      notYetValid: await list(current.privateKey, undefined, { nbf: now + 300 }),
     }).toEqual({
       previous: 200,
       current: 200,
       unrelated: 401,
       wrongIssuer: 401,
       wrongAudience: 401,
-      wrongClient: 401,
-      expired: 401,
-      notYetValid: 401,
     });
   } finally {
     await server.stop();

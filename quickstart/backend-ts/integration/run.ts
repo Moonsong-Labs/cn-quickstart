@@ -257,11 +257,9 @@ export async function runIntegration(
     console.info('Checking Docker and stopping the current Quickstart LocalNet...');
     await run(['docker', 'info'], { capture: true });
     if (existsSync(join(quickstart, '.env.local'))) await run(['pnpm', 'qs', 'stop']);
-    if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     console.info('Building licensing DAR and regenerating bindings...');
     await run(['pnpm', '--dir', backend, 'run', 'codegen:daml']);
-    if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
     /** Selects the test network without inheriting the developer's Compose settings. */
     const renderEnv = { ...hostEnv, DOCKER_NETWORK: project };
@@ -273,7 +271,6 @@ export async function runIntegration(
     ) {
       console.info('Fetching pinned Splice LocalNet into cache...');
       await run([process.execPath, join(quickstart, 'cli/src/main.ts'), 'vendor', 'localnet']);
-      if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
     }
     const configuration = JSON.parse(
       await run(
@@ -332,23 +329,7 @@ export async function runIntegration(
     await run(
       compose('up', '-d', '--build', '--wait', '--wait-timeout', String(STARTUP_TIMEOUT_SECONDS)),
     );
-    if (interrupted) throw new CommandError(EXIT_CODE_INTERRUPTED, 'Integration run');
 
-    const onboardingScript = await run(
-      compose(
-        'exec',
-        '-T',
-        'splice-onboarding',
-        'cat',
-        '/onboarding/backend-service/on/backend-service.sh',
-      ),
-      { capture: true },
-    );
-    const party = onboardingScript
-      .match(/^\s*export APP_PROVIDER_PARTY=(.+)$/m)?.[1]
-      .trim()
-      .replace(/^['"]|['"]$/g, '');
-    if (!party) throw new Error('Onboarding did not produce APP_PROVIDER_PARTY');
     const userId = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_USER_ID;
     const issuer = backendEnvironment.AUTH_APP_PROVIDER_ISSUER_URL;
     const clientId = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_CLIENT_ID;
@@ -357,8 +338,8 @@ export async function runIntegration(
     const clientSecret = backendEnvironment.AUTH_APP_PROVIDER_BACKEND_SECRET;
     if (!userId || !issuer || !clientId || !clientSecret)
       throw new Error('Missing OAuth service credentials after onboarding');
-    /** Reads the same Keycloak token that the tenant-registration onboarding script uses. */
-    const adminToken = (
+    /** Reads the party and the Keycloak token that the tenant-registration onboarding script uses. */
+    const appProvider = JSON.parse(
       await run(
         compose(
           'exec',
@@ -366,12 +347,13 @@ export async function runIntegration(
           'splice-onboarding',
           'bash',
           '-ec',
-          'DO_INIT=false; source /app/app-provider-auth.sh >/dev/null; printf "%s" "$APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN"',
+          `DO_INIT=false; source /app/app-provider-auth.sh >/dev/null; jq -n --arg party "$APP_PROVIDER_PARTY" --arg token "$APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN" '{party: $party, token: $token}'`,
         ),
         { capture: true },
-      )
-    ).trim();
-    if (!adminToken) throw new Error('Missing AppProvider administrator token after onboarding');
+      ),
+    ) as { party: string; token: string };
+    if (!appProvider.party || !appProvider.token)
+      throw new Error('Missing App Provider identity after onboarding');
     // Reuse Quickstart's demo wallet identity, whose rights authorize the App User party.
     const appUser = JSON.parse(
       await run(
@@ -418,8 +400,8 @@ export async function runIntegration(
       LEDGER_API_URL: 'http://canton:3975',
       LEDGER_API_ALLOW_HTTP: 'true',
       LEDGER_API_USER_ID: userId,
-      APP_PROVIDER_PARTY: party,
-      APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN: adminToken,
+      APP_PROVIDER_PARTY: appProvider.party,
+      APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN: appProvider.token,
       AUTH_APP_PROVIDER_ISSUER_URL: issuer,
       AUTH_APP_PROVIDER_BACKEND_CLIENT_ID: clientId,
       AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: webClientId,

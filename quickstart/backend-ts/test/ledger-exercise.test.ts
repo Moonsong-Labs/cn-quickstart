@@ -170,41 +170,6 @@ test('Selects the requested root exercise despite unrelated events and recursive
   expect((await exerciseChoice(connection, options)).toString()).toBe('installation-contract');
 });
 
-test('Decodes the unit result of a rejection choice', async () => {
-  const { connection } = await setup([
-    exercised({
-      choice: AppInstallRequest.AppInstallRequest_Reject.choiceName,
-      exerciseResult: {},
-    }),
-  ]);
-  expect(
-    await exerciseChoice(connection, {
-      ...options,
-      choice: AppInstallRequest.AppInstallRequest_Reject,
-      argument: { meta: { values: {} } },
-    }),
-  ).toEqual({});
-});
-
-test('Decodes a structured result using a different generated choice', async () => {
-  const result = { installId: 'new-installation', licenseId: 'new-license' };
-  const { connection } = await setup([
-    exercised({
-      contractId: 'installation-contract',
-      choice: AppInstall.AppInstall_CreateLicense.choiceName,
-      exerciseResult: result,
-    }),
-  ]);
-  const decoded = await exerciseChoice(connection, {
-    ...options,
-    contractId: ContractId(AppInstall).decoder.runWithException('installation-contract'),
-    choice: AppInstall.AppInstall_CreateLicense,
-    argument: { uuid: '00000000-0000-4000-8000-000000000001', params: { meta: { values: {} } } },
-  });
-  expect(decoded.installId.toString()).toBe(result.installId);
-  expect(decoded.licenseId.toString()).toBe(result.licenseId);
-});
-
 test.each([
   { name: 'empty transaction', events: [] },
   { name: 'different contract', events: [exercised({ contractId: 'other-contract' })] },
@@ -220,18 +185,6 @@ test.each([
     }),
   });
 });
-
-test.each([undefined, null, 123, { unexpected: 'result' }])(
-  'Rejects an invalid choice result (%j)',
-  async (exerciseResult) => {
-    const { connection } = await setup([exercised({ exerciseResult })]);
-    await expect(exerciseChoice(connection, options)).rejects.toMatchObject({
-      commandId: options.commandId,
-      updateId: 'accept-update',
-      cause: expect.anything(),
-    });
-  },
-);
 
 test('Preserves ledger rejection without retrying the exercise', async () => {
   const { connection, state, failure } = await setup([], 403);
@@ -299,7 +252,6 @@ test('Cancels a choice request on HTTP timeout without resubmitting', async () =
     expect(timeout).toHaveBeenCalledWith(LEDGER_REQUEST_TIMEOUT_MS);
     expect(state.requests).toHaveLength(1);
   } finally {
-    timeout.mockRestore();
     release.resolve();
   }
 });

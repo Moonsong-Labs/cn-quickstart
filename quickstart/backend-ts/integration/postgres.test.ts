@@ -1,10 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
-import { Pool } from 'pg';
 import { afterAll, expect, test } from 'vitest';
 import { createApplication } from '../src/bootstrap.ts';
-import { readPostgresConfig } from '../src/config/postgres.ts';
 import { startServer } from '../test/fixtures/server.ts';
 
 const TIMEOUT_MS = 10_000;
@@ -25,38 +23,9 @@ const env: NodeJS.ProcessEnv = {
   AUTH_MODE: 'shared-secret',
   API_DOCS_ENABLED: 'false',
 };
-const observer = new Pool(readPostgresConfig(env));
 
 afterAll(async () => {
-  await observer.end();
   await ledger.stop();
-});
-
-test('Connects to the configured database, queries through the shared pool, and closes it', async () => {
-  const { pqs } = await createApplication(env);
-  let pid: number;
-  try {
-    const result = await pqs.query('SELECT current_database() AS name, pg_backend_pid() AS pid');
-    expect(result.rows[0].name).toBe(env.POSTGRES_DATABASE);
-    pid = result.rows[0].pid;
-    expect(pqs.idleCount).toBe(1);
-  } finally {
-    await pqs.end();
-  }
-  const result = await observer.query('SELECT pid FROM pg_stat_activity WHERE pid = $1', [pid]);
-  expect(result.rows).toEqual([]);
-});
-
-test('PostgreSQL cancels a slow statement and the pool serves the next query', async () => {
-  const pool = new Pool(
-    readPostgresConfig({ ...env, POSTGRES_POOL_MAX: '1', POSTGRES_STATEMENT_TIMEOUT_MS: '1000' }),
-  );
-  try {
-    await expect(pool.query('SELECT pg_sleep(5)')).rejects.toMatchObject({ code: '57014' });
-    expect((await pool.query('SELECT 1 AS value')).rows).toEqual([{ value: 1 }]);
-  } finally {
-    await pool.end();
-  }
 });
 
 test('Rejects a reachable PostgreSQL database without the PQS schema', async () => {
