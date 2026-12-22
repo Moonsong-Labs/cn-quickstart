@@ -113,108 +113,104 @@ function licenseApp(
 }
 
 test('Lists party-visible licenses and renewals with the API fields, ordering and deadline boundaries', async () => {
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-30T00:00:00Z'));
-  try {
-    const provider = 'provider::test';
-    const user = 'user::test';
-    const boundary = '2026-10-30T00:00:00Z';
-    const before = '2026-10-29T23:59:59.999999Z';
-    const after = '2026-10-30T00:00:00.000001Z';
-    const mainLicense = {
-      ...licensePayload(provider, user, '2'),
-      params: { meta: { values: { plan: 'standard' } } },
-    };
-    const exactRenewal = {
-      ...renewalPayload('exact', provider, user, '2'),
-      requestedAt: boundary,
-      settleBefore: boundary,
-    };
-    const { request, login, register } = licenseApp([
-      row('ten', { ...licensePayload(provider, user, '10'), expiresAt: after }),
-      row('main', mainLicense, 'future-renewal', {
-        ...renewalPayload('future', provider, user, '2'),
-        requestedAt: after,
-        settleBefore: after,
-      }),
-      row('main', mainLicense, 'exact-renewal', exactRenewal, 'allocation-cid'),
-      row('main', mainLicense, 'exact-renewal', exactRenewal, 'second-allocation-cid'),
-      row('main', mainLicense, 'past-renewal', {
-        ...renewalPayload('past', provider, user, '2'),
-        requestedAt: before,
-        settleBefore: before,
-      }),
-      row('other-customer', {
-        ...licensePayload(provider, 'another::test', '1'),
-        expiresAt: before,
-      }),
-      row('other-provider', licensePayload('another-provider::test', 'another::test', '1')),
-    ]);
-    const admin = await login('app-provider');
-    expect((await register(admin, 'customer', user)).status).toBe(201);
-    expect((await register(admin, 'outsider', 'outsider::test')).status).toBe(201);
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-30T00:00:00Z'));
+  const provider = 'provider::test';
+  const user = 'user::test';
+  const boundary = '2026-10-30T00:00:00Z';
+  const before = '2026-10-29T23:59:59.999999Z';
+  const after = '2026-10-30T00:00:00.000001Z';
+  const mainLicense = {
+    ...licensePayload(provider, user, '2'),
+    params: { meta: { values: { plan: 'standard' } } },
+  };
+  const exactRenewal = {
+    ...renewalPayload('exact', provider, user, '2'),
+    requestedAt: boundary,
+    settleBefore: boundary,
+  };
+  const { request, login, register } = licenseApp([
+    row('ten', { ...licensePayload(provider, user, '10'), expiresAt: after }),
+    row('main', mainLicense, 'future-renewal', {
+      ...renewalPayload('future', provider, user, '2'),
+      requestedAt: after,
+      settleBefore: after,
+    }),
+    row('main', mainLicense, 'exact-renewal', exactRenewal, 'allocation-cid'),
+    row('main', mainLicense, 'exact-renewal', exactRenewal, 'second-allocation-cid'),
+    row('main', mainLicense, 'past-renewal', {
+      ...renewalPayload('past', provider, user, '2'),
+      requestedAt: before,
+      settleBefore: before,
+    }),
+    row('other-customer', {
+      ...licensePayload(provider, 'another::test', '1'),
+      expiresAt: before,
+    }),
+    row('other-provider', licensePayload('another-provider::test', 'another::test', '1')),
+  ]);
+  const admin = await login('app-provider');
+  expect((await register(admin, 'customer', user)).status).toBe(201);
+  expect((await register(admin, 'outsider', 'outsider::test')).status).toBe(201);
 
-    const response = await request('/licenses', { headers: { cookie: admin } });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    const licenses = (await response.json()) as {
-      contractId: string;
-      isExpired: boolean;
-      renewalRequests: unknown[];
-    }[];
-    expect(
-      licenses.map(({ contractId, isExpired }: { contractId: string; isExpired: boolean }) => [
-        contractId,
-        isExpired,
-      ]),
-    ).toEqual([
-      ['other-customer', true],
-      ['main', true],
-      ['ten', false],
-    ]);
-    const main = licenses[1];
-    expect(main).toMatchObject({
-      contractId: 'main',
-      provider,
-      user,
-      uuid: mainLicense.uuid,
-      licenseNum: 2,
-      expiresAt: boundary,
-      params: { meta: { data: { plan: 'standard' } } },
-      renewalRequests: [
-        { contractId: 'past-renewal', settleDeadlinePassed: true },
-        { contractId: 'exact-renewal', settleDeadlinePassed: true },
-        { contractId: 'exact-renewal', allocationCid: 'second-allocation-cid' },
-        { contractId: 'future-renewal', settleDeadlinePassed: false },
-      ],
-    });
-    expect(main.renewalRequests[0]).not.toHaveProperty('allocationCid');
-    expect(main.renewalRequests[1] as unknown).toEqual({
-      contractId: 'exact-renewal',
-      provider,
-      user,
-      uuid: mainLicense.uuid,
-      licenseNum: 2,
-      licenseFeeAmount: 12.34,
-      licenseFeeInstrument: 'test-token',
-      licenseExtensionDuration: '1 days',
-      requestedAt: boundary,
-      settleBefore: boundary,
-      description: 'Renewal test',
-      requestId: 'exact',
-      settleDeadlinePassed: true,
-      allocationCid: 'allocation-cid',
-    });
-    expect(licenses[2].renewalRequests).toEqual([]);
+  const response = await request('/licenses', { headers: { cookie: admin } });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  const licenses = (await response.json()) as {
+    contractId: string;
+    isExpired: boolean;
+    renewalRequests: unknown[];
+  }[];
+  expect(
+    licenses.map(({ contractId, isExpired }: { contractId: string; isExpired: boolean }) => [
+      contractId,
+      isExpired,
+    ]),
+  ).toEqual([
+    ['other-customer', true],
+    ['main', true],
+    ['ten', false],
+  ]);
+  const main = licenses[1];
+  expect(main).toMatchObject({
+    contractId: 'main',
+    provider,
+    user,
+    uuid: mainLicense.uuid,
+    licenseNum: 2,
+    expiresAt: boundary,
+    params: { meta: { data: { plan: 'standard' } } },
+    renewalRequests: [
+      { contractId: 'past-renewal', settleDeadlinePassed: true },
+      { contractId: 'exact-renewal', settleDeadlinePassed: true },
+      { contractId: 'exact-renewal', allocationCid: 'second-allocation-cid' },
+      { contractId: 'future-renewal', settleDeadlinePassed: false },
+    ],
+  });
+  expect(main.renewalRequests[0]).not.toHaveProperty('allocationCid');
+  expect(main.renewalRequests[1] as unknown).toEqual({
+    contractId: 'exact-renewal',
+    provider,
+    user,
+    uuid: mainLicense.uuid,
+    licenseNum: 2,
+    licenseFeeAmount: 12.34,
+    licenseFeeInstrument: 'test-token',
+    licenseExtensionDuration: '1 days',
+    requestedAt: boundary,
+    settleBefore: boundary,
+    description: 'Renewal test',
+    requestId: 'exact',
+    settleDeadlinePassed: true,
+    allocationCid: 'allocation-cid',
+  });
+  expect(licenses[2].renewalRequests).toEqual([]);
 
-    const customer = await request('/licenses', { headers: { cookie: await login('customer') } });
-    expect(customer.status).toBe(200);
-    expect(await customer.json()).toEqual(licenses.slice(1));
-    const outsider = await request('/licenses', { headers: { cookie: await login('outsider') } });
-    expect(outsider.status).toBe(200);
-    expect(await outsider.json()).toEqual([]);
-  } finally {
-    clock.mockRestore();
-  }
+  const customer = await request('/licenses', { headers: { cookie: await login('customer') } });
+  expect(customer.status).toBe(200);
+  expect(await customer.json()).toEqual(licenses.slice(1));
+  const outsider = await request('/licenses', { headers: { cookie: await login('outsider') } });
+  expect(outsider.status).toBe(200);
+  expect(await outsider.json()).toEqual([]);
 });
 
 test('Preserves a renewal fee as a JSON number on the wire', async () => {
@@ -482,14 +478,10 @@ test('Requests a renewal as AppProvider with the exact fee, deadlines and comman
     clock.mockReturnValue(Date.parse('2026-12-03T12:00:05.125Z'));
     return 'registry::test';
   });
-  try {
-    const response = await renew(cookie);
-    expect(response.status).toBe(201);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.text()).toBe('');
-  } finally {
-    clock.mockRestore();
-  }
+  const response = await renew(cookie);
+  expect(response.status).toBe(201);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.text()).toBe('');
   expect(getRegistryAdminId).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith(
@@ -603,17 +595,13 @@ test('Logs why the Registry failed without publishing it or its cause', async ()
     new TokenRegistryError(message, { cause: new Error('Sensitive registry details') }),
   );
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const response = await renew(await login('app-provider'));
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-    expect(log.mock.calls).toEqual([
-      ['Processing license renewal failed', { errorName: 'TokenRegistryError', message }],
-    ]);
-    expect(post).not.toHaveBeenCalled();
-  } finally {
-    log.mockRestore();
-  }
+  const response = await renew(await login('app-provider'));
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+  expect(log.mock.calls).toEqual([
+    ['Processing license renewal failed', { errorName: 'TokenRegistryError', message }],
+  ]);
+  expect(post).not.toHaveBeenCalled();
 });
 
 const withdrawContractId = 'allocation-request-to-withdraw';

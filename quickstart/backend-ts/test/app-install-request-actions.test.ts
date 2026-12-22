@@ -348,21 +348,17 @@ test.each([
     ledgerResult.mockRejectedValueOnce(failure);
     const provider = await login('app-provider');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const response = await accept(app, provider);
-      expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-      expect(submissions).toHaveLength(1);
-      expect(log).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalledWith('Processing installation action failed', {
-        errorName: 'LedgerApiError',
-        commandId,
-        updateId: undefined,
-        ...expectedFields,
-      });
-    } finally {
-      log.mockRestore();
-    }
+    const response = await accept(app, provider);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+    expect(submissions).toHaveLength(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('Processing installation action failed', {
+      errorName: 'LedgerApiError',
+      commandId,
+      updateId: undefined,
+      ...expectedFields,
+    });
   },
 );
 
@@ -378,19 +374,15 @@ test('Logs the command and update IDs when the confirmed acceptance result canno
   );
   const provider = await login('app-provider');
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const response = await accept(app, provider);
+  const response = await accept(app, provider);
 
-    expect(log).toHaveBeenCalledWith('Processing installation action failed', {
-      errorName: 'LedgerApiError',
-      commandId,
-      updateId: ledgerResponse.transaction.updateId,
-    });
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-  } finally {
-    log.mockRestore();
-  }
+  expect(log).toHaveBeenCalledWith('Processing installation action failed', {
+    errorName: 'LedgerApiError',
+    commandId,
+    updateId: ledgerResponse.transaction.updateId,
+  });
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
 });
 
 test.each([

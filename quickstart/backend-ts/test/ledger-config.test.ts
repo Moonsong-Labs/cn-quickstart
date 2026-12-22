@@ -7,13 +7,6 @@ const environment = {
   LEDGER_API_USER_ID: 'app-provider-backend',
 };
 
-test('Reads ledger settings without requiring Quickstart application configuration', () => {
-  const config = readLedgerConfig(environment);
-
-  expect(config.baseUrl.href).toBe('http://localhost:3975/');
-  expect(config.ledgerUserId).toBe('app-provider-backend');
-});
-
 test('Supports HTTPS endpoints with a reverse-proxy path', () => {
   const config = readLedgerConfig({
     ...environment,

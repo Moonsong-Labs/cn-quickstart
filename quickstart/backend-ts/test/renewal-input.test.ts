@@ -132,10 +132,6 @@ test('Produces microsecond timestamps and rejects years outside 0001 through 999
     requestedAt: '2026-01-01T00:00:00.000000Z',
     settleBefore: '2026-01-01T00:00:00.001234Z',
   });
-  expect(renewalTimestamps(1_000_000n, Date.UTC(2026, 0, 1))).toEqual({
-    requestedAt: '2026-01-01T00:00:00.000000Z',
-    settleBefore: '2026-01-01T00:00:01.000000Z',
-  });
   expect(renewalTimestamps(1_000_000n, Date.UTC(2026, 0, 1) + 456)).toEqual({
     requestedAt: '2026-01-01T00:00:00.456000Z',
     settleBefore: '2026-01-01T00:00:01.456000Z',

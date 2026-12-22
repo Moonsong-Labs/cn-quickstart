@@ -252,7 +252,6 @@ test('Cancels a choice request on HTTP timeout without resubmitting', async () =
     expect(timeout).toHaveBeenCalledWith(LEDGER_REQUEST_TIMEOUT_MS);
     expect(state.requests).toHaveLength(1);
   } finally {
-    timeout.mockRestore();
     release.resolve();
   }
 });
