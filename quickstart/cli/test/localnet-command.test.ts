@@ -5,10 +5,8 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { runLocalnet } from '../src/commands/localnet.ts';
-import type { CommandContext } from '../src/lib/context.ts';
-import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
-import { type Call, fakeRunner } from './runner.ts';
+import { type Call, fakeRunner, testContext } from './runner.ts';
 
 /**
  * Checkout with `envLocal` as `.env.local` (none when omitted), a recording runner, and a context
@@ -18,15 +16,7 @@ async function setup(envLocal?: string, env: Record<string, string> = {}) {
   /** Checkout with a warm LocalNet cache. */
   const dir = await tempProject(envLocal);
   const fake = fakeRunner();
-  const context: CommandContext = {
-    io: scriptedIo([]).io,
-    env,
-    cwd: dir,
-    cliDir: dir,
-    dryRun: false,
-    project: dir,
-    runner: fake.runner,
-  };
+  const context = testContext(dir, { env, runner: fake.runner });
   return { dir, fake, context };
 }
 

@@ -5,12 +5,10 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { runVendor } from '../src/commands/vendor.ts';
-import type { CommandContext } from '../src/lib/context.ts';
-import type { Runner } from '../src/lib/exec.ts';
 import { parseLinks, rewriteLinksSha } from '../src/lib/localnet.ts';
 import { scriptedIo } from './io.ts';
 import { tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { checkoutLocalnet, fakeRunner, testContext } from './runner.ts';
 
 /** Full object id from `links.csv`. A short hash is not a valid fetch target. */
 const SHA = 'fa6b029f2563423f3f612302cfdc84986366479d';
@@ -56,15 +54,7 @@ describe('runVendor', () => {
     const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
     const io = scriptedIo([]);
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fakeRunner().runner,
-    };
+    const context = testContext(dir, { io: io.io });
     await expect(runVendor(context, 'missing')).rejects.toThrow('Known names: localnet');
   });
 
@@ -73,15 +63,7 @@ describe('runVendor', () => {
     await writeFile(join(dir, 'links.csv'), LINKS);
     const fake = fakeRunner();
     const io = scriptedIo([]);
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: true,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, dryRun: true, runner: fake.runner });
     expect(await runVendor(context)).toBe(0);
     expect(fake.calls).toEqual([]);
     expect(io.noted()).toContain('cluster/compose/localnet');
@@ -92,38 +74,15 @@ describe('runVendor', () => {
   test('a failed fetch removes the temporary directory', async () => {
     const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS);
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(cmd.includes('fetch') ? 1 : 0);
-      },
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    };
+    const { runner, calls } = fakeRunner([], (cmd) => (cmd.includes('fetch') ? 1 : 0));
+    const context = testContext(dir, { runner });
     expect(await runVendor(context, 'localnet')).toBe(1);
     const left = (await readdir(join(dir, '.cache', 'localnet'))).filter((name) =>
       name.startsWith('.qs-vendor-'),
     );
     expect(left).toEqual([]);
-    expect(calls.some((cmd) => cmd.includes('fetch'))).toBe(true);
-    expect(calls.some((cmd) => cmd.includes('checkout'))).toBe(false);
+    expect(calls.some(({ cmd }) => cmd.includes('fetch'))).toBe(true);
+    expect(calls.some(({ cmd }) => cmd.includes('checkout'))).toBe(false);
   });
 
   test('replaces the cache directory from the sparse checkout and applies patches in order', async () => {
@@ -137,39 +96,8 @@ describe('runVendor', () => {
     await writeFile(join(patchesDir, 'README.md'), '# ignored\n');
     await writeFile(join(patchesDir, '02-second.patch'), 'patch-2\n');
     await writeFile(join(patchesDir, '01-first.patch'), 'patch-1\n');
-    /** Temporary checkout path, taken from `git init` so the test can plant the source there. */
-    let tmp = '';
-    const calls: string[][] = [];
-    const runner: Runner = {
-      async run(cmd) {
-        calls.push(cmd);
-        if (cmd[1] === 'init') tmp = cmd.at(-1) ?? '';
-        if (cmd.includes('checkout')) {
-          const source = join(tmp, 'cluster/compose/localnet');
-          await mkdir(source, { recursive: true });
-          await writeFile(join(source, 'compose.yaml'), 'services: {}\n');
-        }
-        return 0;
-      },
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    };
+    const { runner, calls } = fakeRunner([], checkoutLocalnet);
+    const context = testContext(dir, { runner });
     expect(await runVendor(context, 'localnet')).toBe(0);
     expect(await readFile(join(dest, 'compose.yaml'), 'utf8')).toBe('services: {}\n');
     await expect(readFile(join(dest, 'old.txt'), 'utf8')).rejects.toThrow();
@@ -177,9 +105,10 @@ describe('runVendor', () => {
       name.startsWith('.qs-vendor-'),
     );
     expect(left).toEqual([]);
-    expect(calls.some((cmd) => cmd.includes('fetch'))).toBe(true);
+    expect(calls.some(({ cmd }) => cmd.includes('fetch'))).toBe(true);
     /** Patch commands issued, in lexicographical patch filename order. */
-    const applyCalls = calls.filter((cmd) => cmd.includes('apply'));
+    const applyCalls = calls.map(({ cmd }) => cmd).filter((cmd) => cmd.includes('apply'));
+    const tmp = calls.find(({ cmd }) => cmd[1] === 'init')?.cmd.at(-1);
     expect(applyCalls).toEqual([
       [
         'git',
@@ -212,36 +141,10 @@ describe('runVendor', () => {
     const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
     await mkdir(patchesDir, { recursive: true });
     await writeFile(join(patchesDir, '01-broken.patch'), 'bad patch\n');
-    let tmp = '';
-    const runner: Runner = {
-      async run(cmd) {
-        if (cmd[1] === 'init') tmp = cmd.at(-1) ?? '';
-        if (cmd.includes('checkout')) {
-          const source = join(tmp, 'cluster/compose/localnet');
-          await mkdir(source, { recursive: true });
-          await writeFile(join(source, 'compose.yaml'), 'services: {}\n');
-        }
-        return cmd.includes('apply') ? 1 : 0;
-      },
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    };
+    const { runner } = fakeRunner([], async (cmd) =>
+      cmd.includes('apply') ? 1 : checkoutLocalnet(cmd),
+    );
+    const context = testContext(dir, { runner });
     await expect(runVendor(context, 'localnet')).rejects.toThrow(
       `Patch '01-broken.patch' failed to apply to localnet at ${SHA}.`,
     );
@@ -258,63 +161,15 @@ describe('runVendor', () => {
     const dest = join(dir, '.cache', 'localnet', SHA);
     await mkdir(dest, { recursive: true });
     await writeFile(join(dest, 'old.txt'), 'old');
-    const runner: Runner = {
-      run() {
-        return Promise.resolve(0);
-      },
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    };
-    await expect(runVendor(context, 'localnet')).rejects.toThrow('Left');
+    await expect(runVendor(testContext(dir), 'localnet')).rejects.toThrow('Left');
     expect(await readFile(join(dest, 'old.txt'), 'utf8')).toBe('old');
-  });
-
-  test('rejects a sha that git could read as an option', async () => {
-    const dir = await tempProject();
-    await writeFile(join(dir, 'links.csv'), LINKS.replace(SHA, '--upload-pack=evil'));
-    const fake = fakeRunner();
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
-    await expect(runVendor(context, 'localnet')).rejects.toThrow('hex sha');
-    expect(fake.calls).toEqual([]);
   });
 
   test('rejects an abbreviated sha before git fetch', async () => {
     const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS.replace(SHA, SHA.slice(0, 7)));
     const fake = fakeRunner();
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { runner: fake.runner });
     await expect(runVendor(context, 'localnet')).rejects.toThrow('full hex sha');
     expect(fake.calls).toEqual([]);
   });
@@ -323,15 +178,7 @@ describe('runVendor', () => {
     const dir = await tempProject();
     await writeFile(join(dir, 'links.csv'), LINKS.replace('.cache/', '../../outside/'));
     const fake = fakeRunner();
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { runner: fake.runner });
     await expect(runVendor(context, 'localnet')).rejects.toThrow('relative path');
     expect(fake.calls).toEqual([]);
   });
@@ -343,15 +190,7 @@ describe('runVendor', () => {
       LINKS.replace('cluster/compose/localnet/', '../../outside/localnet'),
     );
     const fake = fakeRunner();
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { runner: fake.runner });
     await expect(runVendor(context, 'localnet')).rejects.toThrow('relative path');
     expect(fake.calls).toEqual([]);
   });

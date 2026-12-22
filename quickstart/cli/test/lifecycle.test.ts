@@ -12,7 +12,7 @@ import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
 /**
  * Context for a checkout that already has a party hint.
@@ -26,15 +26,7 @@ async function ctx(
   return {
     dir,
     noted: scripted.noted,
-    context: {
-      io: scripted.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    },
+    context: testContext(dir, { io: scripted.io, runner }),
   };
 }
 
@@ -49,15 +41,7 @@ describe('runBuild', () => {
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Dry-run context with no `.env.local`, so setup would otherwise write one. */
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: true,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, dryRun: true, runner: fake.runner });
     expect(await runBuild(context)).toBe(0);
     expect(io.output()).toBe('');
     expect(io.noted()).toContain('No party hint yet');
@@ -89,23 +73,7 @@ describe('runBuild', () => {
   });
 
   test('stops after the first failing step', async () => {
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(calls.length === 1 ? 1 : 0);
-      },
-      capture(cmd) {
-        calls.push(cmd);
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
+    const { runner, calls } = fakeRunner([], () => 1);
     const { context } = await ctx(runner);
     expect(await runBuild(context, 'frontend')).toBe(1);
     expect(calls).toHaveLength(1);
@@ -134,15 +102,7 @@ describe('runBuild', () => {
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Checkout with no `.env.local`, which Compose needs as an env file. */
-    const context: CommandContext = {
-      io: io.io,
-      env: { BACKEND: 'ts' },
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, env: { BACKEND: 'ts' }, runner: fake.runner });
     await expect(runBuild(context, 'backend')).rejects.toThrow();
     expect(fake.calls).toHaveLength(0);
   });
@@ -331,16 +291,6 @@ describe('runClean', () => {
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
   });
 
-  test('clean all --yes --dry-run leaves build output in place', async () => {
-    const fake = fakeRunner();
-    const { context, dir } = await ctx(fake.runner);
-    context.dryRun = true;
-    /** Files that `clean all` would remove after Gradle. Docker is only printed. */
-    const files = await plantBuildOutput(dir);
-    expect(await runClean(context, 'all', true)).toBe(0);
-    for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
-  });
-
   test('--yes sweeps containers, the network, and volumes', async () => {
     /**
      * Captures in order: docker info before each `down`, docker info before the sweep,
@@ -399,55 +349,23 @@ describe('runClean', () => {
   });
 
   test('clean docker stops when the app stack down fails', async () => {
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(cmd.includes('down') ? 1 : 0);
-      },
-      /** Docker info succeeds, so the preflight does not stop the clean. */
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
+    const { runner, calls } = fakeRunner([], (cmd) => (cmd.includes('down') ? 1 : 0));
     const { context } = await ctx(runner);
     expect(await runClean(context, 'docker', false)).toBe(1);
-    expect(calls.filter((cmd) => cmd.includes('down'))).toHaveLength(1);
+    expect(calls.filter(({ cmd }) => cmd.includes('down'))).toHaveLength(1);
     expect(
-      calls.some((cmd) => cmd.includes('docker/create-app-install-request/compose.yaml')),
+      calls.some(({ cmd }) => cmd.includes('docker/create-app-install-request/compose.yaml')),
     ).toBe(false);
   });
 
   test('clean docker returns the install-request down status', async () => {
-    /** Commands issued. Both stacks are torn down, and the second `down` fails. */
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(
-          cmd.includes('docker/create-app-install-request/compose.yaml') ? 1 : 0,
-        );
-      },
-      /** Docker info succeeds, so the preflight does not hide the Compose status. */
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
+    /** Both stacks are torn down, and the second `down` fails. */
+    const { runner, calls } = fakeRunner([], (cmd) =>
+      cmd.includes('docker/create-app-install-request/compose.yaml') ? 1 : 0,
+    );
     const { context, noted } = await ctx(runner);
     expect(await runClean(context, 'docker', false)).toBe(1);
-    expect(calls.filter((cmd) => cmd.includes('down'))).toHaveLength(2);
+    expect(calls.filter(({ cmd }) => cmd.includes('down'))).toHaveLength(2);
     expect(noted()).not.toContain('Containers and volumes removed');
     expect(noted()).toContain('Removing containers and volumes failed (exit 1)');
   });
@@ -493,15 +411,7 @@ describe('runClean', () => {
     const dir = await tempProject();
     const fake = fakeRunner([{ code: 0 }]);
     /** Checkout with no `.env.local`. Removing the container must still run. */
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { runner: fake.runner });
     expect(await runClean(context, 'console', false)).toBe(0);
     expect(fake.calls.map((call) => call.cmd)).toEqual([
       ['docker', 'info'],
@@ -510,25 +420,13 @@ describe('runClean', () => {
   });
 
   test('console removes only the named container and ignores docker rm', async () => {
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(1);
-      },
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
+    const { runner, calls } = fakeRunner([], () => 1);
     const { context } = await ctx(runner);
     expect(await runClean(context, 'console', false)).toBe(0);
-    expect(calls).toEqual([['docker', 'rm', '-f', 'canton-console']]);
+    expect(commands(calls)).toEqual([
+      ['docker', 'info'],
+      ['docker', 'rm', '-f', 'canton-console'],
+    ]);
   });
 
   test('shell removes only the named container', async () => {

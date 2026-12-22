@@ -10,7 +10,7 @@ import type { CommandContext } from '../src/lib/context.ts';
 import { readSdkLine } from '../src/lib/dpm.ts';
 import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
 /** Full commit SHA returned by stubbed `git ls-remote` for a bumped Splice release tag. */
 const BUMPED_SHA = 'de3724016885ba7c88cb8bf8b94c47682386b5f5';
@@ -56,17 +56,11 @@ function fetchVersions(version: string, yaml = 'sdk-version: 3.5.2\n') {
  * `overrides` replace only the fields a test varies.
  */
 function syncCtx(dir: string, overrides: Partial<CommandContext> = {}): CommandContext {
-  return {
-    io: scriptedIo([]).io,
-    env: {},
-    cwd: dir,
-    cliDir: dir,
-    dryRun: false,
-    project: dir,
+  return testContext(dir, {
     runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
     fetch: fetchVersions('0.9.3'),
     ...overrides,
-  };
+  });
 }
 
 describe('readSdkLine', () => {

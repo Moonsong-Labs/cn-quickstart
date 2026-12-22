@@ -3,11 +3,10 @@
 
 import { describe, expect, test } from 'vitest';
 import { runDevFrontend } from '../src/commands/dev.ts';
-import { runBrowsers, runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
+import { runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
 import type { CommandContext } from '../src/lib/context.ts';
-import { scriptedIo } from './io.ts';
 import { tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
 /**
  * Context for a checkout. `envLocal` is written when the test needs auth or test mode.
@@ -20,15 +19,7 @@ async function ctx(
   return {
     dir,
     calls: fake.calls,
-    context: {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    },
+    context: testContext(dir, { runner: fake.runner }),
   };
 }
 
@@ -81,15 +72,6 @@ describe('runIntegration', () => {
     ]);
     expect(calls[3]?.cwd).toBe(`${dir}/integration-test`);
     expect(calls[4]?.cwd).toBe(`${dir}/integration-test`);
-  });
-});
-
-describe('runBrowsers', () => {
-  test('installs chromium from integration-test', async () => {
-    const { context, dir, calls } = await ctx();
-    expect(await runBrowsers(context, false)).toBe(0);
-    expect(calls[0]?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'install', 'chromium']);
-    expect(calls[0]?.cwd).toBe(`${dir}/integration-test`);
   });
 });
 

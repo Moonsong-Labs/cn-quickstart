@@ -10,7 +10,7 @@ import { dpmExecutable } from '../src/lib/dpm.ts';
 import { type Runner, realRunner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
-import { type Call, fakeRunner } from './runner.ts';
+import { type Call, fakeRunner, testContext } from './runner.ts';
 
 /** `dpm version -o json` listing one active, installed SDK. */
 function installedJson(version: string): { stdout: string } {
@@ -42,15 +42,7 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
   return {
     noted: io.noted,
     calls,
-    context: {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    },
+    context: testContext(dir, { io: io.io, runner }),
   };
 }
 
@@ -324,15 +316,7 @@ describe('runDoctor', () => {
       },
     };
     expect(
-      await runDoctor({
-        io: io.io,
-        env: { DPM_PATH: dpmPath },
-        cwd: dir,
-        cliDir: dir,
-        dryRun: false,
-        project: dir,
-        runner,
-      }),
+      await runDoctor(testContext(dir, { io: io.io, env: { DPM_PATH: dpmPath }, runner })),
     ).toBe(0);
     expect(io.noted()).toContain('! Daml SDK');
     expect(io.noted()).toContain('! dpm CLI');

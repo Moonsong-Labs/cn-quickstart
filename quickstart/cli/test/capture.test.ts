@@ -5,10 +5,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { logFileFor, parseEvent, runCapture } from '../src/commands/capture.ts';
-import type { CommandContext } from '../src/lib/context.ts';
 import { scriptedIo } from './io.ts';
 import { tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
 describe('parseEvent', () => {
   test('keeps the action text after the name', () => {
@@ -37,19 +36,12 @@ describe('runCapture', () => {
     await writeFile(join(dir, 'logs', 'keep.txt'), 'gone');
     const fake = fakeRunner(
       [{ code: 0 }, { stdout: '{"quickstart_default":{}}' }, { code: 1 }],
+      undefined,
       ['not an event', 'abc 1700000000 canton start', 'def 1700000001 nginx die'],
     );
     const io = scriptedIo([]);
     /** Context whose network name is the default `quickstart`. */
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, runner: fake.runner });
     expect(await runCapture(context)).toBe(0);
     expect(io.output()).toBe('2023-11-14T22:13:20 canton start\n>> canton\n');
     expect(await readFile(join(dir, 'logs', 'compose.log'), 'utf8')).toBe(io.output());
@@ -64,15 +56,7 @@ describe('runCapture', () => {
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Dry-run context. `.env.local` is absent and must stay unneeded. */
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: true,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, dryRun: true, runner: fake.runner });
     expect(await runCapture(context)).toBe(0);
     expect(io.noted()).toContain('docker events');
     await expect(readFile(join(dir, 'logs', 'compose.log'), 'utf8')).rejects.toThrow();
@@ -89,15 +73,7 @@ describe('runCapture', () => {
       return lines(cmd, opts);
     };
     const io = scriptedIo([]);
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, runner: fake.runner });
     expect(await runCapture(context)).toBe(130);
   });
 });

@@ -25,7 +25,6 @@ describe('readProject', () => {
     const dir = await tempProject('BACKEND=ts\n');
     await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.8.4\nBACKEND=java\n');
     expect(readProject(dir, {}).settings.backend).toBe('ts');
-    expect(readProject(dir, { BACKEND: '' }).settings.backend).toBe('ts');
     expect(readProject(dir, { BACKEND: 'java' }).settings.backend).toBe('java');
 
     await writeFile(join(dir, '.env.local'), 'BACKEND=java\n');

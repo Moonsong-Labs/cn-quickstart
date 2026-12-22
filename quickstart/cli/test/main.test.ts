@@ -22,11 +22,12 @@ describe('runCli', () => {
     expect(io.output()).toBe('');
   });
 
-  test('--help lists setup', async () => {
+  test('--help lists the commands', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--help'], io.io)).toBe(0);
-    expect(io.output()).toContain('setup');
-    expect(io.output()).toContain('doctor');
+    for (const name of ['setup', 'doctor', 'console', 'shell', 'demo', 'versions', 'vendor']) {
+      expect(io.output()).toContain(name);
+    }
     expect(io.output()).toContain('Configure auth, party hint, and test mode');
   });
 
@@ -171,16 +172,6 @@ describe('runCli', () => {
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
       'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-dana-1\nTEST_MODE=off\n',
     );
-  });
-
-  test('--help lists console, shell, demo, versions, and vendor', async () => {
-    const io = scriptedIo([]);
-    expect(await runCli(['--help'], io.io)).toBe(0);
-    expect(io.output()).toContain('console');
-    expect(io.output()).toContain('shell');
-    expect(io.output()).toContain('demo');
-    expect(io.output()).toContain('versions');
-    expect(io.output()).toContain('vendor');
   });
 
   test('logs --capture rejects -f and service names', async () => {
