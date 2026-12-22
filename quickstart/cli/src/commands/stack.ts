@@ -25,7 +25,7 @@ import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside, bad, paint } from '../lib/style.ts';
 import { runBuild } from './build.ts';
-import { runCapture, saveLogs } from './capture.ts';
+import { runCapture, runOpenLogs, saveLogs } from './capture.ts';
 import { openTargetUrl } from './open.ts';
 
 /**
@@ -142,7 +142,7 @@ function noteBackend(ctx: CommandContext, project: Project): void {
  * Prints the selected backend, then fails before building when the existing backend container
  * is the other backend.
  * Saves the container logs to `logs/` once the start ends, so a failed start can be read.
- * Prints the two UIs and the logs command when the start succeeds.
+ * Prints the two UIs and the logs commands when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
   const selected = projectFromContext(ctx);
@@ -163,7 +163,7 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
   if (status !== 0) return status;
   ctx.io.note(`${aside(`App UI     ${openTargetUrl('app')}`)}\n`);
   ctx.io.note(`${aside(`App user   ${openTargetUrl('app-user-wallet')}`)}\n`);
-  ctx.io.note(`${aside('Logs       qs logs -f')}\n`);
+  ctx.io.note(`${aside('Logs       qs logs -f, or qs logs --open for lnav')}\n`);
   return 0;
 }
 
@@ -497,7 +497,7 @@ async function idList(ctx: CommandContext, cwd: string, cmd: string[]): Promise<
 
 /**
  * Register the stack commands: start, stop, restart, status, logs, compose, and clean.
- * `logs --capture` writes to `logs/` instead of printing. `clean console` and `clean shell` remove one container.
+ * `logs --capture` and `logs --open` write to `logs/` instead of printing. `clean console` and `clean shell` remove one container.
  */
 export function registerStack(program: Command, deps: CommandDeps): void {
   /** A subcommand that already has the shared flags. */
@@ -538,20 +538,25 @@ export function registerStack(program: Command, deps: CommandDeps): void {
     .description('Show service logs')
     .option('-f, --follow', 'Keep streaming logs')
     .option('--capture', 'Copy the logs of every container to logs/ and exit')
+    .option('--open', 'Open the logs in lnav, and keep logs/ up to date until it exits')
     .argument('[services...]', 'Services to show. Omit to show all of them')
     .action(async (services: string[], _local: unknown, command: Command) => {
       const follow = command.opts<{ follow?: boolean }>().follow === true;
-      const capture = command.opts<{ capture?: boolean }>().capture === true;
-      if (capture && (follow || services.length > 0)) {
+      const { capture = false, open = false } = command.opts<{
+        capture?: boolean;
+        open?: boolean;
+      }>();
+      if ((capture || open) && (follow || services.length > 0 || (capture && open))) {
         throw new CommanderError(
           2,
           'qs.usage',
-          '--capture cannot be combined with -f or service names.',
+          '--capture and --open cannot be combined with each other, -f or service names.',
         );
       }
-      await deps.run(command, (ctx) =>
-        capture ? runCapture(ctx) : runLogs(ctx, follow, services),
-      );
+      await deps.run(command, (ctx) => {
+        if (open) return runOpenLogs(ctx);
+        return capture ? runCapture(ctx) : runLogs(ctx, follow, services);
+      });
     });
 
   sub('compose')

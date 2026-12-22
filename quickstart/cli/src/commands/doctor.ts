@@ -16,6 +16,7 @@ import {
 import { dpmExecutable } from '../lib/dpm.ts';
 import { type Captured, PROBE_TIMEOUT_MS } from '../lib/exec.ts';
 import { isMissing } from '../lib/fs.ts';
+import { checkLnav, LNAV_DOWNLOADS } from '../lib/lnav.ts';
 import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { type Project, readProject } from '../lib/project.ts';
@@ -156,6 +157,7 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
   checks.push(await dpmSdkCheck(ctx, dir));
   checks.push(await dpmCliCheck(ctx));
   checks.push(await javaCheck(ctx));
+  checks.push(await lnavCheck(ctx));
 
   for (const check of checks) report(ctx, check);
   return checks.some((check) => check.kind === 'bad') ? 1 : 0;
@@ -362,6 +364,16 @@ async function javaCheck(ctx: CommandContext): Promise<Check> {
     };
   }
   return { kind: 'ok', name: 'JDK', detail: String(major) };
+}
+
+/** Advisory lnav check. Only `qs logs --open` needs it, so a missing or old lnav is a warning. */
+async function lnavCheck(ctx: CommandContext): Promise<Check> {
+  const name = 'lnav';
+  const result = await probe(ctx, name, ['lnav', '-V']);
+  const { version, problem } =
+    'kind' in result ? { version: '', problem: result.detail } : checkLnav(result.stdout);
+  if (problem === undefined) return { kind: 'ok', name, detail: version };
+  return { kind: 'warn', name, detail: `${problem}. qs logs --open needs it: ${LNAV_DOWNLOADS}` };
 }
 
 /**

@@ -111,6 +111,21 @@ describe('realRunner run', () => {
   });
 });
 
+describe('realRunner lines', () => {
+  test('ends the child and the iteration when the signal aborts', async () => {
+    const ending = new AbortController();
+    const seen: string[] = [];
+    for await (const line of realRunner().lines(['sh', '-c', 'echo first; exec sleep 60'], {
+      cwd: '/',
+      signal: ending.signal,
+    })) {
+      seen.push(line);
+      setTimeout(() => ending.abort(), 10);
+    }
+    expect(seen).toEqual(['first']);
+  });
+});
+
 describe('realRunner background', () => {
   test('appends the child output after the text already in the file', async () => {
     const dir = await tempDir();
@@ -132,6 +147,18 @@ describe('realRunner background', () => {
     });
     child.stop();
     expect(await child.exited).toBe(143);
+  });
+
+  test('gives the child its own process group, so Ctrl-C does not reach it', async () => {
+    const dir = await tempDir();
+    const output = join(dir, 'out.log');
+    const child = await realRunner().background(['sh', '-c', 'ps -o pgid= -p $$; echo $$'], {
+      cwd: dir,
+      output,
+    });
+    await child.exited;
+    const [group, pid] = (await readFile(output, 'utf8')).trim().split(/\s+/);
+    expect(group).toBe(pid);
   });
 
   test('rejects when the child cannot start', async () => {

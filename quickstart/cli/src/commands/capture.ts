@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: 0BSD
 
 import { mkdir, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants } from 'node:os';
+import { join, relative } from 'node:path';
 import { composeProjectName } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
-import { type BackgroundChild, definedEnv } from '../lib/exec.ts';
+import { type BackgroundChild, definedEnv, formatCommand } from '../lib/exec.ts';
+import { isMissing } from '../lib/fs.ts';
+import { checkLnav, LNAV_DOWNLOADS } from '../lib/lnav.ts';
 import { type Project, projectFromContext } from '../lib/project.ts';
-import { aside, bad } from '../lib/style.ts';
+import { aside, bad, paint } from '../lib/style.ts';
 
 /** Containers that log JSON in Canton's format, except with the Java backend. */
 const JSON_LOGS = /^(canton|splice|backend-service|pqs-.+)$/;
@@ -18,6 +21,13 @@ const PROJECT_LABEL = 'com.docker.compose.project';
 
 /** A container of the stack, running or stopped. */
 type Container = { id: string; name: string };
+
+/** A container event from `docker events`. */
+type ContainerEvent = Container & {
+  /** Unix time in seconds with a fraction, in the form `docker logs --since` takes. */
+  time: string;
+  action: string;
+};
 
 /**
  * File name for a container's log. JSON logs get `.clog`, which is the suffix lnav's Canton format
@@ -130,6 +140,141 @@ export async function runCapture(ctx: CommandContext): Promise<number> {
     ctx.io.note(`${bad('There are no containers to read logs from.')}\n`);
     return 1;
   }
-  ctx.io.note(`${aside(`Saved ${saved} container logs to logs/`)}\n`);
+  ctx.io.note(
+    `${aside(`Saved ${saved} container logs to logs/. Open them with qs logs --open`)}\n`,
+  );
   return 0;
+}
+
+/** True when `logs/` holds at least one log. */
+async function hasLogs(project: Project): Promise<boolean> {
+  try {
+    return (await readdir(logsDirectory(project))).some((name) => /\.c?log$/.test(name));
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * Parses one `docker events` line of `project id name timeNano action`.
+ * Returns undefined when the container belongs to neither of `projects`.
+ */
+export function parseEvent(line: string, projects: string[]): ContainerEvent | undefined {
+  const [, owner = '', id = '', name = '', nanos = '', action = ''] =
+    /^(\S+) (\S+) (\S+) (\d+) (\S+)$/.exec(line.trim()) ?? [];
+  if (!projects.includes(owner)) return undefined;
+  return { id, name, action, time: `${nanos.slice(0, -9)}.${nanos.slice(-9)}` };
+}
+
+/**
+ * Keeps `logs/` up to date until it is stopped: follows the containers that exist, then every
+ * container that starts later. A container that restarts, or is replaced, continues in the same
+ * file. Returns `stop`, which ends every child process.
+ */
+async function followLogs(ctx: CommandContext, project: Project, containers: Container[]) {
+  await clearLogs(logsDirectory(project));
+  const followers = await Promise.all(
+    containers.map(({ id, name }) => writeLog(ctx, project, name, ['-f', id])),
+  );
+  /** When each known container last stopped. A restart is followed from then, so no line repeats. */
+  const stoppedAt = new Map<string, string>();
+  const ending = new AbortController();
+  const projects = projectNames(project);
+
+  /** Reads events until `ending` aborts. */
+  const watch = async () => {
+    const events = ctx.runner.lines(
+      [
+        'docker',
+        'events',
+        ...['type=container', 'event=start', 'event=die', `label=${PROJECT_LABEL}`].flatMap(
+          (filter) => ['--filter', filter],
+        ),
+        '--format',
+        `{{index .Actor.Attributes "${PROJECT_LABEL}"}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.TimeNano}} {{.Action}}`,
+      ],
+      { cwd: project.dir, env: definedEnv(ctx.env), signal: ending.signal },
+    );
+    for await (const line of events) {
+      const event = parseEvent(line, projects);
+      if (event === undefined) continue;
+      if (event.action === 'die') {
+        stoppedAt.set(event.id, event.time);
+        continue;
+      }
+      const since = stoppedAt.get(event.id);
+      const args = ['-f', ...(since === undefined ? [] : ['--since', since]), event.id];
+      const follower = await writeLog(ctx, project, event.name, args);
+      followers.push(follower);
+      if (ending.signal.aborted) follower.stop();
+    }
+  };
+  /** Without events, the containers that already exist are still followed. */
+  const watching = watch().catch(() => {});
+
+  return {
+    stop() {
+      ending.abort();
+      for (const follower of followers) follower.stop();
+      return watching;
+    },
+  };
+}
+
+/**
+ * `qs logs --open`: opens `logs/` in lnav with the formats and views in `config/lnav`, and keeps the
+ * files up to date until lnav exits. Without containers it opens the logs of the last stack.
+ * Returns lnav's status, or 1 when lnav is missing or too old, or there is nothing to open.
+ * Does not need `.env.local`.
+ */
+export async function runOpenLogs(ctx: CommandContext): Promise<number> {
+  const project = projectFromContext(ctx);
+  /** `UTC` because Keycloak, nginx and PostgreSQL log UTC times that do not say so. */
+  const env = { ...definedEnv(ctx.env), TZ: 'UTC' };
+  const cmd = [
+    'lnav',
+    '-I',
+    'config/lnav',
+    '-c',
+    '|qs-view',
+    '-c',
+    ':goto 100%',
+    relative(project.dir, logsDirectory(project)),
+  ];
+  const command = `${paint('dim', `$ TZ=UTC ${formatCommand(cmd)}`)}\n`;
+  if (ctx.dryRun) {
+    ctx.io.note(command);
+    return 0;
+  }
+  const lnav = await ctx.runner.capture(['lnav', '-V'], { cwd: project.dir, env });
+  const problem = lnav.code === 0 ? checkLnav(lnav.stdout).problem : 'not found on PATH';
+  if (problem !== undefined) {
+    ctx.io.note(`${bad(`lnav: ${problem}.`)}\n`);
+    ctx.io.note(`${aside(`Install it from ${LNAV_DOWNLOADS}, or read the files in logs/`)}\n`);
+    return 1;
+  }
+  const containers = await stackContainers(ctx, project);
+  if (containers.length === 0 && !(await hasLogs(project))) {
+    ctx.io.note(`${bad('There are no logs yet. Start the stack first.')}\n`);
+    return 1;
+  }
+  ctx.io.note(command);
+  if (containers.length === 0) return ctx.runner.run(cmd, { cwd: project.dir, env });
+
+  const following = await followLogs(ctx, project, containers);
+  /** Stops the children before a signal ends qs, because they would outlive it. */
+  const onSignal = (signal: NodeJS.Signals) => {
+    void following.stop();
+    process.exit(128 + constants.signals[signal]);
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGHUP', onSignal);
+  try {
+    return await ctx.runner.run(cmd, { cwd: project.dir, env });
+  } finally {
+    process.off('SIGTERM', onSignal);
+    process.off('SIGHUP', onSignal);
+    await following.stop();
+  }
 }

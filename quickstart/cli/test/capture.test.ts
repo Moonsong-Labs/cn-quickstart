@@ -4,7 +4,13 @@
 import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { logFileName, runCapture, saveLogs } from '../src/commands/capture.ts';
+import {
+  logFileName,
+  parseEvent,
+  runCapture,
+  runOpenLogs,
+  saveLogs,
+} from '../src/commands/capture.ts';
 import { runLocalnet } from '../src/commands/localnet.ts';
 import { runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
@@ -28,21 +34,27 @@ const CONTAINERS = [
 
 /**
  * A checkout with a runner that answers `docker ps` with `containers`, prints one line per
- * `docker logs`.
+ * `docker logs`, and streams `events`. `lnav` is the version installed, or null for none.
  */
-async function setup(opts: { containers?: string } = {}) {
+async function setup(opts: { containers?: string; events?: string[]; lnav?: null | string } = {}) {
+  const { lnav = '0.14.1' } = opts;
   const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
-  const fake = fakeRunner();
+  const fake = fakeRunner([], opts.events ?? []);
   const io = scriptedIo([]);
   const capture = fake.runner.capture.bind(fake.runner);
   fake.runner.capture = async (cmd, options) => {
     const result = await capture(cmd, options);
+    if (cmd[0] === 'lnav') {
+      return lnav === null ? { ...result, code: 127 } : { ...result, stdout: `lnav ${lnav}\n` };
+    }
     return cmd[1] === 'ps' ? { ...result, stdout: opts.containers ?? CONTAINERS } : result;
   };
+  /** Files whose follower was stopped, in order. */
+  const stopped: string[] = [];
   fake.runner.background = async (cmd, options) => {
     fake.calls.push({ cmd, cwd: options.cwd });
     await appendFile(options.output, `${cmd.slice(2).join(' ')}\n`);
-    return { stop() {}, exited: Promise.resolve(0) };
+    return { stop: () => stopped.push(cmd.at(-1) ?? ''), exited: Promise.resolve(0) };
   };
   const context: CommandContext = {
     io: io.io,
@@ -55,7 +67,7 @@ async function setup(opts: { containers?: string } = {}) {
   };
   /** Contents of a file in `logs/`. */
   const log = (name: string) => readFile(join(dir, 'logs', name), 'utf8');
-  return { context, dir, fake, io, log };
+  return { context, dir, fake, io, log, stopped };
 }
 
 /** Puts `files` in `logs/`, as an earlier run would have. */
@@ -73,6 +85,21 @@ test.each([
   ['nginx', 'nginx.log'],
 ])('Writes the log of %s to %s', (name, file) => {
   expect(logFileName(name)).toBe(file);
+});
+
+describe('parseEvent', () => {
+  test('gives the time in the form docker logs --since takes', () => {
+    expect(parseEvent('quickstart c1 canton 1700000000123456789 die', ['quickstart'])).toEqual({
+      id: 'c1',
+      name: 'canton',
+      time: '1700000000.123456789',
+      action: 'die',
+    });
+  });
+
+  test.each(['other c1 canton 1700000000123456789 die', 'c1 canton'])('ignores %j', (line) => {
+    expect(parseEvent(line, ['quickstart'])).toBeUndefined();
+  });
 });
 
 describe('runCapture', () => {
@@ -151,5 +178,55 @@ describe('automatic capture', () => {
     context.dryRun = true;
     await saveLogs(context, readProject(dir, {}));
     expect(fake.calls).toEqual([]);
+  });
+});
+
+describe('runOpenLogs', () => {
+  test('follows every container while lnav is open, then stops', async () => {
+    const { context, dir, fake, log, stopped } = await setup();
+    await plantLogs(dir, ['canton.clog']);
+    expect(await runOpenLogs(context)).toBe(0);
+    const lnav = fake.calls.at(-1);
+    expect(lnav?.cmd.slice(0, 5)).toEqual(['lnav', '-I', 'config/lnav', '-c', '|qs-view']);
+    expect(lnav?.cmd.at(-1)).toBe('logs');
+    expect(lnav?.env).toMatchObject({ TZ: 'UTC' });
+    expect(await log('canton.clog')).toBe('-f c1\n');
+    expect(stopped).toEqual(['c1', 'n1', 's1']);
+  });
+
+  test('continues a restarted container where it stopped, and a new one from its start', async () => {
+    const { context, log, stopped } = await setup({
+      events: [
+        'quickstart n1 nginx 1700000000000000001 die',
+        'quickstart n1 nginx 1700000001000000000 start',
+        'quickstart c2 canton 1700000002000000000 start',
+        'other x1 database 1700000003000000000 start',
+      ],
+    });
+    expect(await runOpenLogs(context)).toBe(0);
+    expect(await log('nginx.log')).toBe('-f n1\n-f --since 1700000000.000000001 n1\n');
+    expect(await log('canton.clog')).toBe('-f c1\n-f c2\n');
+    expect(stopped.sort()).toEqual(['c1', 'c2', 'n1', 'n1', 's1']);
+  });
+
+  test('opens the logs of the last stack when nothing runs', async () => {
+    const { context, dir, fake, log } = await setup({ containers: '' });
+    await plantLogs(dir, ['canton.clog']);
+    expect(await runOpenLogs(context)).toBe(0);
+    expect(fake.calls.at(-1)?.cmd[0]).toBe('lnav');
+    expect(await log('canton.clog')).toBe('old');
+  });
+
+  test('fails when there is nothing to open', async () => {
+    const { context, fake, io } = await setup({ containers: '' });
+    expect(await runOpenLogs(context)).toBe(1);
+    expect(io.noted()).toContain('There are no logs yet');
+    expect(fake.calls.at(-1)?.cmd).not.toContain('-I');
+  });
+
+  test.each([null, '0.12.4'])('fails with the download page for lnav %s', async (lnav) => {
+    const { context, io } = await setup({ lnav });
+    expect(await runOpenLogs(context)).toBe(1);
+    expect(io.noted()).toContain('https://lnav.org/downloads');
   });
 });

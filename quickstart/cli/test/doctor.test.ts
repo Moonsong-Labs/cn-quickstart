@@ -88,6 +88,29 @@ describe('runDoctor', () => {
     expect(noted()).toContain(`✓ LocalNet      ${TEST_LOCALNET_SHA.slice(0, 12)} cached`);
   });
 
+  test.each([
+    [{ stdout: 'lnav 0.14.1\n' }, '✓ lnav          0.14.1'],
+    [
+      { stdout: 'lnav 0.12.4\n' },
+      '! lnav          0.12.4 is older than 0.13.0 and can hide errors',
+    ],
+    [{ code: 127 }, '! lnav          not found on PATH. qs logs --open needs it'],
+  ])('reports lnav from %j and never fails on it', async (lnav, expected) => {
+    const { context, noted } = await ctx([
+      { code: 0 },
+      { stdout: '29.8.2\n' },
+      { stdout: '5.5.0\n' },
+      { stdout: 'v24.23.0\n' },
+      { stdout: '12.25.1\n' },
+      installedJson('3.7.1'),
+      { stdout: 'version: 1.0.21\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
+      lnav,
+    ]);
+    expect(await runDoctor(context)).toBe(0);
+    expect(noted()).toContain(expected);
+  });
+
   test('fails with the reason and keeps checking when the localnet row in links.csv is invalid', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
