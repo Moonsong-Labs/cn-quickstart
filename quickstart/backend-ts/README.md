@@ -53,8 +53,7 @@ the default LocalNet Scan proxy, use `http://scan.localhost:4000` and set
 PostgreSQL uses the Java backend's `POSTGRES_HOST`, `POSTGRES_PORT`,
 `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, and `POSTGRES_PASSWORD` variables.
 Host, database, username, and password are required. Port defaults to `5432`.
-`POSTGRES_POOL_MAX` defaults to `10`, and `POSTGRES_CONNECTION_TIMEOUT_MS` defaults
-to `5000`. Both must be positive integers. Passwords are preserved verbatim.
+Passwords are preserved verbatim.
 LocalNet uses plaintext by default. Set `PGSSLMODE=verify-full` to require TLS with certificate verification.
 The process closes HTTP requests before draining the pool on SIGINT or SIGTERM.
 

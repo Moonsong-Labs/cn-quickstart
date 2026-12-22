@@ -54,9 +54,8 @@ export async function findActiveLicenses(
   pool: Pool,
   party: string,
 ): Promise<LicenseWithRenewalRequests[]> {
-  const { rows } = await pool
-    .query<LicenseRow>(
-      `
+  const { rows } = await pool.query<LicenseRow>(
+    `
     SELECT license.contract_id AS license_contract_id,
            license.payload AS license_payload,
            renewal.contract_id AS renewal_contract_id,
@@ -73,17 +72,14 @@ export async function findActiveLicenses(
     WHERE license.payload->>'user' = $5 OR license.payload->>'provider' = $5
     ORDER BY license.contract_id, renewal.contract_id, allocation.contract_id
   `,
-      [
-        License.templateId.replace(/^#/, ''),
-        LicenseRenewalRequest.templateId.replace(/^#/, ''),
-        AllocationRequest.templateId.replace(/^#/, ''),
-        Allocation.templateId.replace(/^#/, ''),
-        party,
-      ],
-    )
-    .catch((cause: unknown) => {
-      throw new Error('Failed to list active licenses', { cause });
-    });
+    [
+      License.templateId.replace(/^#/, ''),
+      LicenseRenewalRequest.templateId.replace(/^#/, ''),
+      AllocationRequest.templateId.replace(/^#/, ''),
+      Allocation.templateId.replace(/^#/, ''),
+      party,
+    ],
+  );
 
   const licenses = new Map<string, LicenseWithRenewalRequests>();
   for (const row of rows) {
@@ -121,23 +117,23 @@ export async function findActiveRenewalAllocation(
   renewalId: ContractId<LicenseRenewalRequest>,
   allocationId: string,
 ) {
-  const { rows } = await pool
-    .query<{ contract_id: string; payload: unknown; matches_renewal: boolean }>(
-      `SELECT allocation.contract_id, allocation.payload,
+  const { rows } = await pool.query<{
+    contract_id: string;
+    payload: unknown;
+    matches_renewal: boolean;
+  }>(
+    `SELECT allocation.contract_id, allocation.payload,
               COALESCE((${renewalAllocationMatch}), false) AS matches_renewal
        FROM active($1) allocation
        LEFT JOIN active($2) request_view ON request_view.contract_id = $3
        WHERE allocation.contract_id = $4`,
-      [
-        Allocation.templateId.replace(/^#/, ''),
-        AllocationRequest.templateId.replace(/^#/, ''),
-        renewalId,
-        allocationId,
-      ],
-    )
-    .catch((cause: unknown) => {
-      throw new Error('Failed to find the funded renewal allocation', { cause });
-    });
+    [
+      Allocation.templateId.replace(/^#/, ''),
+      AllocationRequest.templateId.replace(/^#/, ''),
+      renewalId,
+      allocationId,
+    ],
+  );
   const [allocation] = rows;
   if (!allocation) return undefined;
   return allocation.matches_renewal ? decodeContract(Allocation, allocation) : null;

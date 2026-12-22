@@ -64,13 +64,9 @@ export async function findActiveById<T extends object, K>(
   contractId: string,
 ): Promise<Contract<T> | undefined> {
   const name = template.templateId.replace(/^#/, '');
-  const { rows } = await pool
-    .query<ContractRow>('SELECT contract_id, payload FROM active($1) WHERE contract_id = $2', [
-      name,
-      contractId,
-    ])
-    .catch((cause: unknown) => {
-      throw new Error(`Failed to find active PQS contract for ${template.templateId}`, { cause });
-    });
+  const { rows } = await pool.query<ContractRow>(
+    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
+    [name, contractId],
+  );
   return rows[0] === undefined ? undefined : decodeContract(template, rows[0]);
 }

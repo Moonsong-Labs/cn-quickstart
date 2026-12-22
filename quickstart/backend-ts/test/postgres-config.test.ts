@@ -30,9 +30,6 @@ test('trims identifiers while preserving the configured password', () => {
       POSTGRES_USERNAME: ' cnadmin ',
       POSTGRES_PASSWORD: ' secret with spaces ',
       POSTGRES_PORT: '6543',
-      POSTGRES_POOL_MAX: '4',
-      POSTGRES_CONNECTION_TIMEOUT_MS: '1200',
-      POSTGRES_STATEMENT_TIMEOUT_MS: '8000',
     }),
   ).toMatchObject({
     host: 'db.internal',
@@ -40,9 +37,6 @@ test('trims identifiers while preserving the configured password', () => {
     user: 'cnadmin',
     password: ' secret with spaces ',
     port: 6543,
-    max: 4,
-    connectionTimeoutMillis: 1200,
-    statement_timeout: 8000,
   });
 });
 
@@ -56,16 +50,8 @@ test.each([
   expect(() => readPostgresConfig(env)).toThrow(`${name} is required for PQS database access`);
 });
 
-test.each([
-  ['POSTGRES_PORT', '0'],
-  ['POSTGRES_PORT', '65536'],
-  ['POSTGRES_PORT', '1.2'],
-  ['POSTGRES_PORT', ' 5432 '],
-  ['POSTGRES_POOL_MAX', '0'],
-  ['POSTGRES_STATEMENT_TIMEOUT_MS', '0'],
-  ['POSTGRES_CONNECTION_TIMEOUT_MS', '0'],
-] as const)('rejects invalid %s value %s', (name, value) => {
-  expect(() => readPostgresConfig({ ...validEnvironment, [name]: value })).toThrow(
-    `${name} must be an integer between 1 and`,
+test.each(['0', '65536', '1.2', ' 5432 '])('rejects invalid POSTGRES_PORT value %j', (port) => {
+  expect(() => readPostgresConfig({ ...validEnvironment, POSTGRES_PORT: port })).toThrow(
+    'POSTGRES_PORT must be an integer between 1 and 65535',
   );
 });

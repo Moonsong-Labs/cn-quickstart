@@ -57,15 +57,3 @@ test('wraps query failures with template context and preserves the cause', async
     cause: databaseError,
   });
 });
-
-test('wraps lookup query failures with template context and preserves the cause', async () => {
-  const { pool, query } = stubPool();
-  const databaseError = new Error('connection rejected');
-  query.mockRejectedValue(databaseError as never);
-
-  await expect(findActiveById(pool, AppInstall, 'install-1')).rejects.toMatchObject({
-    message:
-      'Failed to find active PQS contract for #quickstart-licensing:Licensing.AppInstall:AppInstall',
-    cause: databaseError,
-  });
-});

@@ -673,17 +673,6 @@ test('Rejects an impossible settlement deadline before contacting any dependency
   expect(post).not.toHaveBeenCalled();
 });
 
-test('preserves the database error cause', async () => {
-  const { pool, query } = stubPool();
-  const databaseError = new Error('connection rejected');
-  query.mockRejectedValue(databaseError as never);
-
-  await expect(findActiveLicenses(pool, 'user::test')).rejects.toMatchObject({
-    message: 'Failed to list active licenses',
-    cause: databaseError,
-  });
-});
-
 const validLicense = licensePayload('provider::test', 'user::test', '1');
 const validRenewal = renewalPayload('request', 'provider::test', 'user::test', '1');
 const baseRow = {
