@@ -18,7 +18,7 @@ import { registerTest } from './commands/testing.ts';
 import { registerVendor } from './commands/vendor.ts';
 import { registerVersions } from './commands/versions.ts';
 import type { CommandContext, FetchLike } from './lib/context.ts';
-import { type Runner, selectRunner } from './lib/exec.ts';
+import { dryRunRunner, type Runner, realRunner } from './lib/exec.ts';
 import { ExitError, exitUnless } from './lib/exit.ts';
 import type { PromptIo } from './lib/prompts.ts';
 import type { CommandDeps } from './lib/register.ts';
@@ -162,7 +162,7 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
       cliDir: options?.cliDir ?? cliDir,
       dryRun,
       project: flags.project,
-      runner: selectRunner(dryRun, options?.runner),
+      runner: options?.runner ?? (dryRun ? dryRunRunner : realRunner),
       fetch: options?.fetch,
     };
   }

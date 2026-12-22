@@ -14,10 +14,7 @@ import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { fakeRunner, testContext } from './runner.ts';
 
-/**
- * Context for a checkout that already has a party hint.
- * `runner` records commands and, for `capture`, returns `script`.
- */
+/** Context for a checkout that already has a party hint. */
 async function ctx(
   runner: Runner,
   scripted = scriptedIo([]),
@@ -30,7 +27,7 @@ async function ctx(
   };
 }
 
-/** Executable names of recorded `run` calls. Captures are included too, so filter on the first word. */
+/** Commands of every recorded call, captures included. */
 function commands(calls: { cmd: string[] }[]): string[][] {
   return calls.map((call) => call.cmd);
 }

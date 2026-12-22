@@ -183,7 +183,7 @@ describe('runCli', () => {
       { cwd: dir, runner: fake.runner },
     );
     expect(code).toBe(0);
-    /** Playwright invocation. Earlier calls are the Docker probe, rm, and pnpm install. */
+    /** Playwright invocation. Earlier calls are the Docker probe and pnpm install. */
     const playwright = fake.calls.at(-1);
     expect(playwright?.cmd).toEqual([
       'pnpm',
@@ -208,5 +208,14 @@ describe('runCli', () => {
     expect(fake.calls).toEqual([]);
     expect(io.noted()).toContain('docker compose');
     expect(io.noted()).toContain('container');
+  });
+
+  test('--dry-run does not spawn the commands it prints', async () => {
+    const dir = await tempProject();
+    const io = scriptedIo([]);
+    /** A real run of the missing program exits 127. */
+    const env = { DPM_PATH: 'qs-missing-binary-xyz' };
+    expect(await runCli(['build', 'daml', '--dry-run', '--project', dir], io.io, { env })).toBe(0);
+    expect(io.noted()).toContain('$ qs-missing-binary-xyz build --all');
   });
 });

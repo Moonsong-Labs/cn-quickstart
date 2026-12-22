@@ -120,7 +120,6 @@ export function registerTest(program: Command, deps: CommandDeps): void {
   deps
     .addSharedOptions(tests.command('integration'))
     .description('Run the Playwright suite')
-    .enablePositionalOptions()
     .passThroughOptions()
     .option('--install', 'Install Chromium before the suite')
     .argument('[args...]', 'Arguments after -- are passed to playwright test')

@@ -23,7 +23,7 @@ export type Settings = {
   backend: Backend;
   /** `oauth2` adds Keycloak. Any other value, including unset, leaves it out. */
   authMode: 'oauth2' | 'shared-secret' | undefined;
-  /** Party hint from the files or the environment. Empty when setup has not been run. */
+  /** Party hint from the files or the environment. Undefined when setup has not been run. */
   partyHint: string | undefined;
   testMode: 'on' | 'off' | undefined;
   /** True unless the resolved value is present and is not the string `true`. The default is on. */
@@ -199,7 +199,6 @@ export function readProject(
   const localnetDir = resolve(dir, explicitLocalnet ?? defaultLocalnet());
   const authRaw = pick('AUTH_MODE');
   const testRaw = pick('TEST_MODE');
-  /** Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
   const constraintsRaw = pick('RESOURCE_CONSTRAINTS_ENABLED');
   const composeProjectName = firstNonEmpty(pick('COMPOSE_PROJECT_NAME'));
 

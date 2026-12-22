@@ -43,9 +43,8 @@ describe('rewriteLinksSha', () => {
     );
   });
 
-  test('throws when the row is missing or the new SHA is invalid', () => {
+  test('throws when the row is missing', () => {
     expect(() => rewriteLinksSha(LINKS, 'missing', NEXT_SHA)).toThrow("No 'missing' row");
-    expect(() => rewriteLinksSha(LINKS, 'localnet', 'abc1234')).toThrow('full hex sha');
   });
 });
 

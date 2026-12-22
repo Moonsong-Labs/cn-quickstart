@@ -148,17 +148,18 @@ describe('runVersionsSync', () => {
     expect(await readFile(join(dir, 'links.csv'), 'utf8')).not.toContain(TAG_OBJECT_SHA);
   });
 
-  test('fails without writing any files when the bumped Splice tag cannot be resolved', async () => {
+  test.each([
+    ['', "Could not find Splice tag '0.11.0'"],
+    [lsRemoteTag('0.11.0', 'abc1234').stdout, 'full hex sha'],
+  ])('fails without writing any files when the tag lookup prints %j', async (stdout, message) => {
     const dir = await tempProject();
     const envBefore = await readFile(join(dir, '.env'), 'utf8');
     const linksBefore = await readFile(join(dir, 'links.csv'), 'utf8');
     const context = syncCtx(dir, {
-      runner: fakeRunner([{ stdout: '' }]).runner,
+      runner: fakeRunner([{ stdout }]).runner,
       fetch: fetchVersions('0.11.0'),
     });
-    await expect(runVersionsSync(context, DEFAULT_OPTS)).rejects.toThrow(
-      "Could not find Splice tag '0.11.0'",
-    );
+    await expect(runVersionsSync(context, DEFAULT_OPTS)).rejects.toThrow(message);
     expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
     expect(await readFile(join(dir, 'links.csv'), 'utf8')).toBe(linksBefore);
   });

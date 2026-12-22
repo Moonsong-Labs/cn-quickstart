@@ -56,10 +56,9 @@ export function parseLinks(text: string): VendorRow[] {
 /**
  * Replace the commit SHA of the `links.csv` row named `name`, keeping comments,
  * blank lines, line endings, and every other row unchanged.
- * Throws when `name` is not found or `newSha` is not a full hex SHA.
+ * Throws when `name` is not found. The caller checks `newSha`.
  */
 export function rewriteLinksSha(text: string, name: string, newSha: string): string {
-  assertSha(newSha);
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   const trailing = /\r?\n$/.test(text);
   /** Lines without the terminator the split turned into a final empty element. */

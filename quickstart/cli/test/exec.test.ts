@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { dryRunRunner, formatCommand, realRunner } from '../src/lib/exec.ts';
+import { formatCommand, realRunner } from '../src/lib/exec.ts';
 
 async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'qs-exec-'));
@@ -19,29 +19,6 @@ describe('formatCommand', () => {
       "docker compose -f 'my file.yaml'",
     );
     expect(formatCommand(['echo', "a'b"])).toBe(`echo 'a'\\''b'`);
-  });
-});
-
-describe('dryRunRunner', () => {
-  test('does not spawn run, and still captures', async () => {
-    let captured = false;
-    const real = {
-      run() {
-        throw new Error('dry-run spawned a command');
-      },
-      capture() {
-        captured = true;
-        return Promise.resolve({ code: 0, stdout: 'ok', stderr: '' });
-      },
-    };
-    const runner = dryRunRunner(real);
-    expect(await runner.run(['docker'], { cwd: '/' })).toBe(0);
-    expect(await runner.capture(['docker', 'version'], { cwd: '/' })).toEqual({
-      code: 0,
-      stdout: 'ok',
-      stderr: '',
-    });
-    expect(captured).toBe(true);
   });
 });
 

@@ -220,36 +220,8 @@ export const realRunner: Runner = {
   background: spawnBackground,
 };
 
-/**
- * Runner used for `--dry-run`. `run`, `lines`, and `background` do not spawn.
- * `capture` still uses `real`, so version probes keep working.
- * The caller prints the command it would have run.
- */
-export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
-  return {
-    run() {
-      return Promise.resolve(0);
-    },
-    capture(cmd, opts) {
-      return real.capture(cmd, opts);
-    },
-    lines() {
-      return (async function* empty() {})();
-    },
-    background() {
-      return Promise.resolve({ stop() {} });
-    },
-  };
-}
-
-/**
- * Choose the runner for this invocation.
- * An injected runner wins, including under `--dry-run`, so tests stay in control.
- */
-export function selectRunner(dryRun: boolean, injected?: Runner): Runner {
-  if (injected) return injected;
-  return dryRun ? dryRunRunner(realRunner) : realRunner;
-}
+/** Runner used for `--dry-run`. `run` does not spawn; the caller prints the command. */
+export const dryRunRunner: Runner = { ...realRunner, run: () => Promise.resolve(0) };
 
 /**
  * Print `cmd` in dim text, then run it.
