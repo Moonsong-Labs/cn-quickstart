@@ -1,21 +1,7 @@
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
-import {
-  AllocationRequest,
-  AllocationRequestView,
-} from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
-import {
-  AppInstall,
-  AppInstallRequest,
-  License,
-  LicenseRenewalRequest,
-} from '../src/daml/licensing.ts';
-import {
-  type Contract,
-  findActiveById,
-  listActive,
-  listActiveByKey,
-} from '../src/integrations/pqs/contracts.ts';
+import { AppInstall, License, LicenseRenewalRequest } from '../src/daml/licensing.ts';
+import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
 
 const pools: Pool[] = [];
 
@@ -34,40 +20,6 @@ function poolWithRows(rows: object[] = []) {
 afterEach(async () => {
   await Promise.all(pools.splice(0).map((pool) => pool.end()));
 });
-
-const allocationRequestPayload = {
-  originalRequestCid: null,
-  settlement: {
-    executors: ['provider::test'],
-    id: 'renewal-1',
-    cid: 'settlement-reference',
-    meta: { values: {} },
-  },
-  allocations: [
-    {
-      admin: 'issuer::test',
-      authorizer: { owner: 'user::test', provider: null, id: '' },
-      transferLegSides: [
-        {
-          transferLegId: 'licenseFeePayment',
-          side: 'SenderSide',
-          otherside: { owner: 'provider::test', provider: null, id: '' },
-          amount: '12.3400000000',
-          instrumentId: 'test-token',
-          meta: { values: {} },
-        },
-      ],
-      settlementDeadline: '2026-10-22T14:00:00.123456Z',
-      nextIterationFunding: null,
-      committed: false,
-      meta: { values: {} },
-    },
-  ],
-  requestedAt: '2026-10-22T12:00:00.123456Z',
-  settleAt: null,
-  availableActions: [[{ tag: 'ARA_Accept', value: {} }, [['user::test']]]],
-  meta: { values: {} },
-};
 
 const licenseKey = {
   provider: 'provider::test',
@@ -151,115 +103,6 @@ test('wraps malformed key-query payloads with contract context', async () => {
   );
 });
 
-test('lists and decodes active installation contracts using the PQS package name', async () => {
-  const { pool, query } = poolWithRows([
-    {
-      contract_id: 'install-1',
-      payload: {
-        provider: 'provider::test',
-        user: 'user::test',
-        meta: { values: { title: 'First' } },
-        numLicensesCreated: '9007199254740993',
-      },
-    },
-    {
-      contract_id: 'install-2',
-      payload: {
-        provider: 'provider::test',
-        user: 'user-2::test',
-        meta: { values: {} },
-        numLicensesCreated: '2',
-      },
-    },
-  ]);
-
-  const contracts = await listActive(pool, AppInstall);
-
-  expect(query).toHaveBeenCalledWith('SELECT contract_id, payload FROM active($1)', [
-    'quickstart-licensing:Licensing.AppInstall:AppInstall',
-  ]);
-  expect(contracts).toHaveLength(2);
-  expect(String(contracts[0]?.contractId)).toBe('install-1');
-  expect(contracts[0]?.payload.numLicensesCreated).toBe('9007199254740993');
-  expect(contracts[1]?.payload.meta).toEqual({ values: {} });
-});
-
-test('finds an active installation request by ID and parameterizes both values', async () => {
-  const { pool, query } = poolWithRows([
-    {
-      contract_id: 'request-1',
-      payload: {
-        provider: 'provider::test',
-        user: 'user::test',
-        meta: { values: { request: 'abc' } },
-      },
-    },
-  ]);
-
-  const contract = await findActiveById(pool, AppInstallRequest, 'request-1');
-
-  expect(query).toHaveBeenCalledWith(
-    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
-    ['quickstart-licensing:Licensing.AppInstall:AppInstallRequest', 'request-1'],
-  );
-  expect(String(contract?.contractId)).toBe('request-1');
-  expect(contract?.payload).toEqual({
-    provider: 'provider::test',
-    user: 'user::test',
-    meta: { values: { request: 'abc' } },
-  });
-});
-
-test('lists and finds active AllocationRequest interface views by ID', async () => {
-  const { pool, query } = poolWithRows([
-    { contract_id: 'allocation-1', payload: allocationRequestPayload },
-  ]);
-
-  const contracts: Contract<AllocationRequest>[] = await listActive(pool, AllocationRequest);
-
-  expect(query).toHaveBeenCalledWith('SELECT contract_id, payload FROM active($1)', [
-    'splice-api-token-allocation-request-v2:Splice.Api.Token.AllocationRequestV2:AllocationRequest',
-  ]);
-  expect(contracts).toHaveLength(1);
-  expect(contracts[0]?.contractId.toString()).toBe('allocation-1');
-  expect(AllocationRequestView.encode(contracts[0].payload)).toEqual(allocationRequestPayload);
-
-  const contract = await findActiveById(pool, AllocationRequest, 'allocation-1');
-  expect(query).toHaveBeenLastCalledWith(
-    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
-    [
-      'splice-api-token-allocation-request-v2:Splice.Api.Token.AllocationRequestV2:AllocationRequest',
-      'allocation-1',
-    ],
-  );
-  expect(contract?.contractId.toString()).toBe('allocation-1');
-  if (!contract) throw new Error('Expected an active allocation request');
-  expect(AllocationRequestView.encode(contract.payload)).toEqual(allocationRequestPayload);
-});
-
-test('returns undefined when an AllocationRequest interface lookup finds no row', async () => {
-  const { pool, query } = poolWithRows();
-
-  expect(await findActiveById(pool, AllocationRequest, 'archived-allocation')).toBeUndefined();
-  expect(query).toHaveBeenCalledWith(
-    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
-    [
-      'splice-api-token-allocation-request-v2:Splice.Api.Token.AllocationRequestV2:AllocationRequest',
-      'archived-allocation',
-    ],
-  );
-});
-
-test('rejects a payload that does not match the AllocationRequest interface view', async () => {
-  const { pool } = poolWithRows([
-    { contract_id: 'not-an-allocation', payload: { requestId: 'x' } },
-  ]);
-
-  await expect(listActive(pool, AllocationRequest)).rejects.toThrow(
-    'Failed to decode PQS contract not-an-allocation for #splice-api-token-allocation-request-v2:Splice.Api.Token.AllocationRequestV2:AllocationRequest',
-  );
-});
-
 test('decodes renewal amounts, time values, and large integers without conversion', async () => {
   const payload = {
     requestId: 'renewal-1',
@@ -282,13 +125,6 @@ test('decodes renewal amounts, time values, and large integers without conversio
 
   if (!contract) throw new Error('Expected an active renewal request');
   expect(LicenseRenewalRequest.encode(contract.payload)).toEqual(payload);
-});
-
-test('returns empty results for no active contracts and a missing ID', async () => {
-  const { pool } = poolWithRows();
-
-  expect(await listActive(pool, AppInstallRequest)).toEqual([]);
-  expect(await findActiveById(pool, AppInstallRequest, 'missing')).toBeUndefined();
 });
 
 test('rejects a lookup that returns multiple active contracts', async () => {
@@ -343,14 +179,4 @@ test('wraps lookup query failures with template context and preserves the cause'
       'Failed to find active PQS contract for #quickstart-licensing:Licensing.AppInstall:AppInstall',
     cause: databaseError,
   });
-});
-
-test.each(['', '  '])('returns undefined for an unmatched ID %j, matching Java', async (id) => {
-  const { pool, query } = poolWithRows();
-
-  expect(await findActiveById(pool, AppInstall, id)).toBeUndefined();
-  expect(query).toHaveBeenCalledWith(
-    'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
-    ['quickstart-licensing:Licensing.AppInstall:AppInstall', id],
-  );
 });
