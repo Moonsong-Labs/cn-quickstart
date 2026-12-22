@@ -378,11 +378,42 @@ function firstTransferLegSide(allocation: Allocation) {
   return side;
 }
 
+/**
+ * One row for each field that decides who pays whom and for which settlement, and one for each SQL
+ * comparison. Other fields are covered by the whole-object comparison of the settlement and allocation.
+ */
 const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] = [
+  [
+    'settlement executors',
+    (allocation) => {
+      allocation.settlement.executors = ['wrong-provider::test'];
+    },
+  ],
+  [
+    'settlement reference CID',
+    (allocation) => {
+      allocation.settlement.cid = 'wrong-cid';
+    },
+  ],
   [
     'settlement metadata',
     (allocation) => {
-      Object.assign(allocation.settlement.meta.values, { unexpected: 'value' });
+      // Changes an existing value, so a containment check in either direction also fails.
+      Object.assign(allocation.settlement.meta.values, {
+        'splice.lfdecentralizedtrust.org/reason': 'different',
+      });
+    },
+  ],
+  [
+    'sender account owner',
+    (allocation) => {
+      allocation.allocation.authorizer.owner = 'wrong-user::test';
+    },
+  ],
+  [
+    'receiver account owner',
+    (allocation) => {
+      firstTransferLegSide(allocation).otherside.owner = 'wrong-provider::test';
     },
   ],
   [

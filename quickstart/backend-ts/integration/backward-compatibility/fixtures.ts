@@ -17,8 +17,36 @@ import {
   LicenseRenewalRequest,
 } from '../../src/daml/licensing.ts';
 
-// Each allocation changes one field validated by Daml renewal completion.
+/**
+ * Allocations that each change one field validated by Daml renewal completion: every field that decides
+ * who pays whom and for which settlement, and one field for each SQL comparison. Other fields are
+ * covered by the whole-object comparison of the settlement and allocation.
+ */
 export const incompatibleAllocations: [string, (view: AllocationView) => void][] = [
+  [
+    'executor',
+    (v) => {
+      v.settlement.executors[0] = 'other-executor';
+    },
+  ],
+  [
+    'reference-cid',
+    (v) => {
+      v.settlement.cid = 'other-cid' as typeof v.settlement.cid;
+    },
+  ],
+  [
+    'sender',
+    (v) => {
+      v.allocation.authorizer.owner = 'other-sender';
+    },
+  ],
+  [
+    'receiver',
+    (v) => {
+      v.allocation.transferLegSides[0].otherside.owner = 'other-receiver';
+    },
+  ],
   [
     'settlement-meta',
     (v) => {
