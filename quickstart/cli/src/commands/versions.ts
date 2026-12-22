@@ -44,10 +44,10 @@ export function readSdkLine(text: string): string | undefined {
 /**
  * Replace every `sdk-version:` line and leave the rest of the file untouched.
  * A file that uses CRLF keeps CRLF, including a trailing newline.
- * The pattern matches only spaces and tabs around the value, so an empty value never takes the next line.
+ * An empty value gets the version too.
  */
 export function rewriteSdkVersion(text: string, version: string): string {
-  return text.replace(/^([ \t]*sdk-version:[ \t]*).*$/gm, `$1${version}`);
+  return text.replace(/^([ \t]*sdk-version:).*$/gm, `$1 ${version}`);
 }
 
 /**

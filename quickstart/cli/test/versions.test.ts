@@ -67,6 +67,12 @@ describe('rewriteSdkVersion', () => {
       'name: x\r\nsdk-version: 3.5.2\r\n',
     );
   });
+
+  test('fills an empty value and keeps the next line', () => {
+    expect(rewriteSdkVersion('sdk-version:\nname: x\n', '3.5.2')).toBe(
+      'sdk-version: 3.5.2\nname: x\n',
+    );
+  });
 });
 
 describe('runVersionsSync', () => {
