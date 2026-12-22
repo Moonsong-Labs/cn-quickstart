@@ -1,33 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { type AxiosError, isAxiosError } from 'axios';
 import { useCallback } from 'react';
-import type { ErrorResponse } from '../openapi.d.ts';
 import { useToast } from '../stores/toastStore';
-
-function isAxiosErrorWithErrorResponse(err: unknown): err is AxiosError<ErrorResponse> {
-  return isAxiosError<ErrorResponse>(err);
-}
-
-function extractError(err: unknown): { status?: number; message?: string } {
-  if (isAxiosErrorWithErrorResponse(err)) {
-    const status = err.response?.status;
-    const data = err.response?.data;
-    return {
-      status,
-      message: data?.message ?? `HTTP ${status ?? 'Unknown error'}`,
-    };
-  }
-  if (typeof err === 'object' && err !== null) {
-    const record = err as { status?: unknown; message?: unknown };
-    return {
-      status: typeof record.status === 'number' ? record.status : undefined,
-      message: typeof record.message === 'string' ? record.message : 'Unexpected error',
-    };
-  }
-  return { message: 'Unexpected error' };
-}
+import { extractError } from './extractError';
 
 export function useWithErrorHandling(action: string) {
   const { displayError } = useToast();

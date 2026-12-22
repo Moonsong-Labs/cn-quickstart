@@ -41,6 +41,11 @@ export function startTrace(traceparent: string | null, spanName: string): Trace 
   };
 }
 
+/** The W3C header value that makes the receiver continue `trace`. It is always marked as sampled. */
+export function traceparent(trace: Trace): string {
+  return `00-${trace.traceId}-${trace.spanId}-01`;
+}
+
 /** Runs `work` with `trace` as the current one, including everything `work` awaits. */
 export function runInTrace<T>(trace: Trace, work: () => T): T {
   return traces.run(trace, work);
