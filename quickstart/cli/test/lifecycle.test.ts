@@ -364,7 +364,7 @@ describe('runClean', () => {
     const args = fake.calls.flatMap((call) => call.cmd);
     expect(args).toContain('network=quickstart');
     expect(args).toContain('name=^quickstart$');
-    expect(args).toContain('name=^quickstart');
+    expect(args).toContain('name=^quickstart_');
     expect(args).toContain('name=^create-app-install-request_');
     expect(args).toContain('docker/create-app-install-request/compose.yaml');
     expect(args).toContain('abc');
@@ -476,10 +476,13 @@ describe('runClean', () => {
     );
     expect(filters).toEqual([
       'name=^quickstart$',
-      'name=^quickstart',
+      'name=^quickstart_',
       'name=^create-app-install-request_',
     ]);
     /** Docker treats the value after `name=` as a pattern. A longer project name must not match. */
+    const appVolumes = filters.at(-2)?.slice('name='.length) ?? '';
+    expect(new RegExp(appVolumes).test('quickstart_postgres')).toBe(true);
+    expect(new RegExp(appVolumes).test('quickstart-fork_postgres')).toBe(false);
     const installRequest = filters.at(-1)?.slice('name='.length) ?? '';
     expect(new RegExp(installRequest).test('create-app-install-request_onboarding')).toBe(true);
     expect(new RegExp(installRequest).test('create-app-install-request-backup_onboarding')).toBe(
