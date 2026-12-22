@@ -16,6 +16,12 @@ test('Defaults to the existing static onboarding token mode', () => {
   });
 });
 
+test('Rejects a blank onboarding token', () => {
+  expect(() => readLedgerAuthConfig({ APP_PROVIDER_BACKEND_USER_TOKEN: '   ' })).toThrow(
+    'APP_PROVIDER_BACKEND_USER_TOKEN is required for Ledger API access',
+  );
+});
+
 test('Reads OAuth credentials independently of the static token', () => {
   expect(readLedgerAuthConfig(oauth)).toMatchObject({
     method: 'client_credentials',

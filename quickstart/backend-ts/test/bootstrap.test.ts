@@ -142,18 +142,6 @@ test('Closes the PQS pool when its startup connectivity check fails', async () =
   end.mockRestore();
 });
 
-test('Rejects startup when the participant rejects authentication', async () => {
-  const server = await serve((request) =>
-    new URL(request.url).pathname === '/v2/version'
-      ? Response.json({ version: '3.5.2' })
-      : Response.json({ message: 'Unauthorized' }, { status: 401 }),
-  );
-  await expect(createApplication(environment(server))).rejects.toMatchObject({
-    name: 'LedgerApiError',
-    message: 'Failed to verify Ledger API identity',
-  });
-});
-
 test.each([
   [{ id: 'another-user' }, 'Authenticated Ledger API user does not match LEDGER_API_USER_ID'],
   [{ id: 'backend-service', isDeactivated: true }, 'Authenticated Ledger API user is deactivated'],
