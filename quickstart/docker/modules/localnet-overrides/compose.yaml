@@ -4,6 +4,10 @@
 # QuickStart overrides layered on top of the fetched Splice LocalNet compose.yaml.
 # Add extra environment variables, mounts, or ports for LocalNet services here.
 services:
+  postgres:
+    # Docker restarts canton and splice by itself. Without a database, splice stops its startup
+    # but keeps running, so it never gets healthy.
+    restart: always
   splice:
     environment:
       # How long a mining round lasts before the next one opens. Splice's default is 10m.
