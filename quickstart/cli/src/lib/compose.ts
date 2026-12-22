@@ -199,10 +199,10 @@ function normalizeProjectName(name: string): string {
 /**
  * Compose project name that `composeArgs` gives `opts`'s stack.
  * A `-p` in those arguments wins, as it does in Compose; only the `localnet` stack has one.
- * Next, `COMPOSE_PROJECT_NAME` from the environment or from `.env.local` over `.env`, which
- * Compose reads from the env files the other stacks pass.
+ * Next, `COMPOSE_PROJECT_NAME` from the environment or from the env files the other stacks pass.
  * Otherwise it is the normalized name of the directory holding the first `-f` file,
  * resolved from the checkout: `quickstart` for the app stack, for example.
+ * Does not read a `name:` in a Compose file.
  */
 export function composeProjectName(project: Project, opts?: ComposeCall): string {
   const args = composeArgs(project.settings, opts);

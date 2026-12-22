@@ -528,4 +528,20 @@ describe('composeProjectName', () => {
       'fromshell',
     );
   });
+
+  test('reads COMPOSE_PROJECT_NAME from the last extra env file, which the shell still overrides', async () => {
+    const dir = await tempProject(
+      cleaner.dirs,
+      'COMPOSE_PROJECT_NAME=fromlocal\nQS_EXTRA_ENV_FILES=one.env:two.env\n',
+    );
+    await writeFile(join(dir, 'one.env'), 'COMPOSE_PROJECT_NAME=one\n');
+    await writeFile(join(dir, 'two.env'), 'COMPOSE_PROJECT_NAME=two\n');
+    expect(composeProjectName(readProject(dir, {}))).toBe('two');
+    expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
+      'fromshell',
+    );
+    /** An empty shell value would hide the env file from Compose, so it must not reach Compose. */
+    const empty = { COMPOSE_PROJECT_NAME: '' };
+    expect(composeEnv(empty, readProject(dir, empty))).not.toHaveProperty('COMPOSE_PROJECT_NAME');
+  });
 });

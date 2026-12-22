@@ -424,6 +424,19 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
+ * Compose project of the app stack, also when an extra Compose file sets `name:`.
+ * Throws when Compose cannot read the files, because a guess could delete another project's volumes.
+ */
+async function appProjectName(ctx: CommandContext, project: Project): Promise<string> {
+  if (project.settings.extraComposeFiles.length === 0) return composeProjectName(project);
+  const config = await composeCapture(ctx, project, ['config', '--format', 'json']);
+  if (config.code !== 0) {
+    throw new Error(`Could not read the Compose project name.\n${config.stderr.trim()}`);
+  }
+  return (JSON.parse(config.stdout) as { name: string }).name;
+}
+
+/**
  * Remove containers, the project network, and the volumes of the app and
  * install-request projects.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
@@ -451,7 +464,7 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       list: ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
       remove: ['docker', 'network', 'rm'],
     },
-    projectVolumes(composeProjectName(project)),
+    projectVolumes(await appProjectName(ctx, project)),
     projectVolumes(composeProjectName(project, { stack: 'install-request' })),
   ];
   const options = { cwd: project.dir, env: definedEnv(ctx.env) };
