@@ -180,22 +180,18 @@ test.each(['query', 'decode'] as const)(
 
     const cookie = await login('app-provider');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const response = await app.handle(
-        new Request('http://localhost/app-install-requests', { headers: { cookie } }),
-      );
+    const response = await app.handle(
+      new Request('http://localhost/app-install-requests', { headers: { cookie } }),
+    );
 
-      expect(response.status).toBe(500);
-      expect(response.headers.get('content-type')).toBe('application/problem+json');
-      expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-      expect(log).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalledWith('Listing installation requests failed', {
-        errorName: 'PqsContractError',
-        pqsOperation,
-      });
-    } finally {
-      log.mockRestore();
-    }
+    expect(response.status).toBe(500);
+    expect(response.headers.get('content-type')).toBe('application/problem+json');
+    expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('Listing installation requests failed', {
+      errorName: 'PqsContractError',
+      pqsOperation,
+    });
   },
 );
 

@@ -17,21 +17,17 @@ test.each(['oidc', 'shared-secret'])(
         : tenantRegistrationRoutes([], fail, () => {});
     /** Captures diagnostics without writing the simulated failure to stderr. */
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      /** Calls the public endpoint so Elysia's error hook determines the response. */
-      const response = await app.handle(new Request('http://localhost/admin/tenant-registrations'));
-      expect(response.status).toBe(500);
-      expect(response.headers.get('content-type')).toContain('application/problem+json');
-      expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-      expect(log).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalledWith(
-        mode === 'oidc'
-          ? 'OIDC tenant administration failed'
-          : 'Shared-secret tenant administration failed',
-        'Error',
-      );
-    } finally {
-      log.mockRestore();
-    }
+    /** Calls the public endpoint so Elysia's error hook determines the response. */
+    const response = await app.handle(new Request('http://localhost/admin/tenant-registrations'));
+    expect(response.status).toBe(500);
+    expect(response.headers.get('content-type')).toContain('application/problem+json');
+    expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      mode === 'oidc'
+        ? 'OIDC tenant administration failed'
+        : 'Shared-secret tenant administration failed',
+      'Error',
+    );
   },
 );

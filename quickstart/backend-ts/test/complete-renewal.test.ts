@@ -348,13 +348,9 @@ test.each([
   const { login, complete, post } = completionApp({
     rows: seededRows({ renewal: { ...renewalPayload, settleBefore } }),
   });
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-12-03T15:00:00.123Z'));
-  try {
-    expect((await complete(await login('app-provider'))).status).toBe(status);
-    expect(post).toHaveBeenCalledTimes(submissions);
-  } finally {
-    clock.mockRestore();
-  }
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-12-03T15:00:00.123Z'));
+  expect((await complete(await login('app-provider'))).status).toBe(status);
+  expect(post).toHaveBeenCalledTimes(submissions);
 });
 
 test('returns 409 when Canton reaches the deadline after the HTTP preflight', async () => {

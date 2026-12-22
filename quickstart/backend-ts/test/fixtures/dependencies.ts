@@ -6,7 +6,7 @@ import { createStaticTokenProvider } from '../../src/integrations/ledger/token-p
 
 const ledgerUserId = 'test-backend';
 
-// Health and documentation tests need dependencies without a participant connection.
+// Dependencies without a participant or database connection.
 export const appDependencies: AppDependencies = {
   ledger: {
     client: new LedgerClient({

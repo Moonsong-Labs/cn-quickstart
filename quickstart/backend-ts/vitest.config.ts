@@ -6,7 +6,7 @@ export default defineConfig({
     // register every template twice.
     server: { deps: { external: [/\/build\/generated-daml-bindings\//] } },
     projects: [
-      { extends: true, test: { name: 'unit', include: ['test/**/*.test.ts'] } },
+      { extends: true, test: { name: 'unit', include: ['test/**/*.test.ts'], restoreMocks: true } },
       {
         extends: true,
         test: {
