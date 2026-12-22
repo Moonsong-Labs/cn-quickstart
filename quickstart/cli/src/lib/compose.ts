@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import { existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { definedEnv, loggedRun } from './exec.ts';
@@ -217,7 +218,8 @@ export function composeProjectName(project: Project, opts?: ComposeCall): string
  * `composeProjectName`, or the `name:` that an extra Compose file sets.
  * Compose reads only the extra files for this, because the checkout and LocalNet files set no name.
  * So it works without the LocalNet files.
- * Throws when Compose cannot read them, because a guess could stop or delete another project.
+ * Throws when an extra env or Compose file cannot be read, because a guess could stop or delete
+ * another project.
  */
 export async function resolveProjectName(
   ctx: CommandContext,
@@ -225,6 +227,10 @@ export async function resolveProjectName(
   opts?: ComposeCall,
 ): Promise<string> {
   const { settings } = project;
+  const missing = settings.extraEnvFiles.find((file) => !existsSync(resolve(project.dir, file)));
+  if (missing !== undefined) {
+    throw new Error(`QS_EXTRA_ENV_FILES lists a file that does not exist: ${missing}`);
+  }
   const extraFiles = (opts?.stack ?? 'app') === 'app' ? settings.extraComposeFiles : [];
   if (settings.composeProjectName !== undefined || extraFiles.length === 0) {
     return composeProjectName(project, opts);

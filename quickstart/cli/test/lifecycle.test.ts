@@ -516,6 +516,14 @@ describe('runClean', () => {
     expect(fake.calls).toHaveLength(2);
   });
 
+  test('sweep removes nothing when an extra env file is missing', async () => {
+    const fake = fakeRunner();
+    const { context } = await ctx(fake.runner);
+    context.env = { QS_EXTRA_ENV_FILES: 'missing.env' };
+    await expect(runClean(context, 'sweep', false)).rejects.toThrow('missing.env');
+    expect(fake.calls.map((call) => call.cmd)).toEqual([['docker', 'info']]);
+  });
+
   test('sweep --dry-run lists install-request volumes and deletes nothing', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
