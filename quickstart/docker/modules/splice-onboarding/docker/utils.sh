@@ -243,6 +243,13 @@ curl_check() {
   echo "$responseBody"
 }
 
+# Succeeds when an object in the JSON list on stdin has the same value as $1 for every field of $1.
+# A missing field, null, false and "" are equal.
+has_matching_entry() {
+  jq -e --argjson wanted "$1" \
+    'any(.[]; . as $entry | $wanted | to_entries | all((.value // "") == ($entry[.key] // "")))' >/dev/null
+}
+
 curl_status_code() {
   local url=$1
   local token=$2
