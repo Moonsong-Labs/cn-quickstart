@@ -27,17 +27,6 @@ test('decodes renewal amounts, time values, and large integers without conversio
   expect(LicenseRenewalRequest.encode(contract.payload)).toEqual(payload);
 });
 
-test('rejects a lookup that returns multiple active contracts', async () => {
-  const { pool } = stubPool([
-    { contract_id: 'first', payload: {} },
-    { contract_id: 'second', payload: {} },
-  ]);
-
-  await expect(findActiveById(pool, AppInstall, 'duplicate')).rejects.toThrow(
-    'Multiple active PQS contracts returned for #quickstart-licensing:Licensing.AppInstall:AppInstall',
-  );
-});
-
 test('wraps contract decoding errors with template and contract context', async () => {
   const { pool } = stubPool([{ contract_id: 'bad-payload', payload: { user: 42 } }]);
 

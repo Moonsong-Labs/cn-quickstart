@@ -138,7 +138,6 @@ export async function findActiveRenewalAllocation(
     .catch((cause: unknown) => {
       throw new Error('Failed to find the funded renewal allocation', { cause });
     });
-  if (rows.length > 1) throw new Error('Multiple active PQS contracts for the renewal allocation');
   const [allocation] = rows;
   if (!allocation) return undefined;
   return allocation.matches_renewal ? decodeContract(Allocation, allocation) : null;

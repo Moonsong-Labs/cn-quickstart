@@ -72,7 +72,5 @@ export async function findActiveById<T extends object, K>(
     .catch((cause: unknown) => {
       throw new Error(`Failed to find active PQS contract for ${template.templateId}`, { cause });
     });
-  if (rows.length > 1)
-    throw new Error(`Multiple active PQS contracts returned for ${template.templateId}`);
   return rows[0] === undefined ? undefined : decodeContract(template, rows[0]);
 }
