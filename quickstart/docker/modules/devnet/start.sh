@@ -14,7 +14,7 @@
 #
 # Prerequisites:
 #   1. splice-node validator connected to DevNet (with -a flag for OAuth2)
-#   2. Backend built: pnpm qs build backend
+#   2. Java backend built: BACKEND=java pnpm qs build backend
 #   3. Frontend built: pnpm qs build frontend
 
 set -euo pipefail
@@ -62,7 +62,7 @@ echo ""
 
 # Check that backend is built
 if [ ! -f "${QUICKSTART_DIR}/backend/build/distributions/backend.tar" ]; then
-  echo "ERROR: Backend not built. Please run 'pnpm qs build backend' first."
+  echo "ERROR: Backend not built. Please run 'BACKEND=java pnpm qs build backend' first."
   exit 1
 fi
 

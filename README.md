@@ -38,7 +38,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `pnpm qs build` runs Gradle and `dpm` on the host. This host install is the only supported setup.
+Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `pnpm qs build` runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix and direnv install. This repository no longer ships a Nix flake, so use the host install below.
 
@@ -64,7 +64,7 @@ The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong en
 
 ### JDK 21
 
-Install a JDK 21 on the host and put `java` on `PATH`. CI installs Eclipse Temurin 21. `pnpm qs build` runs `./gradlew` on the host. The wrapper is Gradle 8.8 (`quickstart/gradle/wrapper/gradle-wrapper.properties`), which runs on JDK 21 and JDK 22. `qs doctor` runs `java -version` and warns when Java is missing or the major version is outside that range.
+Install a JDK 21 on the host and put `java` on `PATH`. CI installs Eclipse Temurin 21. The Java backend build runs `./gradlew` on the host. The wrapper is Gradle 8.8 (`quickstart/gradle/wrapper/gradle-wrapper.properties`), which runs on JDK 21 and JDK 22. `qs doctor` runs `java -version` and warns when Java is missing or the major version is outside that range.
 
 When `JAVA_HOME` is set, point it at this JDK. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise looks up `java` on `PATH`.
 
@@ -99,7 +99,7 @@ pnpm install --frozen-lockfile
 pnpm qs doctor
 ```
 
-`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning, and `pnpm qs build` needs both.
+`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning.
 
 ## Quickstart
 
@@ -131,32 +131,17 @@ An assistant helps set up deployment when running `pnpm qs start` for the first 
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `pnpm qs setup`.
 
-### Select the backend
-
-Quickstart runs the Java backend by default. To run the TypeScript backend with Node.js instead, add this line to `quickstart/.env.local`, which `pnpm qs setup` creates, and run `pnpm qs start`:
+Check the backend through Nginx:
 
 ```bash
-BACKEND=ts
+curl -fsS http://app-provider.localhost:3000/api/health
 ```
-
-Every later command, such as `pnpm qs restart backend` or `pnpm qs build`, then uses the same backend. You can also pass it for one command, as in `BACKEND=ts pnpm qs start`, but a later command without it goes back to Java. `pnpm qs start` and `pnpm qs restart backend` print the backend they use.
-
-The frontend URL is [http://app-provider.localhost:3000](http://app-provider.localhost:3000) with either backend. To check which backend is running:
-
-```bash
-docker inspect --format '{{index .Config.Labels "quickstart.backend"}}' backend-service
-curl -fsS http://app-provider.localhost:3000/api/feature-flags
-```
-
-`docker inspect` prints the `quickstart.backend` label of the backend container, `java` or `ts`. It prints nothing for a container started before the label existed; `pnpm qs stop` and `pnpm qs start` replace it. `curl` succeeds once the backend answers through Nginx, and prints the auth mode, for example `{"authMode":"oauth2"}`. Both backends serve it without a login.
-
-To switch, run `pnpm qs stop`, change `BACKEND`, then `pnpm qs start`. `pnpm qs stop` keeps the LocalNet volumes. `pnpm qs start` refuses to start one backend while the other one's container exists.
 
 ## Featured App Rewards
 
 The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
 
-With the TypeScript backend (`BACKEND=ts`), the App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
+With the TypeScript backend, the App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
 
 [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
@@ -215,7 +200,7 @@ If a container fails to start, there are a few things to try:
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
 - Start fresh with `pnpm qs clean all` and then manually delete all Docker images and volumes.
 
-**Note**: `pnpm qs build` runs Gradle on the host, so the host needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
+**Note**: The Java backend build runs Gradle on the host and needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
 
 If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
 1. `pnpm qs setup`              # optional
@@ -298,60 +283,7 @@ If you have already explored the Quickstart web UI and would now like to underst
 pnpm qs compose config | yq eval '.services.backend-service'
 ```
 
-This command outputs a configuration similar to the example below:
-
-```yaml
-command:
-  - /app/start.sh
-container_name: backend-service
-depends_on:
-  pqs-app-provider:
-    condition: service_started
-    required: true
-  splice-onboarding:
-    condition: service_healthy
-    required: true
-environment:
-  _JAVA_OPTIONS: -XX:-UseCompressedOops -Xms512m -Xmx700m
-  AUTH_APP_PROVIDER_BACKEND_USER_NAME: app-provider-backend
-  BACKEND_PORT: "8080"
-  LEDGER_HOST: canton
-  LEDGER_PORT: "3901"
-  POSTGRES_DATABASE: pqs-app-provider
-  POSTGRES_HOST: postgres
-  POSTGRES_PASSWORD: supersafe
-  POSTGRES_PORT: "5432"
-  POSTGRES_USERNAME: cnadmin
-  SPRING_PROFILES_ACTIVE: shared-secret
-  VALIDATOR_URI: http://splice:3903/api/validator
-image: eclipse-temurin:17.0.12_7-jdk
-labels:
-  description: 'Backend service supporting the Quickstart Licensing workflow. Note: The APP_PROVIDER_PARTY environment variable is dynamically resolved at runtime before the main process is initiated.'
-mem_limit: "1073741824"
-networks:
-  default: null
-ports:
-  - mode: ingress
-    target: 8080
-    published: "8080"
-    protocol: tcp
-volumes:
-  - type: bind
-    source: /repositories/cn-quickstart/quickstart/backend/build/distributions/backend.tar
-    target: /backend.tar
-    bind:
-      create_host_path: true
-  - type: bind
-    source: /repositories/cn-quickstart/quickstart/docker/backend-service/start.sh
-    target: /app/start.sh
-    bind:
-      create_host_path: true
-  - type: volume
-    source: onboarding
-    target: /onboarding
-    volume: {}
-working_dir: /app
-```
+The resolved configuration includes the Node.js backend image, its Ledger API and PQS settings, startup dependencies, and health check.
 
 This configuration demonstrates how the `backend-service` relies on the Quickstart-provided infrastructure. Quickstart automates much of the local environment setup for LocalNet, allowing you to prioritize application development. As you progress toward deployment and explore cloud orchestration, a deeper grasp of service configuration is invaluable. For now, consider these services a ready-to-use infrastructure foundation.
 

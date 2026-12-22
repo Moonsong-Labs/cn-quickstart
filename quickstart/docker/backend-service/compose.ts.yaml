@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# The TypeScript backend. The CLI adds this file instead of compose.java.yaml
-# when BACKEND is ts. Both files define the whole service, so either can be
-# deleted on its own.
+# The default TypeScript backend. BACKEND=java selects compose.java.yaml instead.
+# Both files define the whole service, so either can be deleted on its own.
 services:
   backend-service:
     image: quickstart-backend-ts:local

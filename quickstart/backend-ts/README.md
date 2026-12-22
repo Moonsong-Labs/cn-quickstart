@@ -11,17 +11,16 @@ the frontend during the port from Java.
 
 ## Run through Quickstart
 
-Use `BACKEND=ts` to build and start the local Compose stack.
+Build and start the Quickstart stack:
 
 ```bash
-BACKEND=ts pnpm qs start
+pnpm qs start
 ```
 
 Open the [Quickstart UI](http://app-provider.localhost:3000) or check
 [backend health through Nginx](http://app-provider.localhost:3000/api/health).
 Compose configures access to Canton, PQS, and the Token Registry from the local
-stack. See [Select the backend](../../README.md#select-the-backend) for how to
-stop this mode or switch to Java.
+stack. Stop Quickstart with `pnpm qs stop`.
 
 ## Local development
 

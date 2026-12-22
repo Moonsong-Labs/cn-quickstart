@@ -63,13 +63,14 @@ describe('runIntegration', () => {
     expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'pnpm', 'pnpm']);
     expect(calls.at(-1)?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'test', '--grep', 'wallet']);
     expect(calls.at(-1)?.cwd).toBe(`${dir}/integration-test`);
+    expect((calls.at(-1) as { env?: Record<string, string> }).env?.BACKEND).toBe('ts');
     expect(calls[1]?.cmd).toEqual(['docker', 'rm', '-f', 'environment-init']);
   });
 
   test('passes the backend from .env.local to the suite', async () => {
-    const { context, calls } = await ctx('AUTH_MODE=oauth2\nBACKEND=ts\n');
+    const { context, calls } = await ctx('AUTH_MODE=oauth2\nBACKEND=java\n');
     expect(await runIntegration(context, [], false)).toBe(0);
-    expect((calls.at(-1) as { env?: Record<string, string> }).env?.BACKEND).toBe('ts');
+    expect((calls.at(-1) as { env?: Record<string, string> }).env?.BACKEND).toBe('java');
   });
 
   test('--install downloads Chromium after the frozen workspace install', async () => {

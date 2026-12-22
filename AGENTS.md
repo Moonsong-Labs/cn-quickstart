@@ -25,9 +25,9 @@ pnpm qs localnet status
 pnpm qs localnet clean    # stop and remove data when done
 ```
 
-Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the Java backend, the React frontend and the Daml model.
+Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the TypeScript backend, the React frontend and the Daml model.
 
-**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
+**To study or extend the Quickstart application** (the licensing demo with a TypeScript backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
 
 ## LocalNet facts
 

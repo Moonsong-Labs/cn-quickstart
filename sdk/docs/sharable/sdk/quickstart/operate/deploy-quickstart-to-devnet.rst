@@ -538,7 +538,7 @@ Build the backend from the ``/quickstart`` directory:
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-make-build-backend-start
 
-   pnpm qs build backend
+   BACKEND=java pnpm qs build backend
 
 .. cf-docs-snippet-cn-quickstart-devnet-make-build-backend-end
 
