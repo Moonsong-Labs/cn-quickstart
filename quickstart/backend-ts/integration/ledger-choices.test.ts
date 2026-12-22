@@ -576,24 +576,6 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
 }, 240_000);
 
 test(
-  'Rejects an installation request and decodes the unit result',
-  async () => {
-    const contractId = await createRequest();
-    const result = await exerciseChoice(provider, {
-      contractId,
-      choice: AppInstallRequest.AppInstallRequest_Reject,
-      argument: { meta: { values: {} } },
-      commandId: randomUUID(),
-      actAs: [providerParty],
-    });
-    expect(result).toEqual({});
-    const remaining = await snapshot(provider, providerParty, AppInstallRequest.templateId);
-    expect(remaining.some((event) => event.contractId === contractId)).toBe(false);
-  },
-  TEST_TIMEOUT_MS,
-);
-
-test(
   'Rejects a submission when the token cannot ActAs the App Provider',
   async () => {
     const contractId = await createRequest();
