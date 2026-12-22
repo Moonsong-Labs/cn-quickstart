@@ -6,7 +6,6 @@ import { rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { Argument, type Command, CommanderError } from 'commander';
 import {
-  type ComposeCall,
   composeArgs,
   composeEnv,
   composeExisting,
@@ -27,38 +26,6 @@ import { aside, bad, paint } from '../lib/style.ts';
 import { runBuild } from './build.ts';
 import { runCapture } from './capture.ts';
 import { openTargetUrl } from './open.ts';
-
-/**
- * Docker preflight, then `composeFetched`, which fetches LocalNet when it is missing or stale.
- * For commands that create containers. The preflight is skipped for `--dry-run`.
- * A stopped daemon returns 1 before anything is fetched. `opts` chooses the stack; omitting it runs the app stack.
- */
-async function composeReady(
-  ctx: CommandContext,
-  project: Project,
-  args: string[],
-  opts?: ComposeCall,
-): Promise<number> {
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
-  return composeFetched(ctx, project, args, opts);
-}
-
-/**
- * Docker preflight, then `composeExisting`, which never fetches LocalNet.
- * For `down`, `ps` and `logs`, so they work offline and after the pinned commit changes.
- * The preflight is skipped for `--dry-run`. `opts` chooses the stack; omitting it runs the app stack.
- */
-async function composeReadyExisting(
-  ctx: CommandContext,
-  project: Project,
-  args: string[],
-  opts?: ComposeCall,
-): Promise<number> {
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
-  return composeExisting(ctx, project, args, opts);
-}
 
 /**
  * `docker compose` with the quickstart files, collecting the output.
@@ -156,7 +123,7 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
   /** Checkout reread so a build that ran setup is visible. */
   const project = composeProject(ctx);
   const status = await step(ctx.io, 'Starting Quickstart', 'Quickstart is starting', () =>
-    composeReady(ctx, project, ['up', '-d', '--no-recreate']),
+    composeFetched(ctx, project, ['up', '-d', '--no-recreate']),
   );
   if (status !== 0) return status;
   ctx.io.note(`${aside(`App UI     ${openTargetUrl('app')}`)}\n`);
@@ -166,18 +133,18 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
 }
 
 /**
- * Stop the stack, including the resource-constraint files.
+ * Stop the stack.
  * Never fetches LocalNet; without the LocalNet files it stops the containers by project name.
  * `--remove-orphans` also stops the services that the current files leave out, such as Keycloak
  * after `AUTH_MODE` changes from `oauth2`. Plain `down` leaves those containers running.
  */
 export async function runStop(ctx: CommandContext): Promise<number> {
-  return composeReadyExisting(ctx, composeProject(ctx), ['down', '--remove-orphans']);
+  return composeExisting(ctx, composeProject(ctx), ['down', '--remove-orphans']);
 }
 
 /** Show `docker compose ps`. Never fetches LocalNet. */
 export async function runStatus(ctx: CommandContext): Promise<number> {
-  return composeReadyExisting(ctx, composeProject(ctx), ['ps']);
+  return composeExisting(ctx, composeProject(ctx), ['ps']);
 }
 
 /**
@@ -191,7 +158,7 @@ export async function runLogs(
 ): Promise<number> {
   /** `-f` comes before the service names. */
   const args = ['logs', ...(follow ? ['-f'] : []), ...services];
-  return composeReadyExisting(ctx, composeProject(ctx), args);
+  return composeExisting(ctx, composeProject(ctx), args);
 }
 
 /**
@@ -201,7 +168,7 @@ export async function runLogs(
  */
 export async function runCompose(ctx: CommandContext, args: string[]): Promise<number> {
   if (args.length === 0) throw new Error('Give a compose command, for example: qs compose config');
-  return composeReady(ctx, composeProject(ctx), args);
+  return composeFetched(ctx, composeProject(ctx), args);
 }
 
 /**
@@ -227,19 +194,19 @@ async function restartBackend(ctx: CommandContext): Promise<number> {
   if (built !== 0) return built;
   const project = composeProject(ctx);
   /** `-s` stops it first. */
-  const removed = await composeReady(ctx, project, ['rm', '-s', '-f', 'backend-service']);
+  const removed = await composeFetched(ctx, project, ['rm', '-s', '-f', 'backend-service']);
   if (removed !== 0) return removed;
   /** Remove the tenant container so the next `up` recreates it. */
-  const tenant = await composeReady(ctx, project, ['rm', '-s', '-f', 'register-app-user-tenant']);
+  const tenant = await composeFetched(ctx, project, ['rm', '-s', '-f', 'register-app-user-tenant']);
   if (tenant !== 0) return tenant;
-  return composeReady(ctx, project, ['up', '-d', '--no-recreate', 'register-app-user-tenant']);
+  return composeFetched(ctx, project, ['up', '-d', '--no-recreate', 'register-app-user-tenant']);
 }
 
 /** Rebuild the frontend and restart nginx, which serves `frontend/dist`. */
 async function restartFrontend(ctx: CommandContext): Promise<number> {
   const built = await runBuild(ctx, 'frontend');
   if (built !== 0) return built;
-  return composeReady(ctx, composeProject(ctx), ['restart', 'nginx']);
+  return composeFetched(ctx, composeProject(ctx), ['restart', 'nginx']);
 }
 
 /**
@@ -277,9 +244,9 @@ async function restartService(ctx: CommandContext, name: string): Promise<number
     }
   }
   /** Remove the old container, then start a new one without recreating its dependencies. */
-  const removed = await composeReady(ctx, project, ['rm', '-s', '-f', name]);
+  const removed = await composeFetched(ctx, project, ['rm', '-s', '-f', name]);
   if (removed !== 0) return removed;
-  return composeReady(ctx, project, ['up', '-d', '--no-recreate', name]);
+  return composeFetched(ctx, project, ['up', '-d', '--no-recreate', name]);
 }
 
 /**
@@ -400,13 +367,9 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: definedEnv(ctx.env),
         },
       );
-      const app = await composeReadyExisting(ctx, project, ['down', '-v', '--remove-orphans']);
+      const app = await composeExisting(ctx, project, ['down', '-v', '--remove-orphans']);
       if (app !== 0) return app;
-      /** Constraint files belong to the app stack only. */
-      return composeReadyExisting(ctx, project, ['down', '-v'], {
-        stack: 'install-request',
-        constraints: false,
-      });
+      return composeExisting(ctx, project, ['down', '-v'], 'install-request');
     },
   );
 }
@@ -447,7 +410,7 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       remove: ['docker', 'network', 'rm'],
     },
     projectVolumes(composeProjectName(project)),
-    projectVolumes(composeProjectName(project, { stack: 'install-request' })),
+    projectVolumes(composeProjectName(project, 'install-request')),
   ];
   const options = { cwd: project.dir, env: definedEnv(ctx.env) };
   if (ctx.dryRun) {

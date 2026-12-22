@@ -5,7 +5,6 @@ import type { Command } from 'commander';
 import { Argument } from 'commander';
 import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
-import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild } from '../lib/dpm.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { type Project, projectFromContext, requireEnvLocal } from '../lib/project.ts';
@@ -78,9 +77,6 @@ async function buildBackend(
 ): Promise<number> {
   if (project.settings.backend === 'ts') {
     if (!ctx.dryRun) requireEnvLocal(project);
-    /** Docker preflight. Skipped for `--dry-run`. */
-    const docker = await ensureDocker(ctx);
-    if (docker !== 0) return docker;
     return composeFetched(ctx, project, ['build', 'backend-service']);
   }
 
@@ -123,9 +119,6 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
     }
     if (piece === 'images') {
       if (!ctx.dryRun) requireEnvLocal(project);
-      /** Docker preflight. Skipped for `--dry-run`. */
-      const docker = await ensureDocker(ctx);
-      if (docker !== 0) return docker;
       const status = await step(ctx.io, 'Building images', 'Images built', () =>
         composeFetched(ctx, project, ['build']),
       );

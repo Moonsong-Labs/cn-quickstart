@@ -38,14 +38,14 @@ export type SetupOptions = {
   env: EnvVars;
   /** When true, print the new file text and do not create or modify `.env.local`. */
   dryRun: boolean;
-  /** `oauth2` or `shared-secret`. When set, the OAuth question is skipped. */
-  authMode?: string;
+  /** When set, the OAuth question is skipped. */
+  authMode?: 'oauth2' | 'shared-secret';
   /** Party hint. When set, the party-hint question is skipped after the pattern check. */
   partyHint?: string;
-  /** `on` or `off`. When set, the test-mode question is skipped. */
-  testMode?: string;
-  /** `on` or `off`. Never asked for: when omitted, `APP_REWARDS` in `.env.local` is left as it is. */
-  appRewards?: string;
+  /** When set, the test-mode question is skipped. */
+  testMode?: 'on' | 'off';
+  /** Never asked for: when omitted, `APP_REWARDS` in `.env.local` is left as it is. */
+  appRewards?: 'on' | 'off';
   /** Accept the default for every prompt that has no flag. Does not override a flag. */
   yes: boolean;
 };
@@ -70,21 +70,6 @@ export function defaultPartyHint(env: EnvVars): string {
 export function partyHintError(value: string): string | null {
   if (PARTY_HINT_PATTERN.test(value)) return null;
   return INVALID_PARTY_HINT;
-}
-
-function requireAuthMode(value: string): 'oauth2' | 'shared-secret' {
-  if (value === 'oauth2' || value === 'shared-secret') return value;
-  throw new Error('--auth-mode must be oauth2 or shared-secret.');
-}
-
-function requireTestMode(value: string): 'on' | 'off' {
-  if (value === 'on' || value === 'off') return value;
-  throw new Error('--test-mode must be on or off.');
-}
-
-function requireAppRewards(value: string): 'on' | 'off' {
-  if (value === 'on' || value === 'off') return value;
-  throw new Error('--app-rewards must be on or off.');
 }
 
 /**
@@ -145,7 +130,7 @@ async function readExisting(path: string): Promise<string> {
 
 /**
  * Resolve auth mode, party hint, and test mode, then update `.env.local`.
- * Flags are validated before any question, so a bad flag prints nothing and writes nothing.
+ * The party hint flag is validated before any question, so a bad one prints nothing and writes nothing.
  * A flag skips its question. `--yes` fills the remaining questions with defaults: oauth2, the
  * derived party hint, and test mode off. `--yes` throws when there is no party-hint default.
  * `appRewards` is written only when its flag is passed, and it is never asked for.
@@ -155,11 +140,8 @@ async function readExisting(path: string): Promise<string> {
  */
 export async function runSetup(options: SetupOptions): Promise<void> {
   const { io } = options;
-  if (options.authMode !== undefined) requireAuthMode(options.authMode);
-  if (options.testMode !== undefined) requireTestMode(options.testMode);
   /** Undefined leaves the file's current setting, if any. */
-  const appRewards =
-    options.appRewards === undefined ? undefined : requireAppRewards(options.appRewards);
+  const { appRewards } = options;
   if (options.partyHint !== undefined) {
     const error = partyHintError(options.partyHint);
     if (error !== null) throw new Error(error);
@@ -173,7 +155,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
 
   let authMode: 'oauth2' | 'shared-secret';
   if (options.authMode !== undefined) {
-    authMode = requireAuthMode(options.authMode);
+    authMode = options.authMode;
   } else if (options.yes) {
     authMode = 'oauth2';
   } else {
@@ -205,7 +187,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
 
   let testMode: 'on' | 'off';
   if (options.testMode !== undefined) {
-    testMode = requireTestMode(options.testMode);
+    testMode = options.testMode;
   } else if (options.yes) {
     testMode = 'off';
   } else {
@@ -268,10 +250,10 @@ export function registerSetup(program: Command, deps: CommandDeps): void {
     .action(async (_local: unknown, command: Command) => {
       /** `--project` and `--dry-run` come from the shared context. */
       const opts = command.opts<{
-        authMode?: string;
+        authMode?: 'oauth2' | 'shared-secret';
         partyHint?: string;
-        testMode?: string;
-        appRewards?: string;
+        testMode?: 'on' | 'off';
+        appRewards?: 'on' | 'off';
         yes?: boolean;
       }>();
       await deps.run(command, async (ctx) => {

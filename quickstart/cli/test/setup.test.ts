@@ -148,20 +148,6 @@ describe('runSetup', () => {
     expect(await localFile(dir)).toContain('APP_REWARDS=off');
   });
 
-  test('rejects an invalid --app-rewards value', async () => {
-    const dir = await tempProject();
-    await expect(
-      runSetup({
-        projectDir: dir,
-        io: scriptedIo([]).io,
-        env: { USER: 'carol' },
-        dryRun: false,
-        yes: true,
-        appRewards: 'maybe',
-      }),
-    ).rejects.toThrow('--app-rewards must be on or off.');
-  });
-
   test('rejects an invalid flag before asking anything', async () => {
     const dir = await tempProject();
     const io = scriptedIo([]);
@@ -172,9 +158,9 @@ describe('runSetup', () => {
         env: { USER: 'alice' },
         dryRun: false,
         yes: false,
-        authMode: 'basic',
+        partyHint: 'App User 1',
       }),
-    ).rejects.toThrow('--auth-mode must be oauth2 or shared-secret.');
+    ).rejects.toThrow('Party hint must look like organisation-function-number.');
     expect(io.output()).toBe('');
   });
 });

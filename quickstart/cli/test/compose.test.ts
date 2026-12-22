@@ -12,7 +12,6 @@ import {
   composeProjectName,
 } from '../src/lib/compose.ts';
 import { type Project, readProject, type Settings } from '../src/lib/project.ts';
-import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
 import { checkoutLocalnet, fakeRunner, testContext } from './runner.ts';
 
@@ -122,12 +121,6 @@ describe('composeArgs', () => {
     ]);
   });
 
-  test('constraints: false drops the constraint files even when the settings enable them', () => {
-    expect(composeArgs(settingsWith(), { constraints: false })).not.toContain(
-      '/l/resource-constraints.yaml',
-    );
-  });
-
   /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
   test('loads only the TypeScript backend files, before user overrides', () => {
     /** Enable debug so an accidental Java debugger override is visible in the result. */
@@ -146,8 +139,8 @@ describe('composeArgs', () => {
     expect(args).not.toContain('./docker/backend-service/compose.java.yaml');
     expect(args).toContain('./docker/backend-service/resource-constraints.ts.yaml');
     expect(args).not.toContain('./docker/backend-service/resource-constraints.java.yaml');
-    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
-    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
+    expect(composeArgs(settings, 'install-request')).not.toContain(override);
+    expect(composeArgs(settings, 'daml-shell')).not.toContain(override);
   });
 
   test('appends extra files after the built-in lists', () => {
@@ -210,7 +203,7 @@ describe('composeEnv', () => {
 
 describe('composeArgs shell and install request', () => {
   test('the shell uses its own Compose file and env file, with no profiles or constraints', () => {
-    expect(composeArgs(settingsWith(), { stack: 'daml-shell' })).toEqual([
+    expect(composeArgs(settingsWith(), 'daml-shell')).toEqual([
       '-f',
       '/m/daml-shell/compose.yaml',
       ...OAUTH2_ENV,
@@ -220,7 +213,7 @@ describe('composeArgs shell and install request', () => {
   });
 
   test('the install request uses its own Compose file and the shared env files', () => {
-    expect(composeArgs(settingsWith(), { stack: 'install-request' })).toEqual([
+    expect(composeArgs(settingsWith(), 'install-request')).toEqual([
       '-f',
       'docker/create-app-install-request/compose.yaml',
       ...OAUTH2_ENV,
@@ -230,7 +223,7 @@ describe('composeArgs shell and install request', () => {
   test('appends extra env files after the shell env file', () => {
     const settings = settingsWith({ authMode: 'shared-secret' });
     settings.extraEnvFiles = ['./mine.env'];
-    const args = composeArgs(settings, { stack: 'daml-shell' });
+    const args = composeArgs(settings, 'daml-shell');
     expect(args.indexOf('./mine.env')).toBeGreaterThan(
       args.indexOf(`${settings.modulesDir}/daml-shell/compose.env`),
     );
@@ -266,7 +259,7 @@ describe('composeFetched', () => {
     expect(calls.some(({ cmd }) => cmd[0] === 'git' && cmd.includes('apply'))).toBe(true);
     calls.length = 0;
     expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
-    expect(calls.map(({ cmd }) => cmd[0])).toEqual(['docker']);
+    expect(calls.map(({ cmd }) => cmd[1])).toEqual(['info', 'compose']);
     await writeFile(join(patchesDir, '01-change.patch'), 'patch-v2\n');
     calls.length = 0;
     expect(await composeFetched(context, project, ['up', '-d'])).toBe(0);
@@ -280,17 +273,9 @@ describe('composeFetched', () => {
     const project = readProject(dir, {});
     const context = testContext(dir, { runner });
     expect(await composeFetched(context, project, ['up', '-d'])).toBe(1);
-    expect(calls.some(({ cmd }) => cmd[0] === 'docker')).toBe(false);
+    expect(calls.some(({ cmd }) => cmd[1] === 'compose')).toBe(false);
   });
 });
-
-/** Command context for `dir` with a recording runner and captured notes. */
-function existingContext(dir: string, env: Record<string, string> = {}) {
-  const fake = fakeRunner();
-  const io = scriptedIo([]);
-  const context = testContext(dir, { io: io.io, env, runner: fake.runner });
-  return { context, fake, io };
-}
 
 describe('composeExisting', () => {
   test('uses the full file list without fetching when the cache exists but its patches changed', async () => {
@@ -299,10 +284,12 @@ describe('composeExisting', () => {
     const patchesDir = join(dir, 'docker', 'modules', 'localnet-overrides', 'patches');
     await mkdir(patchesDir, { recursive: true });
     await writeFile(join(patchesDir, '01-change.patch'), 'patch\n');
-    const { context, fake } = existingContext(dir);
-    expect(await composeExisting(context, readProject(dir, {}), ['ps'])).toBe(0);
-    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker']);
-    expect(fake.calls[0]?.cmd).toContain(
+    const { runner, calls } = fakeRunner();
+    expect(await composeExisting(testContext(dir, { runner }), readProject(dir, {}), ['ps'])).toBe(
+      0,
+    );
+    expect(calls.map(({ cmd }) => cmd[1])).toEqual(['info', 'compose']);
+    expect(calls.at(-1)?.cmd).toContain(
       join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA, 'compose.yaml'),
     );
   });
@@ -314,10 +301,8 @@ describe('composeProjectName', () => {
     const dir = await tempProject('AUTH_MODE=shared-secret\n');
     const project = readProject(dir, {});
     expect(composeProjectName(project)).toBe('quickstart');
-    expect(composeProjectName(project, { stack: 'install-request' })).toBe(
-      'create-app-install-request',
-    );
-    expect(composeProjectName(project, { stack: 'daml-shell' })).toBe('daml-shell');
+    expect(composeProjectName(project, 'install-request')).toBe('create-app-install-request');
+    expect(composeProjectName(project, 'daml-shell')).toBe('daml-shell');
   });
 
   test('prefers a non-empty COMPOSE_PROJECT_NAME from the shell', async () => {
@@ -330,9 +315,7 @@ describe('composeProjectName', () => {
     /** Checkout whose `.env.local` names the project, as Compose reads it from that env file. */
     const dir = await tempProject('AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n');
     expect(composeProjectName(readProject(dir, {}))).toBe('fromlocal');
-    expect(composeProjectName(readProject(dir, {}), { stack: 'install-request' })).toBe(
-      'fromlocal',
-    );
+    expect(composeProjectName(readProject(dir, {}), 'install-request')).toBe('fromlocal');
     expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
       'fromshell',
     );

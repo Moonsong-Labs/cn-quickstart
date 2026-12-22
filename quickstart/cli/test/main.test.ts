@@ -44,13 +44,6 @@ describe('runCli', () => {
     expect(io.output()).toContain('setup');
   });
 
-  test('a setup flag without the setup command exits 2', async () => {
-    const io = scriptedIo([]);
-    expect(await runCli(['--auth-mode', 'oauth2'], io.io)).toBe(2);
-    expect(io.noted()).toContain("unknown option '--auth-mode'");
-    expect(io.output()).toBe('');
-  });
-
   test('clean --help explains each target', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['clean', '--help'], io.io)).toBe(0);
@@ -60,9 +53,14 @@ describe('runCli', () => {
     expect(io.output()).toContain('Asks first unless --yes');
   });
 
-  test('an unknown UI name exits 2', async () => {
+  test.each([
+    ['open', 'nope'],
+    ['setup', '--auth-mode', 'nope'],
+    ['setup', '--test-mode', 'nope'],
+    ['setup', '--app-rewards', 'nope'],
+  ])('an unknown choice exits 2: qs %s %s %s', async (...args) => {
     const io = scriptedIo([]);
-    expect(await runCli(['open', 'nope'], io.io)).toBe(2);
+    expect(await runCli(args, io.io)).toBe(2);
     expect(io.noted()).toContain('Allowed choices');
   });
 

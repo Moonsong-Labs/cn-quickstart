@@ -30,7 +30,7 @@ export async function runInstallRequest(ctx: CommandContext): Promise<number> {
   const cmd = [
     'docker',
     'compose',
-    ...composeArgs(project.settings, { stack: 'install-request', constraints: false }),
+    ...composeArgs(project.settings, 'install-request'),
     'run',
     '--rm',
     'container',

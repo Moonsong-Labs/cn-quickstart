@@ -26,16 +26,6 @@ export const OPEN_NAMES = OPEN_TARGETS.map(([name]) => name);
 export type OpenName = (typeof OPEN_TARGETS)[number][0];
 
 /**
- * Narrow a command argument to an `OpenName`.
- * Throws when Commander did not already reject the name.
- */
-function knownOpenName(name: string): OpenName {
-  const found = OPEN_NAMES.find((item) => item === name);
-  if (found === undefined) throw new Error(`Unknown UI: ${name}. Run qs open to list them.`);
-  return found;
-}
-
-/**
  * URL for a known UI name.
  * Throws when `name` is not in `OPEN_TARGETS`. The command rejects those names before this runs.
  */
@@ -50,7 +40,7 @@ export function openTargetUrl(name: OpenName): string {
  * macOS uses `open`. Linux uses `xdg-open`. Anything else prints the URL.
  * A missing opener also prints the URL instead of failing.
  */
-export async function runOpen(ctx: CommandContext, name?: string): Promise<number> {
+export async function runOpen(ctx: CommandContext, name?: OpenName): Promise<number> {
   if (name === undefined) {
     ctx.io.note(`${paint('bold', 'Quickstart UIs')}\n\n`);
     for (const [key, url] of OPEN_TARGETS) {
@@ -58,7 +48,7 @@ export async function runOpen(ctx: CommandContext, name?: string): Promise<numbe
     }
     return 0;
   }
-  const url = openTargetUrl(knownOpenName(name));
+  const url = openTargetUrl(name);
   const opener =
     process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : null;
   if (opener === null) {
@@ -88,7 +78,7 @@ export function registerOpen(program: Command, deps: CommandDeps): void {
     .addSharedOptions(program.command('open'))
     .description('Open a Quickstart UI in the browser')
     .addArgument(new Argument('[name]', 'UI to open').choices([...OPEN_NAMES]))
-    .action(async (name: string | undefined, _local: unknown, command: Command) => {
+    .action(async (name: OpenName | undefined, _local: unknown, command: Command) => {
       await deps.run(command, (ctx) => runOpen(ctx, name));
     });
 }
