@@ -579,26 +579,12 @@ To check a specific service use grep. e.g. ``docker ps | grep backend-service``.
 
 .. cf-docs-snippet-cn-quickstart-devnet-health-check-docker-ps-end
 
-Via, CURL, get a token and then ping the service.
-
-Get an auth token:
-
-.. code-block:: bash
-   :name: cf-docs-snippet-cn-quickstart-devnet-health-check-get-token-start
-
-   TOKEN=$(curl -s -X POST "http://keycloak.localhost:8082/realms/AppProvider/protocol/openid-connect/token" \
-     -d "grant_type=client_credentials" \
-     -d "client_id=app-provider-validator" \
-     -d "client_secret=AL8648b9SfdTFImq7FV56Vd0KHifHBuC" | jq -r .access_token)
-
-.. cf-docs-snippet-cn-quickstart-devnet-health-check-get-token-end
-
-Call the service of your choice:
+Check that the backend responds:
 
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-health-check-call-service-start
 
-   Backend health check: curl -H "Authorization: Bearer $TOKEN" http://localhost:8089/actuator/health
+   curl -fsS http://localhost:8089/health
 
 .. cf-docs-snippet-cn-quickstart-devnet-health-check-call-service-end
 
