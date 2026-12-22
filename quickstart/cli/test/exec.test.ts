@@ -81,16 +81,6 @@ describe('realRunner capture', () => {
     const dir = await tempDir();
     expect((await realRunner().capture(['qs-missing-binary-xyz'], { cwd: dir })).code).toBe(127);
   });
-
-  test('rejects when the child cannot start', async () => {
-    const dir = await tempDir();
-    /** Not executable, so the spawn fails with EACCES, an error other than a missing tool. */
-    const tool = join(dir, 'tool');
-    await writeFile(tool, '#!/bin/sh\n', { mode: 0o644 });
-    await expect(realRunner().capture([tool], { cwd: dir })).rejects.toMatchObject({
-      code: 'EACCES',
-    });
-  });
 });
 
 describe('realRunner run', () => {

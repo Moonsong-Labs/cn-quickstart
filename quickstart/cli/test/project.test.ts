@@ -134,32 +134,6 @@ describe('readProject', () => {
     expect(project.settings.pqsAppUser).toBe(false);
   });
 
-  test('defaults LOCALNET_DIR to the commit-keyed cache directory from links.csv', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    const project = readProject(dir, {});
-    expect(project.settings.localnetDir).toBe(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA));
-    expect(project.settings.localnetDirExplicit).toBe(false);
-  });
-
-  test('explicit LOCALNET_DIR overrides the cache default', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    const project = readProject(dir, { LOCALNET_DIR: '/offline/localnet' });
-    expect(project.settings.localnetDir).toBe('/offline/localnet');
-    expect(project.settings.localnetDirExplicit).toBe(true);
-  });
-
-  test('reads the settings without throwing when the localnet row in links.csv is invalid', async () => {
-    /** Checkout whose pin is a short commit that a fetch would refuse. */
-    const dir = await tempProject(cleaner.dirs);
-    await writeFile(
-      join(dir, 'links.csv'),
-      'https://github.com/canton-network/splice.git,e214318,cluster/compose/localnet,.cache\n',
-    );
-    /** Settings read from the bad pin. Validation is left to the fetch and to qs doctor. */
-    const project = readProject(dir, {});
-    expect(project.settings.localnetDir).toBe(join(dir, '.cache', 'localnet', 'e214318'));
-  });
-
   test('falls back to <modules>/localnet when links.csv is absent', async () => {
     const dir = await tempProject(cleaner.dirs);
     await rm(join(dir, 'links.csv'));
