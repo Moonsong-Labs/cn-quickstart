@@ -38,11 +38,11 @@ The Quickstart DevNet deployment splits across two components:
    │                         splice-node                            │
    │  ┌─────────────┐  ┌─────────────┐  ┌──────────┐  ┌──────────┐  │
    │  │ Participant │  │  Validator  │  │ Wallet-UI│  │  ANS-UI  │  │
-   │  │   :8080     │  │   :5012     │  │  :3000   │  │  :3000   │  │
+   │  │   :7575     │  │   :5003     │  │  :3000   │  │  :3000   │  │
    │  └─────────────┘  └─────────────┘  └──────────┘  └──────────┘  │
    └────────────────────────────────────────────────────────────────┘
             │                  │
-            │ Ledger API       │ Registry API
+            │ Ledger API       │ Validator API
             ▼                  ▼
    ┌────────────────────────────────────────────────────────────────┐
    │                         cn-quickstart                          │
@@ -62,23 +62,13 @@ For a detailed explanation of this fully mediated architecture, see :ref:`quicks
 Quickstart configuration for DevNet
 -----------------------------------
 
-Quickstart environment variables are set for ``LocalNet`` usage by default,
-but ledger connections differ between ``LocalNet`` and ``DevNet`` configurations.
-For example:
+The DevNet module connects directly to the participant JSON Ledger API and the validator
+on the external Docker network. Its settings are in
+``quickstart/docker/modules/devnet/compose.env``.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 25 40 30
-
-   * - Variable
-     - LocalNet Value
-     - DevNet Value
-   * - ``LEDGER_HOST``
-     - ``localhost``
-     - ``grpc-ledger-api.localhost``
-   * - ``LEDGER_PORT``
-     - ``5001``
-     - ``80`` or ``8080``
+Set ``SCAN_URL`` to the Scan address used by your validator's sponsor SV.
+The backend uses this address for rewards and the Canton Coin Token Registry.
+Set ``TOKEN_REGISTRY_URL`` if you use a separate registry.
 
 .. _configure-host-entries:
 
@@ -122,7 +112,7 @@ You only need to complete this step one time.
      - JSON Ledger API (REST commands, DAR uploads)
    * - ``grpc-ledger-api.localhost``
      - ``http://grpc-ledger-api.localhost/``
-     - gRPC Ledger API (backend's ``LEDGER_HOST``)
+     - gRPC Ledger API
    * - ``validator.localhost``
      - ``http://validator.localhost/``
      - Validator application API
@@ -152,30 +142,17 @@ Clone the Splice-Node Validator repository
 
 In ``DevNet``, your Splice node validator runs locally and connects to the ``DevNet`` synchronizer.
 
-Clone the correct version of the Splice-node repository and navigate to the validator Docker Compose directory.
-As of the writing of this document, the most up to date version is 0.5.8.
-
-.. note::
-
-   You can check for the most up to date release for yourself by navigating to https://github.com/digital-asset/decentralized-canton-sync.
-   Click on "Main" then search through the ``release-line`` options.
-
-.. image:: images/devnet-decentralized-canton-sync-release-line-056.png
-   :alt: Release selection
-
-The following link downloads the ``0.5.8 splice-node`` release.
-Move the downloaded file to the location of your choice.
-(To download a different release, simply edit the version numbers in the URL).
-
-Click the link to download the splice node release:
-https://github.com/digital-asset/decentralized-canton-sync/releases/download/v0.5.8/0.5.8_splice-node.tar.gz
+Download a Splice-node release compatible with your DevNet sponsor.
+Quickstart pins Splice 0.11.0 in ``quickstart/.env``; the corresponding distribution is available at
+https://github.com/digital-asset/decentralized-canton-sync/releases/download/v0.11.0/0.11.0_splice-node.tar.gz.
+Check the sponsor's version before deploying.
 
 Move the ``splice-node`` tarball to your desired location and then unzip it.
 
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-untar-splice-node-start
 
-   tar xzvf 0.5.8_splice-node.tar.gz
+   tar xzvf 0.11.0_splice-node.tar.gz
 
 .. cf-docs-snippet-cn-quickstart-devnet-untar-splice-node-end
 
@@ -263,7 +240,7 @@ In terminal, from the ``/validator`` directory run:
 
 Verify that the Splice version matches the splice-node version that you recently downloaded and unzipped.
 Minor Splice versions change on a regular basis.
-You may elect to hard code ``SPLICE_VERSION`` rather than saving the most recent version. e.g. ``SPLICE_VERSION=0.5.8``
+Use the release compatible with the sponsor.
 
 Get the onboarding secret
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -315,11 +292,11 @@ Authentication
 
 .. note::
 
-   If you would like to connect to ``DevNet`` without authentication, you may skip this section and initiate the ``start.sh`` script without the ``-a`` flag.
+   The Quickstart DevNet module requires OAuth2 authentication.
 
 Update authentication variables in ``splice-node/docker-compose/validator/.env`` using Quickstart's pre-configured Keycloak values.
 The following Authentication values can be found in ``cn-quickstart``'s keycloak ``env``, realm and user JSON files.
-Files include ``quickstart/quickstart/docker/modules/keycloak/compose.env``, ``AppProvider-realm.json``, and ``AppProvider-users-0.json``.
+See ``quickstart/docker/modules/devnet/compose.env`` and the realm and user files in its ``conf/keycloak`` directory.
 
 ``splice-node/docker-compose/validator/.env``
 
@@ -329,7 +306,7 @@ Files include ``quickstart/quickstart/docker/modules/keycloak/compose.env``, ``A
    # Authentication
 
    # OIDC Provider URLs
-   AUTH_URL="http://keycloak.localhost:8082"
+   AUTH_URL="http://host.docker.internal:8082"
    AUTH_JWKS_URL="http://host.docker.internal:8082/realms/AppProvider/protocol/openid-connect/certs"
    AUTH_WELLKNOWN_URL="http://host.docker.internal:8082/realms/AppProvider/.well-known/openid-configuration"
 
@@ -342,9 +319,9 @@ Files include ``quickstart/quickstart/docker/modules/keycloak/compose.env``, ``A
    VALIDATOR_AUTH_CLIENT_ID="app-provider-validator"
    VALIDATOR_AUTH_CLIENT_SECRET="AL8648b9SfdTFImq7FV56Vd0KHifHBuC"
 
-   # Admin users 
-   LEDGER_API_ADMIN_USER="service-account-app-provider-validator"
-   WALLET_ADMIN_USER="app-provider"
+   # Admin users (Keycloak user IDs from AppProvider-users-0.json)
+   LEDGER_API_ADMIN_USER="c87743ab-80e0-4b83-935a-4c0582226691"
+   WALLET_ADMIN_USER="553c6754-8879-41c9-ae80-b302f5af92c9"
 
    # UI Clients
    WALLET_UI_CLIENT_ID="app-provider-wallet"
@@ -396,42 +373,46 @@ Flag descriptions
    * - ``-a``
      - Enable authentication
 
-.. note::
-
-   You can omit the ``-a`` flag to skip authentication setup.
-   This may make initial testing easier, but you should enable authentication for production use.
-
 While ``DevNet`` is starting, move on to the next step.
 (You'll need to complete the next step before ``DevNet`` is able to connect).
+
+Build the DAR
+-------------
+
+From the Quickstart directory, build the archive required by DevNet onboarding.
+
+.. code-block:: bash
+   :name: cf-docs-snippet-cn-quickstart-devnet-make-build-daml-start
+
+   pnpm qs build daml
+
+.. cf-docs-snippet-cn-quickstart-devnet-make-build-daml-end
+
+Verify that the DAR was created.
+
+.. code-block:: bash
+   :name: cf-docs-snippet-cn-quickstart-devnet-verify-dar-exists-start
+
+   ls -la daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar
+
+.. cf-docs-snippet-cn-quickstart-devnet-verify-dar-exists-end
 
 Spin up the Quickstart DevNet
 -----------------------------
 
-In a second terminal, navigate to the Quickstart ``DevNet`` Docker Compose directory.
+In the same terminal, enter the DevNet Docker Compose directory and start the backend.
 
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-cd-devnet-compose-dir-start
 
-   cd cn-quickstart/quickstart/docker/modules/devnet
+   cd docker/modules/devnet
 
-   docker compose --env-file compose.env --profile devnet up -d postgres-keycloak keycloak nginx-keycloak postgres-pqs pqs-app-provider backend-service
+   docker compose --env-file compose.env --profile devnet up -d --build backend-service
 
 .. cf-docs-snippet-cn-quickstart-devnet-cd-devnet-compose-dir-end
 
-.. code-block:: text
-   :name: cf-docs-snippet-cn-quickstart-devnet-devnet-compose-up-output-start
-
-   devnet ~ % docker compose --env-file compose.env --profile devnet up -d postgres-keycloak keycloak nginx-keycloak postgres-pqs pqs-app-provider backend-service
-   [+] Running 7/7
-    ✔ Container postgres-pqs          Healthy                  27.5s 
-    ✔ Container postgres-keycloak     Healthy                  6.2s 
-    ✔ Container keycloak              Healthy                  26.7s 
-    ✔ Container nginx-keycloak        Started                  26.7s 
-    ✔ Container splice-onboarding     Healthy                  41.3s 
-    ✔ Container pqs-app-provider      Started                  27.3s 
-    ✔ Container backend-service       Started                  41.4s 
-
-.. cf-docs-snippet-cn-quickstart-devnet-devnet-compose-up-output-end
+Compose builds the TypeScript backend image, starts its dependencies, uploads the DAR
+through onboarding and waits for the PQS schema to be ready.
 
 ``DevNet`` connects shortly after spinning up the docker containers.
 A successful connection shows healthy containers.
@@ -444,47 +425,18 @@ A successful connection shows healthy containers.
 
    See the Troubleshooting section if you experience a ``vmnetd`` error.
 
-Build and upload the DAR
-------------------------
+Upload a DAR manually
+---------------------
 
-Return to the ``/quickstart`` directory.
+Onboarding uploads the licensing DAR during startup. For subsequent manual uploads,
+return to the ``/quickstart`` directory.
 
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-return-to-quickstart-dir-start
 
-   cd ../../../
+   cd ../../..
 
 .. cf-docs-snippet-cn-quickstart-devnet-return-to-quickstart-dir-end
-
-Then build the Daml code.
-
-.. code-block:: bash
-   :name: cf-docs-snippet-cn-quickstart-devnet-make-build-daml-start
-
-   pnpm qs build daml
-
-.. cf-docs-snippet-cn-quickstart-devnet-make-build-daml-end
-
-Verify that the ``DAR`` was created.
-
-.. code-block:: bash
-   :name: cf-docs-snippet-cn-quickstart-devnet-verify-dar-exists-start
-
-   ls -la daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar
-
-.. cf-docs-snippet-cn-quickstart-devnet-verify-dar-exists-end
-
-If successful, this command returns the ``DAR`` file.
-
-.. code-block:: text
-   :name: cf-docs-snippet-cn-quickstart-devnet-verify-dar-exists-output-start
-
-   -rw-r--r--  1 username  staff  685582 Nov 25 09:00 daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar
-
-.. cf-docs-snippet-cn-quickstart-devnet-verify-dar-exists-output-end
-
-Upload the DAR to your DevNet validator
----------------------------------------
 
 Get a token from Keycloak to make an authenticated request:
 
@@ -500,7 +452,7 @@ Get a token from Keycloak to make an authenticated request:
 
 (Note that the ``client_secret`` matches the ``app-provider-validator``'s ``secret`` in Keycloak's ``AppProvider-realm.json``).
 
-From the ``/quickstart`` directory, upload the ``DAR`` to your ``DevNet`` validator (MacOS users replace ``${LEDGER_PORT}`` with ``8080``):
+Upload the DAR to your DevNet validator using the published Nginx port (8080 in the macOS example):
 
 MacOS
 ^^^^^
@@ -521,7 +473,7 @@ Linux
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-dar-upload-linux-start
 
-   curl -X POST "http://json-ledger-api.localhost:${LEDGER_PORT}/v2/dars?vetAllPackages=true" \
+   curl -X POST "http://json-ledger-api.localhost:80/v2/dars?vetAllPackages=true" \
      -H "Authorization: Bearer $TOKEN" \
      -H 'Content-Type: application/octet-stream' \
      --data-binary @daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar
@@ -529,18 +481,6 @@ Linux
 .. cf-docs-snippet-cn-quickstart-devnet-dar-upload-linux-end
 
 An empty response of ``{}`` indicates a successful upload.
-
-Build the Backend
------------------
-
-Build the backend from the ``/quickstart`` directory:
-
-.. code-block:: bash
-   :name: cf-docs-snippet-cn-quickstart-devnet-make-build-backend-start
-
-   BACKEND=java pnpm qs build backend
-
-.. cf-docs-snippet-cn-quickstart-devnet-make-build-backend-end
 
 Configure Quickstart frontend for DevNet
 ----------------------------------------
@@ -564,12 +504,20 @@ Start the Vite development server.
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-make-vite-dev-start
 
-   pnpm qs dev frontend
+   VITE_BACKEND_PORT=8089 pnpm qs dev frontend
 
 .. cf-docs-snippet-cn-quickstart-devnet-make-vite-dev-end
 
-The frontend runs on ``port 5173``.
-Open your browser to:
+The frontend runs on ``port 5173``, matching the backend's ``OIDC_PUBLIC_ORIGIN``.
+If you change the frontend origin or backend port, update these settings accordingly.
+For the optional Nginx frontend, run the following from the DevNet Compose directory
+after building the frontend. Ensure port 80 is available.
+
+.. code-block:: bash
+
+   OIDC_PUBLIC_ORIGIN=http://app-provider.localhost docker compose --env-file compose.env --profile devnet up -d --build nginx
+
+When using Vite, open your browser to:
 
 http://app-provider.localhost:5173
 
@@ -610,7 +558,7 @@ Recipes
 Start and stop scripts
 ^^^^^^^^^^^^^^^^^^^^^^
 
-In the future, use the provided ``start.sh`` and ``stop.sh`` scripts to quickly start and stop Quickstart ``DevNet`` Docker containers.
+Use the provided ``start.sh`` and ``stop.sh`` scripts in the DevNet Compose directory to start the backend and its dependencies and stop the DevNet services.
 
 Use ``./start.sh`` to run a live log stream in terminal. (exit with ctrl+c)
 Opt for ``./start.sh -d`` to spin up the containers without a log stream.
@@ -640,8 +588,8 @@ Get an auth token:
 
    TOKEN=$(curl -s -X POST "http://keycloak.localhost:8082/realms/AppProvider/protocol/openid-connect/token" \
      -d "grant_type=client_credentials" \
-     -d "client_id=app-provider-backend" \
-     -d "client_secret=05dmL9DAUmDnIlfoZ5EQ7pKskWmhBlNz" | jq -r .access_token)
+     -d "client_id=app-provider-validator" \
+     -d "client_secret=AL8648b9SfdTFImq7FV56Vd0KHifHBuC" | jq -r .access_token)
 
 .. cf-docs-snippet-cn-quickstart-devnet-health-check-get-token-end
 
@@ -784,12 +732,12 @@ Change port ``80:80`` in ``"${HOST_BIND_IP:-127.0.0.1}:80:80"`` to ``8080:80``.
    :name: cf-docs-snippet-cn-quickstart-devnet-vmnetd-nginx-compose-start
 
    nginx:
-      image: "nginx:${NGINX_VERSION}"
+      image: "nginx/nginx-unprivileged:${NGINX_VERSION}"
       volumes:
         - ./nginx.conf:/etc/nginx/nginx.conf
         - ./nginx:/etc/nginx/includes
       ports:
-        - "${HOST_BIND_IP:-127.0.0.1}:8080:80" # Change this line from 80:80 to 8080:80
+        - "${HOST_BIND_IP:-127.0.0.1}:8080:8080" # Publish port 8080 instead of 80
       depends_on:
         - ans-web-ui
         - wallet-web-ui
@@ -798,7 +746,7 @@ Change port ``80:80`` in ``"${HOST_BIND_IP:-127.0.0.1}:80:80"`` to ``8080:80``.
       networks:
         - ${DOCKER_NETWORK:-splice_validator}
       healthcheck:
-        test: ["CMD", "service", "nginx", "status"]
+        test: ["CMD-SHELL", "kill -0 $(cat /tmp/nginx.pid)"]
         interval: 30s
         timeout: 10s
         retries: 3
@@ -809,15 +757,11 @@ Change port ``80:80`` in ``"${HOST_BIND_IP:-127.0.0.1}:80:80"`` to ``8080:80``.
 Troubleshoot frontend JavaScript mapping errors
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Switch BACKEND_PORT from 8080 to 8089
-"""""""""""""""""""""""""""""""""""""
+Set the Vite backend port
+"""""""""""""""""""""""""
 
-Open ``cn-quickstart/quickstart/.env`` in a text editor and change ``BACKEND_PORT=8080`` to ``BACKEND_PORT=8089``.
-
-Update proxyReq in vite configuration
-"""""""""""""""""""""""""""""""""""""
-
-Change line 35 in ``vite.config.ts`` from ``proxyReq.setHeader('host', 'app-provider.localhost')`` to ``proxyReq.setHeader('host', 'app-provider.localhost:5173')``.
+Start Vite with ``VITE_BACKEND_PORT=8089 pnpm qs dev frontend`` from the Quickstart
+directory. The port must match ``BACKEND_PORT`` in the DevNet module.
 
 Ping app-provider.localhost
 """""""""""""""""""""""""""
@@ -858,8 +802,8 @@ Get token for backend API access
 
    TOKEN=$(curl -s -X POST "http://keycloak.localhost:8082/realms/AppProvider/protocol/openid-connect/token" \
      -d "grant_type=client_credentials" \
-     -d "client_id=app-provider-backend" \
-     -d "client_secret=05dmL9DAUmDnIlfoZ5EQ7pKskWmhBlNz" | jq -r .access_token)
+     -d "client_id=app-provider-validator" \
+     -d "client_secret=AL8648b9SfdTFImq7FV56Vd0KHifHBuC" | jq -r .access_token)
 
 Verify token was retrieved
 """"""""""""""""""""""""""
@@ -1074,7 +1018,7 @@ Restart the ``splice-onboarding`` container:
    cd cn-quickstart/quickstart/docker/modules/devnet
    docker compose --env-file compose.env -f compose.yaml --profile devnet down -v
    docker compose --env-file compose.env -f compose.yaml --profile devnet build --no-cache splice-onboarding
-   docker compose --env-file compose.env -f compose.yaml --profile devnet up -d
+   docker compose --env-file compose.env -f compose.yaml --profile devnet up -d --build backend-service
 
 .. cf-docs-snippet-cn-quickstart-devnet-splice-onboarding-restart-end
 
