@@ -1,0 +1,22 @@
+{
+    "$schema": "https://lnav.org/schemas/format-v1.schema.json",
+    "canton_logstash_json": {
+        "value": {
+            "commandId": { "kind": "string", "identifier": true, "description": "Command ID of the ledger submission" },
+            "updateId": { "kind": "string", "identifier": true, "description": "Ledger update that the command created" },
+            "contractId": { "kind": "string", "identifier": true, "description": "Contract the choice was exercised on" },
+            "choiceName": { "kind": "string", "identifier": true, "hidden": true, "description": "Daml choice" },
+            "templateId": { "kind": "string", "identifier": true, "hidden": true, "description": "Daml template of the contract" },
+            "actAs": { "kind": "json", "hidden": true, "description": "Parties that submitted the command" },
+            "method": { "kind": "string", "identifier": true, "hidden": true, "description": "HTTP method" },
+            "path": { "kind": "string", "hidden": true, "description": "HTTP path without the query string" },
+            "status": { "kind": "integer", "foreign-key": true, "hidden": true, "description": "HTTP status" },
+            "durationMs": { "kind": "integer", "hidden": true, "description": "Duration in milliseconds" },
+            "errorCode": { "kind": "string", "identifier": true, "description": "Error code from the ledger or the OIDC provider" },
+            "errorName": { "kind": "string", "identifier": true, "description": "Class of the error" },
+            "errorMessage": { "kind": "string", "description": "Error text that is safe to log" },
+            "trace_id": { "kind": "string", "identifier": true, "hidden": true, "description": "PQS's own trace, which is not the ledger's trace" },
+            "application": { "kind": "string", "identifier": true, "hidden": true, "description": "Always pqs" }
+        }
+    }
+}
