@@ -9,18 +9,28 @@ import { definedEnv, loggedRun } from './exec.ts';
 import { isMissing } from './fs.ts';
 
 /**
- * `sdk-version` from `daml/licensing/daml.yaml`.
- * Matches `VersionFiles.kt`: comments are stripped, and the first `sdk-version:` line wins.
- * Throws when the file or the key is missing.
+ * Read `sdk-version` from a `daml.yaml` body.
+ * Comments are stripped and the first matching line wins.
+ * Returns undefined when the key is absent.
  */
-export function damlSdkVersion(projectDir: string): string {
-  const path = join(projectDir, 'daml', 'licensing', 'daml.yaml');
-  const text = readFileSync(path, 'utf8');
+export function readSdkLine(text: string): string | undefined {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.split('#')[0]?.trim() ?? '';
     if (line.startsWith('sdk-version:')) return line.slice('sdk-version:'.length).trim();
   }
-  throw new Error('sdk-version not found in daml/licensing/daml.yaml');
+  return undefined;
+}
+
+/**
+ * `sdk-version` from `daml/licensing/daml.yaml`.
+ * Matches `VersionFiles.kt`: comments are stripped, and the first `sdk-version:` line wins.
+ * Throws when the file or the key is missing.
+ */
+function damlSdkVersion(projectDir: string): string {
+  const path = join(projectDir, 'daml', 'licensing', 'daml.yaml');
+  const version = readSdkLine(readFileSync(path, 'utf8'));
+  if (version === undefined) throw new Error('sdk-version not found in daml/licensing/daml.yaml');
+  return version;
 }
 
 /**

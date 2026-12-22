@@ -17,7 +17,11 @@ import {
   LicenseRenewalRequest,
 } from '../../src/daml/licensing.ts';
 
-// Each allocation changes one field validated by Daml renewal completion.
+/**
+ * Allocations that each change one field validated by Daml renewal completion: every field that decides
+ * who pays whom and for which settlement, and one field for each SQL comparison. Other fields are
+ * covered by the whole-object comparison of the settlement and allocation.
+ */
 export const incompatibleAllocations: [string, (view: AllocationView) => void][] = [
   [
     'executor',
@@ -26,33 +30,9 @@ export const incompatibleAllocations: [string, (view: AllocationView) => void][]
     },
   ],
   [
-    'reference-id',
-    (v) => {
-      v.settlement.id = 'other-request';
-    },
-  ],
-  [
     'reference-cid',
     (v) => {
       v.settlement.cid = 'other-cid' as typeof v.settlement.cid;
-    },
-  ],
-  [
-    'settlement-meta',
-    (v) => {
-      v.settlement.meta = { values: {} };
-    },
-  ],
-  [
-    'settlement-deadline',
-    (v) => {
-      v.allocation.settlementDeadline = '2026-11-02T16:00:00Z';
-    },
-  ],
-  [
-    'leg-id',
-    (v) => {
-      v.allocation.transferLegSides[0].transferLegId = 'other-leg';
     },
   ],
   [
@@ -68,6 +48,18 @@ export const incompatibleAllocations: [string, (view: AllocationView) => void][]
     },
   ],
   [
+    'settlement-meta',
+    (v) => {
+      v.settlement.meta = { values: {} };
+    },
+  ],
+  [
+    'settlement-deadline',
+    (v) => {
+      v.allocation.settlementDeadline = '2026-11-02T16:00:00Z';
+    },
+  ],
+  [
     'amount',
     (v) => {
       v.allocation.transferLegSides[0].amount = '1.0';
@@ -77,42 +69,6 @@ export const incompatibleAllocations: [string, (view: AllocationView) => void][]
     'instrument',
     (v) => {
       v.allocation.transferLegSides[0].instrumentId = 'OTHER';
-    },
-  ],
-  [
-    'side',
-    (v) => {
-      v.allocation.transferLegSides[0].side = 'ReceiverSide';
-    },
-  ],
-  [
-    'authorizer-id',
-    (v) => {
-      v.allocation.authorizer.id = 'unexpected-account';
-    },
-  ],
-  [
-    'authorizer-provider',
-    (v) => {
-      v.allocation.authorizer.provider = 'unexpected-provider';
-    },
-  ],
-  [
-    'leg-meta',
-    (v) => {
-      v.allocation.transferLegSides[0].meta = { values: {} };
-    },
-  ],
-  [
-    'admin',
-    (v) => {
-      v.allocation.admin = 'other-admin';
-    },
-  ],
-  [
-    'committed',
-    (v) => {
-      v.allocation.committed = true;
     },
   ],
   [

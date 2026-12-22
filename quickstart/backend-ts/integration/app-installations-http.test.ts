@@ -5,76 +5,18 @@ import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
 import { readPostgresConfig } from '../src/config/postgres.ts';
 import { AppInstall, AppInstallRequest, License } from '../src/daml/licensing.ts';
-import { createLedgerClient } from '../src/integrations/ledger/client.ts';
-import { connectLedger, type LedgerConnection } from '../src/integrations/ledger/connect.ts';
-import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
-import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
+import { connectLedger } from '../src/integrations/ledger/connect.ts';
+import { login } from '../test/fixtures/login.ts';
 import { startServer, type TestServer } from '../test/fixtures/server.ts';
-import { waitForPqs } from './fixtures/pqs.ts';
-
-/** Checks a known contract ID without requiring PQS to have indexed its template yet. */
-async function isActiveInPqs(pqs: Pool, contractId: string) {
-  /** The unfiltered active() function also works before a template's first event. */
-  const { rows } = await pqs.query('SELECT 1 FROM active() WHERE contract_id = $1 LIMIT 1', [
-    contractId,
-  ]);
-  return rows.length > 0;
-}
-
-/** Reads active contracts for one template as seen by the specified ledger party. */
-async function activeContracts(
-  { client }: LedgerConnection,
-  party: string,
-  templateId: string,
-  atOffset?: number,
-) {
-  /** Uses the command completion offset when reading a newly created request. */
-  const offset = atOffset ?? (await client.get('/v2/state/ledger-end')).offset;
-  if (offset === undefined) throw new Error('Ledger API did not return a ledger-end offset');
-  /** Uses the Ledger API independently of the HTTP backend and PQS. */
-  const contracts = await client.post('/v2/state/active-contracts', {
-    activeAtOffset: offset,
-    eventFormat: {
-      filtersByParty: {
-        [party]: {
-          cumulative: [{ identifierFilter: { TemplateFilter: { value: { templateId } } } }],
-        },
-      },
-      verbose: false,
-    },
-  });
-  return contracts.flatMap(({ contractEntry }) =>
-    contractEntry && 'JsActiveContract' in contractEntry
-      ? [contractEntry.JsActiveContract.createdEvent]
-      : [],
-  );
-}
+import { activeContracts, connectAppUser, createAppInstallRequest } from './fixtures/ledger.ts';
+import { countActive, waitForActive, waitForPqs } from './fixtures/pqs.ts';
 
 test('Covers the installation lifecycle through HTTP against LocalNet', async () => {
   /** Uses shared-secret HTTP sessions for both parties while ledger access keeps LocalNet OAuth. */
   const application = readApplicationConfig({ ...process.env, AUTH_MODE: 'shared-secret' });
   /** The provider service identity exercises the choices exercised by the HTTP handlers. */
   const ledger = await connectLedger();
-  /** Uses the App User's onboarded identity to submit installation requests. */
-  const {
-    APP_USER_LEDGER_API_URL: userUrl,
-    APP_USER_PARTY: configuredUserParty,
-    APP_USER_TOKEN: userToken,
-    APP_USER_LEDGER_USER_ID: userId,
-  } = process.env;
-  if (!userUrl || !configuredUserParty || !userToken || !userId)
-    throw new Error('Missing integration App User identity');
-  /** Keeps the validated App User party available to the request fixture. */
-  const userParty = configuredUserParty;
-
-  /** Seeds requests using the real App User participant and wallet token. */
-  const user: LedgerConnection = {
-    client: await createLedgerClient({
-      baseUrl: new URL(userUrl),
-      accessTokenProvider: createStaticTokenProvider({ token: userToken, ledgerUserId: userId }),
-    }),
-    ledgerUserId: userId,
-  };
+  const { user, userParty } = await connectAppUser();
   /** Identifies the configured App Provider used by the HTTP backend and assertions. */
   const providerParty = application.appProvider.partyId;
   /** Shares the live PQS database between the app and independent index checks. */
@@ -86,21 +28,6 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     server = await startServer({ fetch: (request) => app.fetch(request) });
     /** All HTTP calls hit the real listener rather than bypassing its server adapter. */
     const origin = server.url;
-
-    /** Opens a browser-style session and captures its cookie without following the redirect. */
-    async function login(username: string) {
-      /** Holds the response from the normal login route. */
-      const response = await fetch(new URL('/login', origin), {
-        method: 'POST',
-        body: new URLSearchParams({ username }),
-        redirect: 'manual',
-      });
-      expect(response.status).toBe(302);
-      /** Uses only the cookie pair in subsequent HTTP requests. */
-      const cookie = response.headers.get('set-cookie')?.split(';')[0];
-      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
-      return cookie;
-    }
 
     /** Sends JSON to the installation API as an authenticated party. */
     function post(path: string, cookie: string, body: object) {
@@ -132,27 +59,12 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     async function createRequest(timeoutMs?: number) {
       /** Distinguishes this request from onboarding and other integration fixtures. */
       const metadata = { integrationTest: randomUUID() };
-      /** Captures the user participant's completion offset for the new request. */
-      const { completionOffset } = await createAppInstallRequest(
-        user,
-        { provider: providerParty, user: userParty, meta: { values: metadata } },
-        randomUUID(),
-      );
-      /** Locates the request returned by the user participant's ACS. */
-      const matches = (
-        await activeContracts(user, userParty, AppInstallRequest.templateId, completionOffset)
-      ).filter(
-        (event) =>
-          AppInstallRequest.decoder.runWithException(event.createArgument).meta.values
-            .integrationTest === metadata.integrationTest,
-      );
-      expect(matches).toHaveLength(1);
-      /** Uses the real contract ID in all subsequent HTTP operations. */
-      const contractId = matches[0].contractId;
-      await waitForPqs('the new installation request', () => isActiveInPqs(pqs, contractId), {
-        timeoutMs,
-        retrySchemaErrors: 'include-undefined-column',
+      const contractId = await createAppInstallRequest(user, {
+        provider: providerParty,
+        user: userParty,
+        meta: { values: metadata },
       });
+      await waitForActive(pqs, [contractId], timeoutMs);
       return { contractId, provider: providerParty, user: userParty, meta: { data: metadata } };
     }
 
@@ -161,11 +73,11 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
       /** Reads the active contracts from the participant before checking indexed state. */
       const contracts = await activeContracts(ledger, providerParty, templateId);
       expect(contracts.some(({ contractId }) => contractId === id)).toBe(false);
-      await waitForPqs(`the archive of ${id}`, async () => !(await isActiveInPqs(pqs, id)));
+      await waitForPqs(`the archive of ${id}`, async () => (await countActive(pqs, [id])) === 0);
     }
 
     /** Starts independent HTTP sessions for the provisioned parties. */
-    const providerCookie = await login('app-provider');
+    const providerCookie = await login(app, 'app-provider');
     expect(
       (
         await post('/admin/tenant-registrations', providerCookie, {
@@ -176,7 +88,7 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
       ).status,
     ).toBe(201);
     /** Uses a non-admin session for the customer visibility and cancellation checks. */
-    const userCookie = await login('app-user');
+    const userCookie = await login(app, 'app-user');
 
     /** Verifies that rejection consumes the request without creating an installation. */
     // The first fixture may arrive while PQS is migrating or still indexing onboarding.
@@ -263,9 +175,7 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
       numLicensesCreated: '0',
     });
     await expectArchived(AppInstallRequest.templateId, accepted.contractId);
-    await waitForPqs('the new installation', async () =>
-      isActiveInPqs(pqs, installation.contractId),
-    );
+    await waitForActive(pqs, [installation.contractId]);
     expect(await list('/app-installs', providerCookie)).toContainEqual(installation);
     expect(await list('/app-installs', userCookie)).toContainEqual(installation);
 
@@ -301,12 +211,7 @@ test('Covers the installation lifecycle through HTTP against LocalNet', async ()
     if (!successor) throw new Error('Issuance did not produce a successor installation');
     expect(successor.contractId).not.toBe(installation.contractId);
     await expectArchived(AppInstall.templateId, installation.contractId);
-    await waitForPqs(
-      'the license and successor installation',
-      async () =>
-        (await isActiveInPqs(pqs, issued.licenseId)) &&
-        (await isActiveInPqs(pqs, successor.contractId)),
-    );
+    await waitForActive(pqs, [issued.licenseId, successor.contractId]);
     const expectedSuccessor = {
       ...expectedInstallation,
       contractId: successor.contractId,

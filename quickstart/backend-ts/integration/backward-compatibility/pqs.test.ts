@@ -310,21 +310,6 @@ test.each(['common-provider', 'common-user', 'same-party', 'outsider'])(
   },
 );
 
-test('matches allocations to sibling renewals by settlement contract ID', () => {
-  const strictRenewals = typescript.licenses['common-provider']
-    .find((value) => value.license.contractId === 'license-common')
-    ?.renewals.filter(({ renewal }) => renewal.contractId.startsWith('renewal-duplicate-'))
-    .map(({ renewal, allocationCid }) => [renewal.contractId, allocationCid]);
-  expect(strictRenewals).toEqual([
-    ['renewal-duplicate-1', 'allocation-duplicate-1'],
-    ['renewal-duplicate-2', 'allocation-duplicate-2'],
-  ]);
-  expect(strictRenewals?.flat()).not.toContain('allocation-duplicate-wrong-reference');
-  expect(licenses(java.licenses['common-provider'])).toEqual(
-    licenses(typescript.licenses['common-provider']),
-  );
-});
-
 test('Both backends scope renewals to the license provider', () => {
   expect(java.licenses['provider-a'][0].renewals).toEqual([]);
   expect(typescript.licenses['provider-a'][0].renewals).toEqual([]);

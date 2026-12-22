@@ -30,7 +30,7 @@ describe('runSetup', () => {
       yes: false,
     });
     expect(await localFile(dir)).toBe(
-      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-alice-1\nTEST_MODE=off',
+      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-alice-1\nTEST_MODE=off\n',
     );
     expect(io.output()).toContain('Enable OAuth2');
     expect(io.output()).toContain('(Y/n)');
@@ -53,7 +53,7 @@ describe('runSetup', () => {
       yes: false,
     });
     expect(await localFile(dir)).toBe(
-      'AUTH_MODE=shared-secret\nPARTY_HINT=Org-Func-2\nTEST_MODE=on',
+      'AUTH_MODE=shared-secret\nPARTY_HINT=Org-Func-2\nTEST_MODE=on\n',
     );
     expect(io.output()).toContain('Test mode is not for production.');
   });
@@ -72,7 +72,7 @@ describe('runSetup', () => {
     expect(io.output()).toContain('Enter yes or no.');
     expect(io.output()).toContain('organisation-function-number');
     expect(await localFile(dir)).toBe(
-      '# comment\nOTHER=1\nAUTH_MODE=oauth2\nPARTY_HINT=App-User-3\nTEST_MODE=off',
+      '# comment\nOTHER=1\nAUTH_MODE=oauth2\nPARTY_HINT=App-User-3\nTEST_MODE=off\n',
     );
   });
 
@@ -102,7 +102,7 @@ describe('runSetup', () => {
       yes: true,
     });
     expect(await localFile(dir)).toBe(
-      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-carol-1\nTEST_MODE=off',
+      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-carol-1\nTEST_MODE=off\n',
     );
   });
 

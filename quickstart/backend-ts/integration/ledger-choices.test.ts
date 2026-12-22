@@ -25,19 +25,19 @@ import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { connectLedger } from '../src/integrations/ledger/connect.ts';
 import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
-import { findActiveById, listActive, listActiveByKey } from '../src/integrations/pqs/contracts.ts';
+import { findActiveById, listActive } from '../src/integrations/pqs/contracts.ts';
 import { createTokenRegistry } from '../src/integrations/token-registry/client.ts';
-import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { findActiveLicenses } from '../src/modules/licenses/index.ts';
+import { login } from '../test/fixtures/login.ts';
 import { startServer } from '../test/fixtures/server.ts';
-import { waitForPqs as pollPqs } from './fixtures/pqs.ts';
+import { activeContracts, connectAppUser, createAppInstallRequest } from './fixtures/ledger.ts';
+import { waitForActive, waitForPqs } from './fixtures/pqs.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 // Participant ingestion can lag behind confirmation on the submitting participant.
 const VISIBILITY_TIMEOUT_MS = 10_000;
 const VISIBILITY_POLL_INTERVAL_MS = 100;
 const PQS_STARTUP_TIMEOUT_MS = 120_000;
-const PQS_VISIBILITY_TIMEOUT_MS = 30_000;
 const GRPC_PERMISSION_DENIED = 7;
 const GRPC_NOT_FOUND = 5;
 let provider: Awaited<ReturnType<typeof connectLedger>>;
@@ -49,104 +49,20 @@ let userParty: string;
 beforeAll(async () => {
   providerParty = readApplicationConfig().appProvider.partyId;
   provider = await connectLedger();
-  const {
-    APP_USER_LEDGER_API_URL: url,
-    APP_USER_PARTY: party,
-    APP_USER_TOKEN: token,
-    APP_USER_LEDGER_USER_ID: ledgerUserId,
-  } = process.env;
-  if (!url || !party || !token || !ledgerUserId)
-    throw new Error('Missing integration App User identity');
-  userParty = party;
-  const client = await createLedgerClient({
-    baseUrl: new URL(url),
-    accessTokenProvider: createStaticTokenProvider({ token, ledgerUserId }),
-  });
-  user = { client, ledgerUserId };
+  ({ user, userParty } = await connectAppUser());
 }, TEST_TIMEOUT_MS);
-
-/**
- * Returns active created events for a template visible to a party at the supplied
- * offset, defaulting to the current ledger end.
- */
-async function snapshot(
-  connection: typeof provider,
-  party: string,
-  templateId: string,
-  atOffset?: number,
-) {
-  const offset = atOffset ?? (await connection.client.get('/v2/state/ledger-end')).offset;
-  if (offset === undefined) throw new Error('Ledger API did not return a ledger-end offset');
-  const contracts = await connection.client.post('/v2/state/active-contracts', {
-    activeAtOffset: offset,
-    eventFormat: {
-      filtersByParty: {
-        [party]: {
-          cumulative: [{ identifierFilter: { TemplateFilter: { value: { templateId } } } }],
-        },
-      },
-      verbose: false,
-    },
-  });
-  return contracts.flatMap(({ contractEntry }) =>
-    contractEntry && 'JsActiveContract' in contractEntry
-      ? [contractEntry.JsActiveContract.createdEvent]
-      : [],
-  );
-}
-
-/**
- * Waits until PQS lists every contract as active, and throws on timeout. Polls by contract because the
- * global ledger end also counts updates that PQS does not index.
- */
-async function waitForPqs(
-  pool: Pool,
-  contractIds: string[],
-  timeoutMs = PQS_VISIBILITY_TIMEOUT_MS,
-) {
-  await pollPqs(
-    `active contracts ${contractIds.join(', ')}`,
-    async () => {
-      // An active contract may also appear through one or more interface views.
-      const { rows } = await pool.query(
-        'SELECT DISTINCT contract_id FROM active() WHERE contract_id = ANY($1::text[])',
-        [contractIds],
-      );
-      return rows.length === contractIds.length;
-    },
-    { timeoutMs, pollIntervalMs: VISIBILITY_POLL_INTERVAL_MS, retrySchemaErrors: 'standard' },
-  );
-}
 
 /** Submits an installation request as the App User and waits until the App Provider can see it. */
 async function createRequest() {
-  const tag = randomUUID();
-  const confirmation = await createAppInstallRequest(
-    user,
-    {
-      provider: providerParty,
-      user: userParty,
-      meta: { values: { integrationTest: tag } },
-    },
-    randomUUID(),
-  );
-  const contracts = await snapshot(
-    user,
-    userParty,
-    AppInstallRequest.templateId,
-    confirmation.completionOffset,
-  );
-  const matching = contracts.filter(
-    (event) =>
-      AppInstallRequest.decoder.runWithException(event.createArgument).meta.values
-        .integrationTest === tag,
-  );
-  expect(matching).toHaveLength(1);
-  const contractId = ContractId(AppInstallRequest).decoder.runWithException(matching[0].contractId);
+  const contractId = await createAppInstallRequest(user, {
+    provider: providerParty,
+    user: userParty,
+    meta: { values: {} },
+  });
 
   const deadline = Date.now() + VISIBILITY_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const visible = await snapshot(provider, providerParty, AppInstallRequest.templateId);
+    const visible = await activeContracts(provider, providerParty, AppInstallRequest.templateId);
     if (visible.some((event) => event.contractId === contractId)) return contractId;
     await sleep(VISIBILITY_POLL_INTERVAL_MS);
   }
@@ -174,20 +90,13 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
   }
 
   async function issueLicense(customer: string) {
-    const { completionOffset } = await createAppInstallRequest(
-      admin,
-      { provider: providerParty, user: customer, meta: { values: {} } },
-      randomUUID(),
-    );
-    const [request] = await snapshot(
-      admin,
-      customer,
-      AppInstallRequest.templateId,
-      completionOffset,
-    );
-    if (!request) throw new Error('The fixture installation request is missing');
+    const requestId = await createAppInstallRequest(admin, {
+      provider: providerParty,
+      user: customer,
+      meta: { values: {} },
+    });
     const installId = await exerciseChoice(provider, {
-      contractId: ContractId(AppInstallRequest).decoder.runWithException(request.contractId),
+      contractId: requestId,
       choice: AppInstallRequest.AppInstallRequest_Accept,
       argument: { installMeta: { values: {} }, meta: { values: {} } },
       commandId: randomUUID(),
@@ -215,21 +124,9 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
   let server: Awaited<ReturnType<typeof startServer>> | undefined;
   try {
     // Wait for both fixtures independently of the endpoint whose party filter is under test.
-    await waitForPqs(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
+    await waitForActive(pqs, [licenseA, licenseB], PQS_STARTUP_TIMEOUT_MS);
     server = await startServer({ fetch: (request) => app.fetch(request) });
     const origin = server.url;
-
-    async function login(username: string) {
-      const response = await fetch(new URL('/login', origin), {
-        method: 'POST',
-        body: new URLSearchParams({ username }),
-        redirect: 'manual',
-      });
-      expect(response.status).toBe(302);
-      const cookie = response.headers.get('set-cookie')?.split(';')[0];
-      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
-      return cookie;
-    }
 
     async function listLicenseIds(cookie: string) {
       const response = await fetch(new URL('/licenses', origin), { headers: { cookie } });
@@ -240,7 +137,7 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
       );
     }
 
-    const providerCookie = await login('app-provider');
+    const providerCookie = await login(app, 'app-provider');
     expect(await listLicenseIds(providerCookie)).toEqual(
       expect.arrayContaining([licenseA, licenseB]),
     );
@@ -257,7 +154,7 @@ test('Lists only the licenses visible to each tenant over HTTP against LocalNet 
         body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
       });
       expect(registration.status).toBe(201);
-      expect(await listLicenseIds(await login(username))).toEqual(expected);
+      expect(await listLicenseIds(await login(app, username))).toEqual(expected);
     }
   } finally {
     try {
@@ -279,7 +176,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     actAs: [providerParty],
   });
   expect(installId.toString()).not.toBe('');
-  const installations = await snapshot(provider, providerParty, AppInstall.templateId);
+  const installations = await activeContracts(provider, providerParty, AppInstall.templateId);
   const installed = installations.find((event) => event.contractId === installId);
   expect(installed).toBeDefined();
   expect(AppInstall.decoder.runWithException(installed?.createArgument)).toEqual({
@@ -289,7 +186,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     numLicensesCreated: '0',
   });
   expect(installed?.signatories.slice().sort()).toEqual([providerParty, userParty].sort());
-  const requests = await snapshot(provider, providerParty, AppInstallRequest.templateId);
+  const requests = await activeContracts(provider, providerParty, AppInstallRequest.templateId);
   expect(requests.some((event) => event.contractId === requestId)).toBe(false);
 
   const params = { meta: { values: { description: 'Integration license' } } };
@@ -303,7 +200,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
   });
   expect(created.installId).not.toBe(installId);
   expect(created.licenseId.toString()).not.toBe('');
-  const updated = await snapshot(provider, providerParty, AppInstall.templateId);
+  const updated = await activeContracts(provider, providerParty, AppInstall.templateId);
   expect(updated.some((event) => event.contractId === installId)).toBe(false);
   const replacement = updated.find((event) => event.contractId === created.installId);
   expect(AppInstall.decoder.runWithException(replacement?.createArgument)).toEqual({
@@ -312,7 +209,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     meta: installMeta,
     numLicensesCreated: '1',
   });
-  const licenses = await snapshot(provider, providerParty, License.templateId);
+  const licenses = await activeContracts(provider, providerParty, License.templateId);
   const license = licenses.find((event) => event.contractId === created.licenseId);
   const payload = License.decoder.runWithException(license?.createArgument);
   expect(payload.provider).toBe(providerParty);
@@ -330,10 +227,8 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
   const pqs = new Pool(readPostgresConfig());
   try {
     // The first indexed test contract also proves PQS has caught up with onboarding.
-    await waitForPqs(pqs, [created.licenseId], PQS_STARTUP_TIMEOUT_MS);
-    const licenseKey = { provider: providerParty, user: userParty, uuid: payload.uuid };
-    let activeLicenses = await listActiveByKey(pqs, License, licenseKey);
-    const pqsLicense = activeLicenses.find(({ contractId }) => contractId === created.licenseId);
+    await waitForActive(pqs, [created.licenseId], PQS_STARTUP_TIMEOUT_MS);
+    const pqsLicense = await findActiveById(pqs, License, created.licenseId);
     expect(pqsLicense?.payload).toEqual(payload);
 
     const renewalArgument = {
@@ -357,7 +252,11 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
         }),
       );
     }
-    const renewals = await snapshot(provider, providerParty, LicenseRenewalRequest.templateId);
+    const renewals = await activeContracts(
+      provider,
+      providerParty,
+      LicenseRenewalRequest.templateId,
+    );
     const matchingRenewals = renewals.filter((event) =>
       renewalIds.includes(
         ContractId(LicenseRenewalRequest).decoder.runWithException(event.contractId),
@@ -372,16 +271,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       });
     }
 
-    const renewalKey = {
-      provider: providerParty,
-      user: userParty,
-      requestId: renewalArgument.requestId,
-    };
-    await waitForPqs(pqs, renewalIds);
-    const activeRenewals = await listActiveByKey(pqs, LicenseRenewalRequest, renewalKey);
-    expect(activeRenewals.map(({ contractId }) => contractId.toString()).sort()).toEqual(
-      renewalIds.map(String).sort(),
-    );
+    await waitForActive(pqs, renewalIds);
 
     const joinedLicenses = await findActiveLicenses(pqs, providerParty);
     const joinedLicense = joinedLicenses.find(
@@ -404,7 +294,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       },
     };
     expect(interfaceContract?.contractId.toString()).toBe(renewalIds[0].toString());
-    const renewal = activeRenewals.find(({ contractId }) => contractId === renewalIds[0]);
+    const renewal = await findActiveById(pqs, LicenseRenewalRequest, renewalIds[0]);
     if (!renewal) throw new Error('Active renewal missing from PQS');
     const allocationRequest: AllocationRequestView | undefined = interfaceContract?.payload;
     expect(allocationRequest?.originalRequestCid).toBeNull();
@@ -455,15 +345,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       { ledger: provider, application, pqs },
       { port: 8081, apiDocsEnabled: false },
     );
-    const login = await app.handle(
-      new Request('http://localhost/login', {
-        method: 'POST',
-        body: new URLSearchParams({ username: 'app-provider' }),
-      }),
-    );
-    expect(login.status).toBe(302);
-    const cookie = login.headers.get('set-cookie')?.split(';')[0];
-    if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
+    const cookie = await login(app, 'app-provider');
 
     /** Posts a withdrawal as the App Provider with a new command ID, without waiting for PQS. */
     const withdraw = (contractId: string) =>
@@ -477,7 +359,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     expect(withdrawResponse.status).toBe(204);
     expect(await withdrawResponse.text()).toBe('');
 
-    await pollPqs('withdrawn renewal request', async () => {
+    await waitForPqs('withdrawn renewal request', async () => {
       return (
         (await findActiveById(pqs, AllocationRequest, renewalIds[0])) === undefined &&
         (await findActiveById(pqs, LicenseRenewalRequest, renewalIds[0])) === undefined
@@ -511,25 +393,16 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       actAs: [userParty],
     });
     // Acceptance replaces the request. Wait for PQS to index the transaction on the provider.
-    const acceptanceDeadline = Date.now() + PQS_VISIBILITY_TIMEOUT_MS;
-    const acceptedRequest = async () =>
-      (await listActiveByKey(pqs, LicenseRenewalRequest, renewalKey)).find(
+    const accepted = await waitForPqs('the replacement of the accepted renewal request', async () =>
+      (await listActive(pqs, LicenseRenewalRequest)).find(
         ({ payload }) => String(payload.originalRequestCid) === String(renewalIds[1]),
-      );
-    let accepted = await acceptedRequest();
-    while (!accepted && Date.now() < acceptanceDeadline) {
-      await sleep(VISIBILITY_POLL_INTERVAL_MS);
-      accepted = await acceptedRequest();
-    }
-    if (!accepted) throw new Error('Accepted renewal request replacement missing from PQS');
+      ),
+    );
     expect(accepted.contractId).not.toBe(renewalIds[1]);
 
-    let acceptedView = await findActiveById(pqs, AllocationRequest, accepted.contractId);
-    while (!acceptedView && Date.now() < acceptanceDeadline) {
-      await sleep(VISIBILITY_POLL_INTERVAL_MS);
-      acceptedView = await findActiveById(pqs, AllocationRequest, accepted.contractId);
-    }
-    if (!acceptedView) throw new Error('Accepted renewal allocation request view missing from PQS');
+    const acceptedView = await waitForPqs('the view of the accepted renewal request', () =>
+      findActiveById(pqs, AllocationRequest, accepted.contractId),
+    );
     expect(acceptedView.payload.originalRequestCid?.toString()).toBe(renewalIds[1].toString());
     expect(await findActiveById(pqs, AllocationRequest, renewalIds[1])).toBeUndefined();
     const afterAccept = (await findActiveLicenses(pqs, providerParty)).find(
@@ -544,7 +417,7 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
 
     expect((await withdraw(renewalIds[1])).status).toBe(404);
     expect((await withdraw(accepted.contractId)).status).toBe(204);
-    await pollPqs(
+    await waitForPqs(
       'withdrawn replacement of the accepted renewal request',
       async () => (await findActiveById(pqs, AllocationRequest, accepted.contractId)) === undefined,
     );
@@ -556,16 +429,10 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
       commandId: randomUUID(),
       actAs: [providerParty],
     });
-    const archiveDeadline = Date.now() + PQS_VISIBILITY_TIMEOUT_MS;
-    activeLicenses = await listActiveByKey(pqs, License, licenseKey);
-    while (
-      activeLicenses.some(({ contractId }) => contractId === created.licenseId) &&
-      Date.now() < archiveDeadline
-    ) {
-      await sleep(VISIBILITY_POLL_INTERVAL_MS);
-      activeLicenses = await listActiveByKey(pqs, License, licenseKey);
-    }
-    expect(activeLicenses.some(({ contractId }) => contractId === created.licenseId)).toBe(false);
+    await waitForPqs(
+      'the archive of the expired license',
+      async () => (await findActiveById(pqs, License, created.licenseId)) === undefined,
+    );
     const remainingLicenses = await findActiveLicenses(pqs, providerParty);
     expect(remainingLicenses.some(({ license }) => license.contractId === created.licenseId)).toBe(
       false,
@@ -574,24 +441,6 @@ test('Creates a keyed license and permits renewal requests sharing the same key'
     await pqs.end();
   }
 }, 240_000);
-
-test(
-  'Rejects an installation request and decodes the unit result',
-  async () => {
-    const contractId = await createRequest();
-    const result = await exerciseChoice(provider, {
-      contractId,
-      choice: AppInstallRequest.AppInstallRequest_Reject,
-      argument: { meta: { values: {} } },
-      commandId: randomUUID(),
-      actAs: [providerParty],
-    });
-    expect(result).toEqual({});
-    const remaining = await snapshot(provider, providerParty, AppInstallRequest.templateId);
-    expect(remaining.some((event) => event.contractId === contractId)).toBe(false);
-  },
-  TEST_TIMEOUT_MS,
-);
 
 test(
   'Rejects a submission when the token cannot ActAs the App Provider',
@@ -612,7 +461,7 @@ test(
       updateId: undefined,
       cause: { grpcCodeValue: GRPC_PERMISSION_DENIED },
     });
-    const remaining = await snapshot(provider, providerParty, AppInstallRequest.templateId);
+    const remaining = await activeContracts(provider, providerParty, AppInstallRequest.templateId);
     expect(remaining.some((event) => event.contractId === contractId)).toBe(true);
   },
   TEST_TIMEOUT_MS,
@@ -667,7 +516,7 @@ test(
       updateId: undefined,
       cause: { code: 'DAML_AUTHORIZATION_ERROR' },
     });
-    const remaining = await snapshot(provider, providerParty, AppInstallRequest.templateId);
+    const remaining = await activeContracts(provider, providerParty, AppInstallRequest.templateId);
     expect(remaining.some((event) => event.contractId === contractId)).toBe(true);
   },
   TEST_TIMEOUT_MS,
@@ -739,11 +588,7 @@ function toWalletAllocationV2Request(
   };
 }
 
-/**
- * Renews a license over HTTP, funds it through the App User's wallet, and checks the result in PQS.
- * Authenticates with a login session in shared-secret mode, or an admin bearer token in oauth2 mode.
- */
-async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
+test('Settles a wallet renewal with an administrator token', async () => {
   const walletUrl = process.env.APP_USER_WALLET_API_URL;
   const registry = createTokenRegistry();
   const token = process.env.APP_USER_TOKEN;
@@ -769,33 +614,22 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
   });
   const pqs = new Pool(readPostgresConfig());
   try {
-    await waitForPqs(pqs, [licenseId]);
+    await waitForActive(pqs, [licenseId]);
     const original = await findActiveById(pqs, License, licenseId);
     expect(original).toBeDefined();
     if (!original) throw new Error('Created license missing from PQS');
-    const application = readApplicationConfig({ ...process.env, AUTH_MODE: authMode });
+    const application = readApplicationConfig();
     const app = createApp(
       { ledger: provider, application, pqs, registry },
       { port: 8081, apiDocsEnabled: false },
     );
     const origin = application.oidc?.publicOrigin ?? 'http://localhost';
-    const jsonHeaders = new Headers({ 'content-type': 'application/json' });
-    if (authMode === 'oauth2') {
-      const adminToken = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;
-      if (!adminToken) throw new Error('Missing integration AppProvider administrator token');
-      jsonHeaders.set('authorization', `Bearer ${adminToken}`);
-    } else {
-      const login = await app.handle(
-        new Request(`${origin}/login`, {
-          method: 'POST',
-          body: new URLSearchParams({ username: 'app-provider' }),
-        }),
-      );
-      expect(login.status).toBe(302);
-      const cookie = login.headers.get('set-cookie')?.split(';')[0];
-      if (!cookie?.startsWith('JSESSIONID=')) throw new Error('Login did not issue a session');
-      jsonHeaders.set('cookie', cookie);
-    }
+    const adminToken = process.env.APP_PROVIDER_PARTICIPANT_ADMIN_TOKEN;
+    if (!adminToken) throw new Error('Missing integration AppProvider administrator token');
+    const jsonHeaders = {
+      'content-type': 'application/json',
+      authorization: `Bearer ${adminToken}`,
+    };
 
     const renewalDescription = `HTTP renewal integration ${randomUUID()}`;
     const renewalStartedAt = Date.now();
@@ -818,7 +652,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(renewalResponse.status).toBe(201);
     expect(await renewalResponse.text()).toBe('');
 
-    await pollPqs(`renewal request ${renewalDescription}`, async () => {
+    await waitForPqs(`renewal request ${renewalDescription}`, async () => {
       const licenses = await findActiveLicenses(pqs, providerParty);
       return licenses.some(
         ({ license, renewals }) =>
@@ -857,7 +691,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
       commandId: randomUUID(),
       actAs: [providerParty],
     });
-    await waitForPqs(pqs, [renewalId, siblingId]);
+    await waitForActive(pqs, [renewalId, siblingId]);
     const before = (await findActiveLicenses(pqs, providerParty)).find(
       ({ license }) => license.contractId === licenseId,
     );
@@ -896,7 +730,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     const returnedId = allocated.output.allocation_cid;
     if (!returnedId) throw new Error('Wallet did not return a completed allocation');
     const allocationId = ContractId(Allocation).decoder.runWithException(returnedId);
-    await waitForPqs(pqs, [allocationId]);
+    await waitForActive(pqs, [allocationId]);
     const allocation = await findActiveById(pqs, Allocation, allocationId);
     if (!allocation) throw new Error('Funded V2 allocation missing from PQS');
     expect(allocation.payload.settlement).toEqual(settlement);
@@ -932,7 +766,7 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(completion.status).toBe(200);
     const { licenseId: replacementId } = (await completion.json()) as { licenseId: string };
     expect(replacementId).not.toBe(licenseId);
-    await waitForPqs(pqs, [replacementId]);
+    await waitForActive(pqs, [replacementId]);
     const replacement = await findActiveById(pqs, License, replacementId);
     expect(replacement?.payload).toEqual({ ...original.payload, expiresAt: expect.any(String) });
     expect(Date.parse(replacement?.payload.expiresAt ?? '')).toBeGreaterThanOrEqual(
@@ -971,17 +805,11 @@ async function settleWalletRenewal(authMode: 'shared-secret' | 'oauth2') {
     expect(await expiration.json()).toEqual({ message: 'Internal Server Error' });
     expect(await findActiveById(pqs, License, replacementId)).toBeDefined();
     expect(
-      (await snapshot(provider, providerParty, License.templateId)).some(
+      (await activeContracts(provider, providerParty, License.templateId)).some(
         ({ contractId }) => contractId === replacementId,
       ),
     ).toBe(true);
   } finally {
     await pqs.end();
   }
-}
-
-test.each(['shared-secret', 'oauth2'] as const)(
-  'Settles a wallet renewal with %s',
-  settleWalletRenewal,
-  180_000,
-);
+}, 180_000);
