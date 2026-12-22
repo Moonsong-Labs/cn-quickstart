@@ -68,6 +68,7 @@ export default class AppInstalls extends RowOps {
     await answer;
   }
 
+  /** Checks that an action in the panel of the selected item is disabled. */
   public async assertButtonDisabled(button: Button): Promise<void> {
     await expect(this.detail().getByRole('button', { name: button })).toBeDisabled();
   }

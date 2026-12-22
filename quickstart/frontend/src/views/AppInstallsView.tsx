@@ -56,6 +56,10 @@ const ACTION_VARIANT: Record<InstallAction, ButtonVariant> = {
   cancel: 'danger',
 };
 
+/**
+ * The installation requests and installations the viewer can see, beside the selected one with its
+ * actions.
+ */
 const AppInstallsView: React.FC = () => {
   const { unifiedInstalls, fetchAll, accept, reject, createLicense, cancelInstall } =
     useAppInstallStore();
