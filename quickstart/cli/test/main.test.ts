@@ -99,7 +99,7 @@ describe('runCli', () => {
     expect(status).toBe(0);
     expect(stdout).toContain('Wrote .env.local');
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
-      'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\nTEST_MODE=off',
+      'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\nTEST_MODE=off\n',
     );
   });
 
@@ -173,7 +173,7 @@ describe('runCli', () => {
     });
     expect(code).toBe(0);
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
-      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-dana-1\nTEST_MODE=off',
+      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-dana-1\nTEST_MODE=off\n',
     );
   });
 

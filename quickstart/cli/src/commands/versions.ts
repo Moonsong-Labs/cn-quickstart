@@ -8,7 +8,7 @@ import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
 import { damlYamlFiles } from '../lib/dpm.ts';
-import { parseDotEnv } from '../lib/env.ts';
+import { parseDotEnv, upsertEnvFile } from '../lib/env.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
 import { projectFromContext } from '../lib/project.ts';
@@ -44,13 +44,10 @@ export function readSdkLine(text: string): string | undefined {
 /**
  * Replace every `sdk-version:` line and leave the rest of the file untouched.
  * A file that uses CRLF keeps CRLF, including a trailing newline.
+ * The pattern matches only spaces and tabs around the value, so an empty value never takes the next line.
  */
 export function rewriteSdkVersion(text: string, version: string): string {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^(\s*sdk-version:\s*).*$/, `$1${version}`))
-    .join(newline);
+  return text.replace(/^([ \t]*sdk-version:[ \t]*).*$/gm, `$1${version}`);
 }
 
 /**
@@ -74,28 +71,6 @@ function spliceTag(version: string): string {
 
 function spliceTagMessage(version: string): string {
   return `Works against Canton Network version running ${version}`;
-}
-
-/**
- * Replace `KEY=` lines and keep the file's own newline style.
- * A trailing newline stays. CRLF stays CRLF. A missing key is appended.
- * A file with no trailing newline is still written without one.
- */
-export function rewriteEnvAssignment(text: string, key: string, value: string): string {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  const trailing = /\r?\n$/.test(text);
-  /** Lines without the terminator the split turned into a final empty element. */
-  let lines = text.length === 0 ? [] : text.split(/\r?\n/);
-  if (trailing && lines.at(-1) === '') lines = lines.slice(0, -1);
-  let found = false;
-  lines = lines.map((line) => {
-    if (!line.startsWith(`${key}=`)) return line;
-    found = true;
-    return `${key}=${value}`;
-  });
-  if (!found) lines.push(`${key}=${value}`);
-  const body = lines.join(newline);
-  return trailing ? `${body}${newline}` : body;
 }
 
 /**
@@ -380,7 +355,7 @@ async function rewriteSpliceVersion(
   const text = await readFile(path, 'utf8');
   ctx.io.note(`.env: SPLICE_VERSION -> ${version}\n`);
   if (!ctx.dryRun) {
-    await writeFile(path, rewriteEnvAssignment(text, 'SPLICE_VERSION', version));
+    await writeFile(path, upsertEnvFile(text, [['SPLICE_VERSION', version]]));
   }
 }
 

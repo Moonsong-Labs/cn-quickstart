@@ -45,34 +45,25 @@ export function expandEnvValue(value: string, lookup: (name: string) => string):
 /**
  * Replace `KEY=` lines in place and append any keys that were not already present, in entry order.
  * A line matches only when it starts with `KEY=` with no trim, so ` AUTH_MODE=` and `# AUTH_MODE=` stay untouched.
- * Every matching line is replaced, including duplicates. A single trailing newline is dropped so the
- * result has no trailing newline; a blank line in the middle is kept. CRLF input is rewritten with `\n`.
+ * Every matching line is replaced, including duplicates, and a blank line in the middle is kept.
+ * The result keeps the newline style of `existing` and ends with a newline, so a line that a
+ * person appends later starts on its own line.
  */
 export function upsertEnvFile(
   existing: string,
   entries: ReadonlyArray<readonly [string, string]>,
 ): string {
-  /**
-   * A terminating newline becomes one extra empty element and is removed below.
-   */
-  let lines = existing.length === 0 ? [] : existing.split(/\r?\n/);
-  if (lines.length > 0 && lines[lines.length - 1] === '' && /\r?\n$/.test(existing)) {
-    lines = lines.slice(0, -1);
-  }
-
+  const newline = existing.includes('\r\n') ? '\r\n' : '\n';
+  const lines = existing.length === 0 ? [] : existing.replace(/\r?\n$/, '').split(/\r?\n/);
   const found = new Set<string>();
-  lines = lines.map((line) => {
-    for (const [key, value] of entries) {
-      if (line.startsWith(`${key}=`)) {
-        found.add(key);
-        return `${key}=${value}`;
-      }
-    }
-    return line;
+  const updated = lines.map((line) => {
+    const entry = entries.find(([key]) => line.startsWith(`${key}=`));
+    if (entry === undefined) return line;
+    found.add(entry[0]);
+    return `${entry[0]}=${entry[1]}`;
   });
-
   for (const [key, value] of entries) {
-    if (!found.has(key)) lines.push(`${key}=${value}`);
+    if (!found.has(key)) updated.push(`${key}=${value}`);
   }
-  return lines.join('\n');
+  return `${updated.join(newline)}${newline}`;
 }

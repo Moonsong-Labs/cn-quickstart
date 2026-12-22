@@ -151,7 +151,7 @@ async function readExisting(path: string): Promise<string> {
  * `appRewards` is written only when its flag is passed, and it is never asked for.
  * Each accepted value is printed in a column. Test mode `on` then prints `testModeCaution`.
  * `--dry-run` prints a notice and the new file, and leaves the disk untouched.
- * A real run writes the file with no trailing newline and then prints the success line.
+ * A real run writes the file, which ends with a newline, and then prints the success line.
  */
 export async function runSetup(options: SetupOptions): Promise<void> {
   const { io } = options;
@@ -225,7 +225,7 @@ export async function runSetup(options: SetupOptions): Promise<void> {
     ...(appRewards === undefined ? [] : [['APP_REWARDS', appRewards] as [string, string]]),
   ]);
   if (options.dryRun) {
-    io.write(`${warn('Dry run. .env.local was not written.')}\n\n${next}\n`);
+    io.write(`${warn('Dry run. .env.local was not written.')}\n\n${next}`);
     return;
   }
   await writeFile(path, next);
