@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
-import { damlYamlFiles } from '../lib/dpm.ts';
+import { damlYamlFiles, readSdkLine } from '../lib/dpm.ts';
 import { parseDotEnv, upsertEnvFile } from '../lib/env.ts';
 import { definedEnv, loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
@@ -17,7 +17,7 @@ import type { CommandDeps } from '../lib/register.ts';
 import { warn } from '../lib/style.ts';
 
 /** What `qs versions sync` should do beyond printing the versions. */
-export type SyncOptions = {
+type SyncOptions = {
   /** Network name. Defaults to `dev` at the command. */
   network: string;
   /** Create the git tag `splice-<version>` when true. */
@@ -27,19 +27,6 @@ export type SyncOptions = {
   /** Copy vendored DARs from a sibling `splice` checkout. */
   copy: boolean;
 };
-
-/**
- * Read `sdk-version` from a `daml.yaml` body.
- * Comments are stripped and the first matching line wins, as `damlSdkVersion` does.
- * Returns undefined when the key is absent.
- */
-export function readSdkLine(text: string): string | undefined {
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.split('#')[0]?.trim() ?? '';
-    if (line.startsWith('sdk-version:')) return line.slice('sdk-version:'.length).trim();
-  }
-  return undefined;
-}
 
 /**
  * Replace every `sdk-version:` line and leave the rest of the file untouched.
