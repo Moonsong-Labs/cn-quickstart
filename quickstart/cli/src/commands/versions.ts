@@ -18,7 +18,7 @@ import { warn } from '../lib/style.ts';
 
 /** What `qs versions sync` should do beyond printing the versions. */
 export type SyncOptions = {
-  /** Network name: `dev`, `test` or `main`. Defaults to `dev` at the command. */
+  /** Network name. Defaults to `dev` at the command. */
   network: string;
   /** Create the git tag `splice-<version>` when true. */
   tag: boolean;
@@ -44,7 +44,6 @@ export function readSdkLine(text: string): string | undefined {
 /**
  * Replace every `sdk-version:` line and leave the rest of the file untouched.
  * A file that uses CRLF keeps CRLF, including a trailing newline.
- * An empty value gets the version too.
  */
 export function rewriteSdkVersion(text: string, version: string): string {
   return text.replace(/^([ \t]*sdk-version:).*$/gm, `$1 ${version}`);
@@ -149,7 +148,7 @@ type Published = {
  * Throws when the request fails or the version is not a string. The old `synchronizer.active` shape throws too.
  */
 async function publishedVersion(ctx: CommandContext, network: string): Promise<Published> {
-  /** MainNet publishes its info on the host with no network name. */
+  /** The MainNet host has no network name. */
   const host = network === 'main' ? 'docs' : `docs.${network}`;
   const url = `https://${host}.global.canton.network.sync.global/info`;
   const response = await (ctx.fetch ?? fetch)(url);

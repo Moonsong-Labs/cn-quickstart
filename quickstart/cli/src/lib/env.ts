@@ -46,8 +46,7 @@ export function expandEnvValue(value: string, lookup: (name: string) => string):
  * Replace `KEY=` lines in place and append any keys that were not already present, in entry order.
  * A line matches only when it starts with `KEY=` with no trim, so ` AUTH_MODE=` and `# AUTH_MODE=` stay untouched.
  * Every matching line is replaced, including duplicates, and a blank line in the middle is kept.
- * The result keeps the newline style of `existing` and ends with a newline, so a line that a
- * person appends later starts on its own line.
+ * The result keeps the newline style and ends with a newline.
  */
 export function upsertEnvFile(
   existing: string,

@@ -7,8 +7,7 @@ services:
         file: ${MODULES_DIR}/splice-onboarding/compose.yaml
         service: splice-onboarding
     container_name: register-app-user-tenant
-    # The backend keeps tenants in memory. A fresh /tmp drops the done marker of the health
-    # check, so a container that starts again after a Docker restart registers the tenant again.
+    # Drop the done marker at each start, because the backend keeps tenants in memory.
     tmpfs:
       - /tmp
     volumes:

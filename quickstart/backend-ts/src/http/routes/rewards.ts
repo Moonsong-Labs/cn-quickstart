@@ -51,8 +51,8 @@ const rewardsResponse = t.Object({
 
 /**
  * Serves `GET /rewards` to the App Provider. Other users get 403, and a request without a session or bearer
- * gets 401. Without `sources`, because Scan is not configured, it answers 503. Any other failure, also one
- * in the login check, is logged by name and answers 500. Names of updates are cached while they stay in the window.
+ * gets 401. Without `sources`, because Scan is not configured, it answers 503. Any other failure
+ * is logged by name and answers 500. Names of updates are cached while they stay in the window.
  */
 export function rewardRoutes(
   provider: string,

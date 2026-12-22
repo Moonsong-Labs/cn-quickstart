@@ -28,7 +28,7 @@ export function actionAuthorizationProblem(failure: AuthorizationFailure) {
 
 /**
  * Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics.
- * Logs messages only for Token Registry and Scan errors, which are free of upstream details.
+ * Logs an error message only when it is free of upstream details.
  */
 export function actionError(
   { error, code }: { error: unknown; code: unknown },

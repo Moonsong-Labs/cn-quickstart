@@ -412,8 +412,7 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove leftover containers, the project network, and the volumes of the app
- * and install-request projects.
+ * Remove leftover containers, the project network, and the project volumes.
  * An empty group prints `(none)` and is not an error.
  */
 async function cleanSweep(ctx: CommandContext): Promise<number> {
@@ -424,17 +423,13 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove containers, the project network, and the volumes of the app and
- * install-request projects.
+ * Remove containers, the project network, and the project volumes.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
-  /**
-   * Volumes of one Compose project, found by the label that Compose sets. Docker matches a label
-   * exactly. A name filter is a pattern, where `quickstart_` also matches a project `quickstart_fork`.
-   */
+  /** Docker matches a label exactly, but a name as a pattern. */
   const projectVolumes = (name: string) => ({
     title: `Removing volumes of project ${name}`,
     list: ['docker', 'volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${name}`],

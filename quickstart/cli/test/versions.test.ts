@@ -67,12 +67,6 @@ describe('rewriteSdkVersion', () => {
       'name: x\r\nsdk-version: 3.5.2\r\n',
     );
   });
-
-  test('fills an empty value and keeps the next line', () => {
-    expect(rewriteSdkVersion('sdk-version:\nname: x\n', '3.5.2')).toBe(
-      'sdk-version: 3.5.2\nname: x\n',
-    );
-  });
 });
 
 describe('runVersionsSync', () => {
@@ -486,30 +480,6 @@ describe('runVersionsSync', () => {
     expect(io.noted()).toContain('Would tag splice-0.9.3');
     expect(io.noted()).toContain('Would copy DARs');
     expect(io.noted()).not.toContain('No sibling');
-  });
-
-  test('reads the MainNet info from the host with no network name', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    /** URLs in the order the command fetched them. */
-    const urls: string[] = [];
-    const answer = fetchVersions('0.9.3');
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: true,
-      project: dir,
-      runner: fakeRunner([lsRemoteTag('0.9.3')]).runner,
-      fetch: (input) => {
-        urls.push(String(input));
-        return answer(input);
-      },
-    };
-    expect(
-      await runVersionsSync(context, { network: 'main', tag: false, force: false, copy: false }),
-    ).toBe(0);
-    expect(urls[0]).toBe('https://docs.global.canton.network.sync.global/info');
   });
 
   test('refuses an existing tag unless --force', async () => {

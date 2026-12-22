@@ -480,29 +480,15 @@ describe('runClean', () => {
     expect(noted()).toContain('(none)');
   });
 
-  test('sweep finds volumes by the Compose project and containers by the network', async () => {
-    const fake = fakeRunner();
-    const { context } = await ctx(fake.runner);
-    context.env = { COMPOSE_PROJECT_NAME: 'my-stack', DOCKER_NETWORK: 'my-net' };
-    expect(await runClean(context, 'sweep', false)).toBe(0);
-    /** The project name applies to both stacks, so both volume groups use it. */
-    const filters = commands(fake.calls)
-      .filter((cmd) => cmd.includes('--filter'))
-      .map((cmd) => cmd.at(-1));
-    expect(filters).toEqual([
-      'network=my-net',
-      'name=^my-net$',
-      'label=com.docker.compose.project=my-stack',
-      'label=com.docker.compose.project=my-stack',
-    ]);
-  });
-
   test('sweep --dry-run lists install-request volumes and deletes nothing', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     context.dryRun = true;
+    context.env = { DOCKER_NETWORK: 'my-net' };
     expect(await runClean(context, 'sweep', false)).toBe(0);
     const args = fake.calls.flatMap((call) => call.cmd);
+    expect(args).toContain('network=my-net');
+    expect(args).toContain('label=com.docker.compose.project=quickstart');
     expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
     expect(args).not.toContain('rm');
   });

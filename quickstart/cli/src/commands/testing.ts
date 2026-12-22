@@ -92,7 +92,7 @@ export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promi
 }
 
 /**
- * Serve the last Playwright HTML report on Playwright's default, `localhost:9323`.
+ * Serve the last Playwright HTML report on localhost.
  * The report is the one `integration-test` wrote. A missing report is Playwright's own error.
  */
 export async function runReport(ctx: CommandContext): Promise<number> {
