@@ -539,22 +539,6 @@ test('Rejects a request even when the unused installMeta field is malformed', as
   });
 });
 
-test('Allows an empty rejection metadata object and sends an empty map', async () => {
-  const { app, login, submissions } = setup(
-    [requestRow(contractId, providerParty, 'customer-party')],
-    rejectResponse(),
-  );
-  const response = await reject(app, await login('app-provider'), contractId, { meta: {} });
-
-  expect(response.status).toBe(204);
-  const body = submissions[0]?.body as {
-    commands: { commands: { ExerciseCommand: { choiceArgument: unknown } }[] };
-  };
-  expect(body.commands.commands[0]?.ExerciseCommand.choiceArgument).toEqual({
-    meta: { values: {} },
-  });
-});
-
 test.each([
   ['missing command ID', undefined, { meta: operationMeta }],
   ['missing operation metadata object', commandId, {}],

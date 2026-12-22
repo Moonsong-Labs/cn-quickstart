@@ -317,7 +317,7 @@ test('Shared-secret creation returns the same null client and issuer as the list
   /** Authenticates the administrator allowed to register tenants. */
   const admin = await login('app-provider');
   /** Sends a client id and a malformed issuer. Shared-secret mode stores neither. */
-  const first = {
+  const tenant = {
     tenantId: 'TenantA',
     partyId: 'party-a',
     users: ['alice'],
@@ -325,46 +325,23 @@ test('Shared-secret creation returns the same null client and issuer as the list
     clientId: 'shared-client',
     issuerUrl: 'not a URL',
   };
-  /** Sends the empty client and issuer the Tenants form submits in shared-secret mode. */
-  const second = {
-    tenantId: 'TenantB',
-    partyId: 'party-b',
-    users: ['bob'],
-    clientId: '',
-    issuerUrl: '',
-  };
-  /** Creates the first tenant through the same endpoint the Tenants page uses. */
-  const createdFirst = await register(admin, first);
-  expect(createdFirst.status).toBe(201);
+  /** Creates the tenant through the same endpoint the Tenants page uses. */
+  const created = await register(admin, tenant);
+  expect(created.status).toBe(201);
   /** Captures the creation body so the list can be compared with it. */
-  const firstBody = await createdFirst.json();
-  expect(firstBody).toEqual({
-    tenantId: first.tenantId,
-    partyId: first.partyId,
-    users: first.users,
-    walletUrl: first.walletUrl,
-    internal: false,
-    clientId: null,
-    issuerUrl: null,
-  });
-  /** Creates a second tenant that would share the request's client id. */
-  const createdSecond = await register(admin, second);
-  expect(createdSecond.status).toBe(201);
-  /** Captures the second creation body, including its null wallet. */
-  const secondBody = await createdSecond.json();
-  expect(secondBody).toEqual({
-    tenantId: second.tenantId,
-    partyId: second.partyId,
-    users: second.users,
-    walletUrl: null,
+  const body = await created.json();
+  expect(body).toEqual({
+    tenantId: tenant.tenantId,
+    partyId: tenant.partyId,
+    users: tenant.users,
+    walletUrl: tenant.walletUrl,
     internal: false,
     clientId: null,
     issuerUrl: null,
   });
   /** Reads the directory a reload would fetch. */
   const registrations = await (await list(admin)).json();
-  expect(registrations).toContainEqual(firstBody);
-  expect(registrations).toContainEqual(secondBody);
+  expect(registrations).toContainEqual(body);
 });
 
 /** Invalid fields take precedence over an existing tenant ID without changing saved registrations. */

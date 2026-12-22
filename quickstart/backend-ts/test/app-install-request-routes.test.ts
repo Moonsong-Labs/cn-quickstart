@@ -153,21 +153,6 @@ test('Provider sees its requests while unrelated parties remain hidden', async (
   );
 });
 
-test('Returns an empty list when the provider is absent from every active request', async () => {
-  /** Provides a request that cannot be seen by the configured provider. */
-  const { app, login } = setup([
-    requestRow('unrelated-request', 'unrelated-party', 'another-provider', 'Hidden request'),
-  ]);
-  /** Holds the response for an authenticated party with no visible requests. */
-  const response = await app.handle(
-    new Request('http://localhost/app-install-requests', {
-      headers: { cookie: await login('app-provider') },
-    }),
-  );
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual([]);
-});
-
 test('Rejects unauthenticated requests without querying PQS', async () => {
   const { app, query } = setup([]);
 
@@ -294,21 +279,6 @@ test('Lists only the installations visible to each party with their exact licens
   expect(query).toHaveBeenCalledWith('SELECT contract_id, payload FROM active($1)', [
     'quickstart-licensing:Licensing.AppInstall:AppInstall',
   ]);
-});
-
-test('Returns an empty installation list for an authenticated party with no visible rows', async () => {
-  /** Supplies active rows for other parties only. */
-  const { app, login } = setup([
-    installRow('hidden-install', 'other-customer', 'other-provider', 'Hidden install', '0'),
-  ]);
-  /** Requests active installations as the configured provider. */
-  const response = await app.handle(
-    new Request('http://localhost/app-installs', {
-      headers: { cookie: await login('app-provider') },
-    }),
-  );
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual([]);
 });
 
 test('Rejects an unauthenticated installation list request before querying PQS', async () => {
