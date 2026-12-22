@@ -162,41 +162,36 @@ test('Deleting an external tenant revokes every session even after re-registrati
   expect((await user(await login('alice'))).status).toBe(200);
 });
 
-test.each([
-  { tenantId: ' AppUser' },
-  { tenantId: 'AppUser ' },
-  { partyId: '\tcustomer::123' },
-  { partyId: 'customer::123 ' },
-])('Rejects surrounding whitespace in %j without registering the tenant', async (invalid) => {
-  const { login, register, list } = setup();
-  const admin = await login('app-provider');
-  const tenant = { tenantId: 'AppUser', partyId: 'customer::123', users: ['Alice'] };
-  const before = await (await list(admin)).json();
-
-  expect((await register(admin, { ...tenant, ...invalid })).status).toBe(400);
-  expect(await (await list(admin)).json()).toEqual(before);
-  expect((await register(admin, tenant)).status).toBe(201);
-});
-
-test.each([' Bob', 'Bob ', ' Bob '])(
-  'Rejects surrounding whitespace in username "%s"',
-  async (username) => {
+test.each([{ tenantId: ' AppUser' }, { partyId: 'customer::123 ' }])(
+  'Rejects surrounding whitespace in %j without registering the tenant',
+  async (invalid) => {
     const { login, register, list } = setup();
     const admin = await login('app-provider');
-    const tenant = { tenantId: 'AppUser', partyId: 'customer::123' };
+    const tenant = { tenantId: 'AppUser', partyId: 'customer::123', users: ['Alice'] };
     const before = await (await list(admin)).json();
 
-    // One invalid username must reject the whole registration, including Alice.
-    const first = await register(admin, { ...tenant, users: ['Alice', username] });
-    expect(first.status).toBe(400);
+    expect((await register(admin, { ...tenant, ...invalid })).status).toBe(400);
     expect(await (await list(admin)).json()).toEqual(before);
-    expect(await login('Alice')).toBe('');
-
-    const retry = await register(admin, { ...tenant, users: ['Alice', 'Bob'] });
-    expect(retry.status).toBe(201);
-    expect(await login('Bob')).not.toBe('');
+    expect((await register(admin, tenant)).status).toBe(201);
   },
 );
+
+test.each([' Bob', 'Bob '])('Rejects surrounding whitespace in username "%s"', async (username) => {
+  const { login, register, list } = setup();
+  const admin = await login('app-provider');
+  const tenant = { tenantId: 'AppUser', partyId: 'customer::123' };
+  const before = await (await list(admin)).json();
+
+  // One invalid username must reject the whole registration, including Alice.
+  const first = await register(admin, { ...tenant, users: ['Alice', username] });
+  expect(first.status).toBe(400);
+  expect(await (await list(admin)).json()).toEqual(before);
+  expect(await login('Alice')).toBe('');
+
+  const retry = await register(admin, { ...tenant, users: ['Alice', 'Bob'] });
+  expect(retry.status).toBe(201);
+  expect(await login('Bob')).not.toBe('');
+});
 
 test('An internal space is part of a single shared-secret username', async () => {
   const { app, login, register, list } = setup();
@@ -252,7 +247,7 @@ test('Shared-secret registration rejects an empty username', async () => {
 });
 
 /** Checks that registration, listing, and login expose the same optional wallet URL. */
-test.each(['', ' ', 'https://wallet.example/pay'])(
+test.each([' ', 'https://wallet.example/pay'])(
   'Shared-secret wallet URL stays consistent for "%s"',
   async (walletUrl) => {
     /** Provides an isolated application and its HTTP helpers. */

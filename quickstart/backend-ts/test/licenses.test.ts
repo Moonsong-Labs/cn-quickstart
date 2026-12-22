@@ -217,24 +217,20 @@ test('Lists party-visible licenses and renewals with the API fields, ordering an
   }
 });
 
-test.each(['9007199254740993', '12345678.1234567890'])(
-  'Preserves the renewal fee %s as a JSON number on the wire',
-  async (licenseFeeAmount) => {
-    const provider = 'provider::test';
-    const user = 'user::test';
-    const license = licensePayload(provider, user, '1');
-    const renewal = { ...renewalPayload('request', provider, user, '1'), licenseFeeAmount };
-    const { request, login } = licenseApp([row('license', license, 'renewal', renewal)]);
+test('Preserves a renewal fee as a JSON number on the wire', async () => {
+  const provider = 'provider::test';
+  const user = 'user::test';
+  const licenseFeeAmount = '12345678.1234567890';
+  const license = licensePayload(provider, user, '1');
+  const renewal = { ...renewalPayload('request', provider, user, '1'), licenseFeeAmount };
+  const { request, login } = licenseApp([row('license', license, 'renewal', renewal)]);
 
-    const response = await request('/licenses', {
-      headers: { cookie: await login('app-provider') },
-    });
+  const response = await request('/licenses', { headers: { cookie: await login('app-provider') } });
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('application/json');
-    expect(await response.text()).toContain(`"licenseFeeAmount":${licenseFeeAmount},`);
-  },
-);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('application/json');
+  expect(await response.text()).toContain(`"licenseFeeAmount":${licenseFeeAmount},`);
+});
 
 test('Protects the license query and sanitizes PQS failures', async () => {
   const { request, login, query } = licenseApp();

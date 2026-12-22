@@ -153,16 +153,19 @@ test('Provider sees its requests while unrelated parties remain hidden', async (
   );
 });
 
-test('Rejects unauthenticated requests without querying PQS', async () => {
-  const { app, query } = setup([]);
+test.each(['/app-install-requests', '/app-installs'])(
+  'Rejects an unauthenticated request for %s without querying PQS',
+  async (path) => {
+    const { app, query } = setup([]);
 
-  const response = await app.handle(new Request('http://localhost/app-install-requests'));
+    const response = await app.handle(new Request(`http://localhost${path}`));
 
-  expect(response.status).toBe(401);
-  expect(response.headers.get('content-type')).toBe('application/problem+json');
-  expect(response.headers.get('cache-control')).toBe('no-store');
-  expect(query).not.toHaveBeenCalled();
-});
+    expect(response.status).toBe(401);
+    expect(response.headers.get('content-type')).toBe('application/problem+json');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(query).not.toHaveBeenCalled();
+  },
+);
 
 test.each(['query', 'decode'] as const)(
   'Identifies PQS %s failures without exposing the cause',
@@ -279,17 +282,6 @@ test('Lists only the installations visible to each party with their exact licens
   expect(query).toHaveBeenCalledWith('SELECT contract_id, payload FROM active($1)', [
     'quickstart-licensing:Licensing.AppInstall:AppInstall',
   ]);
-});
-
-test('Rejects an unauthenticated installation list request before querying PQS', async () => {
-  /** Tracks attempts to read installation data without a session. */
-  const { app, query } = setup([]);
-  /** Holds the response to the request with no authentication. */
-  const response = await app.handle(new Request('http://localhost/app-installs'));
-  expect(response.status).toBe(401);
-  expect(response.headers.get('content-type')).toBe('application/problem+json');
-  expect(response.headers.get('cache-control')).toBe('no-store');
-  expect(query).not.toHaveBeenCalled();
 });
 
 test('Returns a sanitized error when a visible license count cannot be represented exactly', async () => {
