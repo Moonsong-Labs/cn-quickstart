@@ -57,7 +57,7 @@ export function parseEvent(line: string): ContainerEvent | undefined {
  * UTC timestamp `YYYY-MM-DDTHH:MM:SS` for an epoch in seconds.
  * Matches `date -u` without the `Z` that `toISOString` would add.
  */
-export function formatEventTime(seconds: number): string {
+function formatEventTime(seconds: number): string {
   return new Date(seconds * 1000).toISOString().slice(0, 19);
 }
 

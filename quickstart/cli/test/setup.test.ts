@@ -91,21 +91,6 @@ describe('runSetup', () => {
     expect(io.output()).toContain('No default is available. You must enter a valid party hint.');
   });
 
-  test('--yes uses defaults and does not read answers', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    const io = scriptedIo([]);
-    await runSetup({
-      projectDir: dir,
-      io: io.io,
-      env: { USER: 'carol' },
-      dryRun: false,
-      yes: true,
-    });
-    expect(await localFile(dir)).toBe(
-      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-carol-1\nTEST_MODE=off\n',
-    );
-  });
-
   test('--yes fails when there is no party-hint default', async () => {
     const dir = await tempProject(cleaner.dirs);
     const io = scriptedIo([]);

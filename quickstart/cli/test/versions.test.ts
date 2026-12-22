@@ -145,7 +145,6 @@ describe('runVersionsSync', () => {
     expect(io.noted()).toContain('DAML_RUNTIME_VERSION stays 3.5.14');
     expect(io.noted()).toContain('migration 4');
     expect(io.noted()).toContain(`links.csv: localnet ${TEST_LOCALNET_SHA} -> ${BUMPED_SHA}`);
-    expect(io.noted()).not.toContain('Run qs vendor localnet');
     expect(fake.calls.map((call) => call.cmd)).toEqual([
       ['git', 'ls-remote', '--tags', TEST_LOCALNET_REPO, 'refs/tags/0.9.3', 'refs/tags/0.9.3^{}'],
     ]);

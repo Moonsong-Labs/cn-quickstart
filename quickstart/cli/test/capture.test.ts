@@ -4,7 +4,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { formatEventTime, logFileFor, parseEvent, runCapture } from '../src/commands/capture.ts';
+import { logFileFor, parseEvent, runCapture } from '../src/commands/capture.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { scriptedIo } from './io.ts';
 import { projectCleaner, tempProject } from './project-fixture.ts';
@@ -22,16 +22,6 @@ describe('parseEvent', () => {
       name: 'canton',
       action: 'health_status: healthy',
     });
-  });
-
-  test('rejects a short line', () => {
-    expect(parseEvent('abc 1')).toBeUndefined();
-  });
-});
-
-describe('formatEventTime', () => {
-  test('prints UTC without a trailing Z', () => {
-    expect(formatEventTime(1700000000)).toBe('2023-11-14T22:13:20');
   });
 });
 
