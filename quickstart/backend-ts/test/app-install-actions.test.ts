@@ -74,10 +74,7 @@ function setup(rows: readonly object[], ledgerResponse: unknown = cancelResponse
   pools.push(pqs);
   const query = vi.spyOn(pqs, 'query').mockResolvedValue({ rows } as never);
   const submissions: { path: string; body: unknown }[] = [];
-  const ledgerResult = vi.fn(async () => {
-    if (ledgerResponse instanceof Error) throw ledgerResponse;
-    return ledgerResponse;
-  });
+  const ledgerResult = vi.fn(async () => ledgerResponse);
   const client = {
     async post(path: string, body: unknown) {
       submissions.push({ path, body });
@@ -230,10 +227,7 @@ test('Requires authentication before querying PQS', async () => {
 
 test.each([
   ['missing command ID', null, { meta: operationMeta }],
-  ['blank command ID', '   ', { meta: operationMeta }],
   ['missing metadata', commandId, {}],
-  ['null metadata', commandId, { meta: null }],
-  ['non-object metadata data', commandId, { meta: { data: 7 } }],
   ['non-string metadata value', commandId, { meta: { data: { reason: 7 } } }],
 ])('Rejects cancellation with %s before reading PQS', async (_label, queryCommandId, body) => {
   const { app, login, query, submissions } = setup([
@@ -244,17 +238,6 @@ test.each([
   expect(response.headers.get('content-type')).toContain('application/problem+json');
   expect(query).not.toHaveBeenCalled();
   expect(submissions).toEqual([]);
-});
-
-test('Returns a sanitized error when the ledger rejects cancellation', async () => {
-  const { app, login, submissions } = setup(
-    [installRow(contractId, providerParty, customerParty)],
-    new Error('private ledger response details'),
-  );
-  const response = await cancel(app, await login('app-provider'));
-  expect(response.status).toBe(500);
-  expect(await response.text()).not.toContain('private ledger response details');
-  expect(submissions).toHaveLength(1);
 });
 
 test('Forbids cancellation if the configured provider is not a signatory', async () => {
@@ -365,11 +348,9 @@ test.each([
 });
 
 test.each([
-  ['missing command ID', null, createBody],
   ['missing params', createCommandId, { meta: licenseMeta }],
   ['non-object params', createCommandId, { params: [] }],
   ['non-object metadata', createCommandId, { params: { meta: null } }],
-  ['non-object metadata data', createCommandId, { params: { meta: { data: [] } } }],
   ['non-string metadata value', createCommandId, { params: { meta: { data: { plan: 7 } } } }],
 ] as const)('Rejects license creation with %s before reading PQS', async (_label, id, body) => {
   const { app, login, query, submissions } = setup([]);

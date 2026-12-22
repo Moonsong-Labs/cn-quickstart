@@ -28,14 +28,14 @@ export class TenantRegistrationError extends Error {
 }
 
 /** Normalizes blank URLs to null and requires wallet URLs to be absolute HTTP(S) URLs. */
-export function optionalTenantUrl(value: string | null | undefined, field: 'issuer' | 'wallet') {
+function optionalTenantUrl(value: string | null | undefined) {
   if (!value?.trim()) return null;
   if (
     /\s|[<>"{}|\\^`]|%(?![0-9a-f]{2})/i.test(value) ||
-    !URL.canParse(value, 'https://localhost') ||
-    (field === 'wallet' && !/^https?:\/\//i.test(value))
+    !URL.canParse(value) ||
+    !/^https?:\/\//i.test(value)
   ) {
-    throw new TenantRegistrationError(400, `Invalid ${field} URL`);
+    throw new TenantRegistrationError(400, 'Invalid wallet URL');
   }
   return value;
 }
@@ -61,7 +61,7 @@ export function externalTenantFields({
   if (partyId !== partyId.trim()) {
     throw new TenantRegistrationError(400, 'Party Id must not have leading or trailing whitespace');
   }
-  return { tenantId, partyId, walletUrl: optionalTenantUrl(walletUrl, 'wallet'), internal: false };
+  return { tenantId, partyId, walletUrl: optionalTenantUrl(walletUrl), internal: false };
 }
 
 /** Keeps tenant IDs unique across the registrations for the active authentication mode. */

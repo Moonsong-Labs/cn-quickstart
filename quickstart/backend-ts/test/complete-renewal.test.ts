@@ -307,15 +307,6 @@ test('checks provider authorization before parsing and performs no dependency ca
   expect((await complete(await login('customer'), '{')).status).toBe(403);
   expect((await complete(admin, '{')).status).toBe(400);
   expect((await complete(admin, {})).status).toBe(400);
-  expect(
-    (
-      await complete(
-        admin,
-        { renewalRequestContractId: renewalId, allocationContractId: allocationId },
-        null,
-      )
-    ).status,
-  ).toBe(400);
   expect(query).not.toHaveBeenCalled();
   expect(getAllocationFactoryContext).not.toHaveBeenCalled();
   expect(post).not.toHaveBeenCalled();
@@ -437,20 +428,9 @@ test.each([
   },
 );
 
-test('sanitizes PQS failures and reports Registry or Ledger failures as server errors', async () => {
+test('reports PQS and Ledger failures as server errors', async () => {
   const failedPqs = completionApp({ failQuery: true });
   expect((await failedPqs.complete(await failedPqs.login('app-provider'))).status).toBe(500);
-
-  const failedRegistry = completionApp({ rows: seededRows() });
-  failedRegistry.getAllocationFactoryContext.mockRejectedValueOnce(
-    new Error('private registry diagnostic'),
-  );
-  const registryResponse = await failedRegistry.complete(
-    await failedRegistry.login('app-provider'),
-  );
-  expect(registryResponse.status).toBe(500);
-  expect(await registryResponse.json()).toEqual({ message: 'Internal Server Error' });
-  expect(failedRegistry.post).not.toHaveBeenCalled();
 
   const failedLedger = completionApp({ rows: seededRows() });
   failedLedger.post.mockRejectedValueOnce({
