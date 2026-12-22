@@ -265,11 +265,6 @@ test.describe('AppInstall and Licensing workflow', () => {
       /** The Rewards page, opened as the App Provider. */
       const rewards = provider.rewards;
       await rewards.goto();
-      // Only the TypeScript backend serves rewards.
-      if (process.env.BACKEND !== 'ts') {
-        await rewards.assertNeedsTypeScriptBackend();
-        return;
-      }
       await rewards.assertStep('Accept install request', 'Submitted');
       await rewards.assertStep('Create license', 'Submitted');
       await rewards.assertStep('Request license renewal', 'Submitted');

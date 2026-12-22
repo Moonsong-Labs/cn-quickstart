@@ -14,7 +14,7 @@ export default class Rewards {
     this.page = page;
   }
 
-  /** Opens the page and waits for its explanation, which shows with either backend. */
+  /** Opens the page and waits for its explanation. */
   public async goto(): Promise<void> {
     await this.page.goto(REWARDS_URL);
     await expect(
@@ -37,10 +37,5 @@ export default class Rewards {
       .filter({ hasText: role })
       .first();
     await expect(row).toBeVisible({ timeout: 60_000 });
-  }
-
-  /** Checks the notice that the Java backend shows instead of rewards. */
-  public async assertNeedsTypeScriptBackend(): Promise<void> {
-    await expect(this.page.getByText('Rewards need the TypeScript backend.')).toBeVisible();
   }
 }
