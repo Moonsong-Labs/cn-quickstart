@@ -10,30 +10,16 @@ import { step } from '../lib/step.ts';
 import { aside, paint } from '../lib/style.ts';
 
 /** Browser targets, in the order `qs open` lists them. The key is the `qs open` argument. */
-export const OPEN_TARGETS = [
-  ['app', 'http://app-provider.localhost:3000'],
-  ['app-user-wallet', 'http://wallet.localhost:2000'],
-  ['sv-wallet', 'http://wallet.localhost:4000'],
-  ['sv', 'http://sv.localhost:4000'],
-  ['scan', 'http://scan.localhost:4000'],
-  ['swagger', 'http://localhost:9090'],
-] as const;
+export const OPEN_TARGETS = {
+  app: 'http://app-provider.localhost:3000',
+  'app-user-wallet': 'http://wallet.localhost:2000',
+  'sv-wallet': 'http://wallet.localhost:4000',
+  sv: 'http://sv.localhost:4000',
+  scan: 'http://scan.localhost:4000',
+  swagger: 'http://localhost:9090',
+};
 
-/** Names accepted by `qs open`. An unknown name is a usage error, the same as `qs build`. */
-export const OPEN_NAMES = OPEN_TARGETS.map(([name]) => name);
-
-/** One `qs open` name. */
-export type OpenName = (typeof OPEN_TARGETS)[number][0];
-
-/**
- * URL for a known UI name.
- * Throws when `name` is not in `OPEN_TARGETS`. The command rejects those names before this runs.
- */
-export function openTargetUrl(name: OpenName): string {
-  const found = OPEN_TARGETS.find(([key]) => key === name);
-  if (found === undefined) throw new Error(`Unknown UI: ${name}. Run qs open to list them.`);
-  return found[1];
-}
+type OpenName = keyof typeof OPEN_TARGETS;
 
 /**
  * Open `name` in the browser, or list every target when `name` is omitted.
@@ -43,12 +29,12 @@ export function openTargetUrl(name: OpenName): string {
 export async function runOpen(ctx: CommandContext, name?: OpenName): Promise<number> {
   if (name === undefined) {
     ctx.io.note(`${paint('bold', 'Quickstart UIs')}\n\n`);
-    for (const [key, url] of OPEN_TARGETS) {
+    for (const [key, url] of Object.entries(OPEN_TARGETS)) {
       ctx.io.note(`${aside(`${key.padEnd(16)} ${url}`)}\n`);
     }
     return 0;
   }
-  const url = openTargetUrl(name);
+  const url = OPEN_TARGETS[name];
   const opener =
     process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : null;
   if (opener === null) {
@@ -77,7 +63,7 @@ export function registerOpen(program: Command, deps: CommandDeps): void {
   deps
     .addSharedOptions(program.command('open'))
     .description('Open a Quickstart UI in the browser')
-    .addArgument(new Argument('[name]', 'UI to open').choices([...OPEN_NAMES]))
+    .addArgument(new Argument('[name]', 'UI to open').choices(Object.keys(OPEN_TARGETS)))
     .action(async (name: OpenName | undefined, _local: unknown, command: Command) => {
       await deps.run(command, (ctx) => runOpen(ctx, name));
     });

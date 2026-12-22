@@ -25,7 +25,7 @@ import { step } from '../lib/step.ts';
 import { aside, bad, paint } from '../lib/style.ts';
 import { runBuild } from './build.ts';
 import { runCapture } from './capture.ts';
-import { openTargetUrl } from './open.ts';
+import { OPEN_TARGETS } from './open.ts';
 
 /**
  * `docker compose` with the quickstart files, collecting the output.
@@ -111,8 +111,8 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
     composeFetched(ctx, project, ['up', '-d', '--no-recreate']),
   );
   if (status !== 0) return status;
-  ctx.io.note(`${aside(`App UI     ${openTargetUrl('app')}`)}\n`);
-  ctx.io.note(`${aside(`App user   ${openTargetUrl('app-user-wallet')}`)}\n`);
+  ctx.io.note(`${aside(`App UI     ${OPEN_TARGETS.app}`)}\n`);
+  ctx.io.note(`${aside(`App user   ${OPEN_TARGETS['app-user-wallet']}`)}\n`);
   ctx.io.note(`${aside('Logs       qs logs -f')}\n`);
   return 0;
 }
@@ -316,7 +316,7 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
 /**
  * Remove one leftover container by name.
  * `docker rm` status is ignored. A stopped daemon returns 1.
- * `.env.local` is not required. The container is not part of the Compose project.
+ * `.env.local` is not required.
  */
 async function removeNamedContainer(ctx: CommandContext, name: string): Promise<number> {
   const project = projectFromContext(ctx);

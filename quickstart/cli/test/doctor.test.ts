@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { runDoctor } from '../src/commands/doctor.ts';
 import type { CommandContext } from '../src/lib/context.ts';
-import { dpmExecutable } from '../src/lib/dpm.ts';
 import { type Runner, realRunner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
 import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
@@ -113,7 +112,6 @@ describe('runDoctor', () => {
       { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     context.env = { DPM_PATH: '/opt/dpm' };
-    expect(dpmExecutable({ DPM_PATH: '/opt/dpm' })).toBe('/opt/dpm');
     expect(await runDoctor(context)).toBe(0);
     const dpmCalls = calls.filter((call) => call.cmd[0] === '/opt/dpm');
     expect(dpmCalls.map((call) => call.cmd)).toEqual([

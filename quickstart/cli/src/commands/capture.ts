@@ -31,7 +31,7 @@ export type ContainerEvent = {
   id: string;
   /** Unix seconds from the event. */
   time: number;
-  /** Compose service name. */
+  /** Container name. */
   name: string;
   /** Action text, including anything after the first word. */
   action: string;

@@ -26,7 +26,7 @@ export type SpawnOptions = {
   timeoutMs?: number;
 };
 
-/** How long a doctor probe may run before it is reported as timed out. */
+/** How long a probe of a host tool may run before it is reported as timed out. */
 export const PROBE_TIMEOUT_MS = 10_000;
 
 /** Text captured from a child that was not attached to the terminal. */

@@ -263,10 +263,10 @@ export function registerSetup(program: Command, deps: CommandDeps): void {
           env: ctx.env,
           dryRun: ctx.dryRun,
           yes: opts.yes === true,
-          ...(opts.authMode !== undefined ? { authMode: opts.authMode } : {}),
-          ...(opts.partyHint !== undefined ? { partyHint: opts.partyHint } : {}),
-          ...(opts.testMode !== undefined ? { testMode: opts.testMode } : {}),
-          ...(opts.appRewards !== undefined ? { appRewards: opts.appRewards } : {}),
+          authMode: opts.authMode,
+          partyHint: opts.partyHint,
+          testMode: opts.testMode,
+          appRewards: opts.appRewards,
         });
         return 0;
       });

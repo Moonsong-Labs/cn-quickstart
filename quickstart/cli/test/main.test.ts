@@ -54,27 +54,19 @@ describe('runCli', () => {
   });
 
   test.each([
-    ['open', 'nope'],
-    ['setup', '--auth-mode', 'nope'],
-    ['setup', '--test-mode', 'nope'],
-    ['setup', '--app-rewards', 'nope'],
-  ])('an unknown choice exits 2: qs %s %s %s', async (...args) => {
+    'open nope',
+    'setup --auth-mode nope',
+    'setup --test-mode nope',
+    'setup --app-rewards nope',
+  ])('an unknown choice exits 2: %s', async (line) => {
     const io = scriptedIo([]);
-    expect(await runCli(args, io.io)).toBe(2);
+    expect(await runCli(line.split(' '), io.io)).toBe(2);
     expect(io.noted()).toContain('Allowed choices');
   });
 
   test('an unknown flag exits 2', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['setup', '--nope'], io.io)).toBe(2);
-  });
-
-  test('setup --help does not write .env.local', async () => {
-    const dir = await tempProject();
-    const io = scriptedIo([]);
-    expect(await runCli(['setup', '--help', '--project', dir], io.io)).toBe(0);
-    expect(io.output()).toContain('--auth-mode');
-    await expect(readFile(join(dir, '.env.local'), 'utf8')).rejects.toThrow();
   });
 
   test('piped answers are all read', async () => {

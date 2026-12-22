@@ -49,7 +49,8 @@ type RunOptions = {
 };
 
 /**
- * Parse `argv` and run one command. Returns a process status: 0 success, 1 command failure, 2 usage error.
+ * Parse `argv` and run one command. Returns a process status: 0 success, 2 usage error, and any
+ * other value a failed command, which can be the status of its child.
  * `--help` and `--version` are handled before the project directory is resolved.
  * An unknown flag or command exits 2. A thrown command error exits 1 with the message on stderr,
  * unless `QS_DEBUG=1`, which also prints the stack. This function does not call `process.exit`.
@@ -160,9 +161,9 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
       cwd: options?.cwd ?? process.cwd(),
       cliDir: options?.cliDir ?? cliDir,
       dryRun,
-      ...(flags.project !== undefined ? { project: flags.project } : {}),
+      project: flags.project,
       runner: selectRunner(dryRun, options?.runner),
-      ...(options?.fetch !== undefined ? { fetch: options.fetch } : {}),
+      fetch: options?.fetch,
     };
   }
 }
