@@ -47,7 +47,9 @@ The build system integrates Daml smart contracts with the TypeScript application
 the Daml packages. Daml package configuration lives under ``quickstart/daml/``,
 and backend build scripts are in ``quickstart/backend-ts/package.json``.
 
-To inspect generated bindings, check
+The backend image generates its bindings during the Docker build.
+To inspect them on the host, install JDK 21 with ``java`` on ``PATH`` and run
+``pnpm run codegen:daml`` from ``quickstart/backend-ts/``. Check
 ``quickstart/backend-ts/build/generated-daml-bindings/``. The ``qs`` CLI
 coordinates the build commands, which can be extended in
 ``quickstart/cli/src/commands/``.
