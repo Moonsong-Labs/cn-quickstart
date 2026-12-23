@@ -3,7 +3,6 @@ import { AuthMode } from '../src/config/auth-mode.ts';
 import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { connectLedger } from '../src/integrations/ledger/connect.ts';
 import { createOAuthTokenProvider } from '../src/integrations/ledger/oauth-token-provider.ts';
-import { createAppInstallRequest } from '../src/modules/app-installations/index.ts';
 import { startServer, type TestServer } from './fixtures/server.ts';
 
 // Simulated identity provider and Ledger API exercise the real OAuth and SDK clients.
@@ -22,7 +21,6 @@ async function setup() {
     failToken: false,
     authorizations: [] as (string | null)[],
     tokenForms: [] as URLSearchParams[],
-    submissions: [] as unknown[],
   };
   const server = await startServer({
     async fetch(request) {
@@ -51,14 +49,6 @@ async function setup() {
       if (path === '/v2/version') {
         state.authorizations.push(request.headers.get('authorization'));
         return Response.json({ version: '3.5.2' });
-      }
-      if (path === '/v2/commands/submit-and-wait' && request.method === 'POST') {
-        state.authorizations.push(request.headers.get('authorization'));
-        state.submissions.push(await request.json());
-        return Response.json({
-          updateId: `update-${state.submissions.length}`,
-          completionOffset: state.submissions.length,
-        });
       }
       return new Response(null, { status: 404 });
     },
@@ -156,32 +146,20 @@ test('Connects to Ledger API with an OAuth service token without requiring a sta
   expect(state.authorizations.at(-1)).toBe('Bearer token-1');
 });
 
-test('Submits commands with the renewed OAuth token after the cached token reaches its renewal time', async () => {
+test('Sends the renewed OAuth token after the cached token reaches its renewal time', async () => {
   const { server, state, options } = await setup();
   const provider = await createOAuthTokenProvider(options, () => state.now);
   const client = await createLedgerClient({ baseUrl: server.url, accessTokenProvider: provider });
-  const connection = { client, ledgerUserId: options.ledgerUserId };
-  const payload = { provider: 'provider::test', user: 'user::test', meta: { values: {} } };
 
-  expect(await createAppInstallRequest(connection, payload, 'first-command')).toEqual({
-    updateId: 'update-1',
-    completionOffset: 1,
-  });
+  await client.get('/v2/version');
   state.now = 90_000;
-  expect(await createAppInstallRequest(connection, payload, 'second-command')).toEqual({
-    updateId: 'update-2',
-    completionOffset: 2,
-  });
+  await client.get('/v2/version');
 
   expect(state.requests).toBe(2);
   expect(state.authorizations.filter((value) => value?.startsWith('Bearer '))).toEqual([
     'Bearer token-1',
     'Bearer token-1',
     'Bearer token-2',
-  ]);
-  expect(state.submissions).toEqual([
-    expect.objectContaining({ commandId: 'first-command', userId: options.ledgerUserId }),
-    expect.objectContaining({ commandId: 'second-command', userId: options.ledgerUserId }),
   ]);
 });
 

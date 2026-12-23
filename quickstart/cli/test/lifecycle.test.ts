@@ -364,8 +364,8 @@ describe('runClean', () => {
     const args = fake.calls.flatMap((call) => call.cmd);
     expect(args).toContain('network=quickstart');
     expect(args).toContain('name=^quickstart$');
-    expect(args).toContain('name=^quickstart');
-    expect(args).toContain('name=^create-app-install-request_');
+    expect(args).toContain('label=com.docker.compose.project=quickstart');
+    expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
     expect(args).toContain('docker/create-app-install-request/compose.yaml');
     expect(args).toContain('abc');
   });
@@ -470,25 +470,13 @@ describe('runClean', () => {
     ]);
     const { context, noted } = await ctx(fake.runner);
     expect(await runClean(context, 'sweep', false)).toBe(0);
-    /** Anchored name filters, in the order the sweep prints them. */
-    const filters = fake.calls.flatMap((call) =>
-      call.cmd.filter((arg) => arg.startsWith('name=^')),
-    );
-    expect(filters).toEqual([
-      'name=^quickstart$',
-      'name=^quickstart',
-      'name=^create-app-install-request_',
+    expect(commands(fake.calls).at(-1)).toEqual([
+      'docker',
+      'volume',
+      'rm',
+      'create-app-install-request_onboarding',
     ]);
-    /** Docker treats the value after `name=` as a pattern. A longer project name must not match. */
-    const installRequest = filters.at(-1)?.slice('name='.length) ?? '';
-    expect(new RegExp(installRequest).test('create-app-install-request_onboarding')).toBe(true);
-    expect(new RegExp(installRequest).test('create-app-install-request-backup_onboarding')).toBe(
-      false,
-    );
-    expect(
-      fake.calls.some((call) => call.cmd.includes('create-app-install-request_onboarding')),
-    ).toBe(true);
-    expect(noted()).toContain('Removing volumes named create-app-install-request_');
+    expect(noted()).toContain('Removing volumes of project create-app-install-request');
     expect(noted()).toContain('(none)');
   });
 
@@ -496,9 +484,12 @@ describe('runClean', () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     context.dryRun = true;
+    context.env = { DOCKER_NETWORK: 'my-net' };
     expect(await runClean(context, 'sweep', false)).toBe(0);
     const args = fake.calls.flatMap((call) => call.cmd);
-    expect(args).toContain('name=^create-app-install-request_');
+    expect(args).toContain('network=my-net');
+    expect(args).toContain('label=com.docker.compose.project=quickstart');
+    expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
     expect(args).not.toContain('rm');
   });
 

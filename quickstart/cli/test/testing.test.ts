@@ -95,14 +95,7 @@ describe('runReport', () => {
   test('serves the report from integration-test', async () => {
     const { context, dir, calls } = await ctx();
     expect(await runReport(context)).toBe(0);
-    expect(calls[0]?.cmd).toEqual([
-      'pnpm',
-      'exec',
-      'playwright',
-      'show-report',
-      '--port=9323',
-      '--host=0.0.0.0',
-    ]);
+    expect(calls[0]?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'show-report']);
     expect(calls[0]?.cwd).toBe(`${dir}/integration-test`);
   });
 });

@@ -378,17 +378,15 @@ function firstTransferLegSide(allocation: Allocation) {
   return side;
 }
 
+/**
+ * One row for each field that decides who pays whom and for which settlement, and one for each SQL
+ * comparison. Other fields are covered by the whole-object comparison of the settlement and allocation.
+ */
 const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] = [
   [
     'settlement executors',
     (allocation) => {
       allocation.settlement.executors = ['wrong-provider::test'];
-    },
-  ],
-  [
-    'settlement reference ID',
-    (allocation) => {
-      allocation.settlement.id = 'wrong-request';
     },
   ],
   [
@@ -400,18 +398,10 @@ const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] =
   [
     'settlement metadata',
     (allocation) => {
-      allocation.settlement.meta = {
-        values: {
-          ...allocation.settlement.meta.values,
-          'splice.lfdecentralizedtrust.org/reason': 'different',
-        },
-      };
-    },
-  ],
-  [
-    'transfer leg ID',
-    (allocation) => {
-      firstTransferLegSide(allocation).transferLegId = 'wrong-leg';
+      // Changes an existing value, so a containment check in either direction also fails.
+      Object.assign(allocation.settlement.meta.values, {
+        'splice.lfdecentralizedtrust.org/reason': 'different',
+      });
     },
   ],
   [
@@ -436,17 +426,6 @@ const mismatchedAllocationFields: [string, (allocation: Allocation) => void][] =
     'transfer leg instrument ID',
     (allocation) => {
       firstTransferLegSide(allocation).instrumentId = 'wrong-instrument';
-    },
-  ],
-  [
-    'transfer leg metadata',
-    (allocation) => {
-      firstTransferLegSide(allocation).meta = {
-        values: {
-          ...firstTransferLegSide(allocation).meta.values,
-          'splice.lfdecentralizedtrust.org/reason': 'different',
-        },
-      };
     },
   ],
   [

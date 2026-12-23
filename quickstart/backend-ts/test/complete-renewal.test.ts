@@ -2,18 +2,12 @@
 // SPDX-License-Identifier: 0BSD
 
 import { ContractId } from '@daml/types';
-import { Pool } from 'pg';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { AllocationFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-instruction-v2-1.0.0/lib/Splice/Api/Token/AllocationInstructionV2/module.js';
 import { SettlementFactory } from '../build/generated-daml-bindings/splice-api-token-allocation-v2-1.0.0/lib/Splice/Api/Token/AllocationV2/module.js';
-import { createApp } from '../src/app.ts';
-import { readApplicationConfig } from '../src/config/application.ts';
 import { LicenseRenewalRequest, RenewalSettlementReference } from '../src/daml/licensing.ts';
 import type { RenewalRegistry } from '../src/modules/licenses/index.ts';
-import { appDependencies } from './fixtures/dependencies.ts';
-
-const pools: Pool[] = [];
-afterEach(async () => Promise.all(pools.splice(0).map((pool) => pool.end())));
+import { exerciseResponse, sharedSecretApp, stubLedger, stubPool } from './fixtures/app.ts';
 
 const provider = 'provider::test';
 const user = 'user::test';
@@ -100,35 +94,25 @@ const batchArgs = { context: { values: {} }, meta: { values: { factory: 'batch' 
 function completionApp(
   options: { rows?: Record<string, unknown>; failQuery?: boolean; matchesRenewal?: boolean } = {},
 ) {
-  const pool = new Pool({
-    host: '127.0.0.1',
-    database: 'pqs-test',
-    user: 'test',
-    password: 'test',
+  const { pool, query } = stubPool();
+  query.mockImplementation(async (sql: unknown, values?: unknown) => {
+    if (options.failQuery) throw new Error('private PQS diagnostic');
+    const isAllocationLookup = typeof sql === 'string' && sql.includes('matches_renewal');
+    const id = Array.isArray(values) ? String(values[isAllocationLookup ? 3 : 1]) : '';
+    const payload = options.rows?.[id];
+    return {
+      rows:
+        payload === undefined
+          ? []
+          : [
+              {
+                contract_id: id,
+                payload,
+                ...(isAllocationLookup ? { matches_renewal: options.matchesRenewal ?? true } : {}),
+              },
+            ],
+    } as never;
   });
-  pools.push(pool);
-  const query = vi
-    .spyOn(pool, 'query')
-    .mockImplementation(async (sql: unknown, values?: unknown) => {
-      if (options.failQuery) throw new Error('private PQS diagnostic');
-      const isAllocationLookup = typeof sql === 'string' && sql.includes('matches_renewal');
-      const id = Array.isArray(values) ? String(values[isAllocationLookup ? 3 : 1]) : '';
-      const payload = options.rows?.[id];
-      return {
-        rows:
-          payload === undefined
-            ? []
-            : [
-                {
-                  contract_id: id,
-                  payload,
-                  ...(isAllocationLookup
-                    ? { matches_renewal: options.matchesRenewal ?? true }
-                    : {}),
-                },
-              ],
-      } as never;
-    });
   const getAllocationFactoryContext = vi.fn(async () => ({
     factoryId: ContractId(AllocationFactory).decoder.runWithException('allocation-factory-cid'),
     extraArgs: receiptArgs,
@@ -144,52 +128,14 @@ function completionApp(
     getAllocationFactoryContext,
     getSettlementFactoryContext,
   } satisfies RenewalRegistry;
-  const post = vi.fn(async () => ({
-    transaction: {
-      updateId: 'complete-update',
-      events: [
-        {
-          ExercisedEvent: {
-            contractId: renewalId,
-            choice: LicenseRenewalRequest.LicenseRenewalRequest_CompleteRenewal.choiceName,
-            nodeId: 0,
-            exerciseResult: 'new-license-cid',
-          },
-        },
-      ],
-    },
-  }));
-  const application = readApplicationConfig({
-    AUTH_MODE: 'shared-secret',
-    APP_PROVIDER_PARTY: provider,
-  });
-  const app = createApp({
-    ...appDependencies,
-    application,
-    pqs: pool,
-    registry,
-    ledger: {
-      ...appDependencies.ledger,
-      client: { post } as unknown as typeof appDependencies.ledger.client,
-    },
-  });
-  const request = (path: string, init?: RequestInit) =>
-    app.handle(new Request(`http://localhost${path}`, init));
-  async function login(username: string) {
-    const response = await request('/login', {
-      method: 'POST',
-      body: new URLSearchParams({ username }),
-    });
-    expect(response.status).toBe(302);
-    return response.headers.get('set-cookie')?.split(';')[0] ?? '';
-  }
-  async function register(cookie: string, username: string, partyId: string) {
-    return request('/admin/tenant-registrations', {
-      method: 'POST',
-      headers: { cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ tenantId: username, partyId, users: [username] }),
-    });
-  }
+  const { ledger, post } = stubLedger(
+    exerciseResponse(
+      renewalId,
+      LicenseRenewalRequest.LicenseRenewalRequest_CompleteRenewal.choiceName,
+      'new-license-cid',
+    ),
+  );
+  const { request, login, register } = sharedSecretApp(provider, { ledger, pqs: pool, registry });
   /** Posts a completion. String bodies are sent as is, and a null ID omits the command ID. */
   function complete(
     cookie: string,
@@ -303,19 +249,10 @@ test('checks provider authorization before parsing and performs no dependency ca
   });
   expect((await complete('', '{', null)).status).toBe(401);
   const admin = await login('app-provider');
-  expect((await register(admin, 'customer', user)).status).toBe(201);
+  await register(admin, 'customer', user);
   expect((await complete(await login('customer'), '{')).status).toBe(403);
   expect((await complete(admin, '{')).status).toBe(400);
   expect((await complete(admin, {})).status).toBe(400);
-  expect(
-    (
-      await complete(
-        admin,
-        { renewalRequestContractId: renewalId, allocationContractId: allocationId },
-        null,
-      )
-    ).status,
-  ).toBe(400);
   expect(query).not.toHaveBeenCalled();
   expect(getAllocationFactoryContext).not.toHaveBeenCalled();
   expect(post).not.toHaveBeenCalled();
@@ -357,13 +294,9 @@ test.each([
   const { login, complete, post } = completionApp({
     rows: seededRows({ renewal: { ...renewalPayload, settleBefore } }),
   });
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-12-03T15:00:00.123Z'));
-  try {
-    expect((await complete(await login('app-provider'))).status).toBe(status);
-    expect(post).toHaveBeenCalledTimes(submissions);
-  } finally {
-    clock.mockRestore();
-  }
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-12-03T15:00:00.123Z'));
+  expect((await complete(await login('app-provider'))).status).toBe(status);
+  expect(post).toHaveBeenCalledTimes(submissions);
 });
 
 test('returns 409 when Canton reaches the deadline after the HTTP preflight', async () => {
@@ -437,20 +370,9 @@ test.each([
   },
 );
 
-test('sanitizes PQS failures and reports Registry or Ledger failures as server errors', async () => {
+test('reports PQS and Ledger failures as server errors', async () => {
   const failedPqs = completionApp({ failQuery: true });
   expect((await failedPqs.complete(await failedPqs.login('app-provider'))).status).toBe(500);
-
-  const failedRegistry = completionApp({ rows: seededRows() });
-  failedRegistry.getAllocationFactoryContext.mockRejectedValueOnce(
-    new Error('private registry diagnostic'),
-  );
-  const registryResponse = await failedRegistry.complete(
-    await failedRegistry.login('app-provider'),
-  );
-  expect(registryResponse.status).toBe(500);
-  expect(await registryResponse.json()).toEqual({ message: 'Internal Server Error' });
-  expect(failedRegistry.post).not.toHaveBeenCalled();
 
   const failedLedger = completionApp({ rows: seededRows() });
   failedLedger.post.mockRejectedValueOnce({

@@ -198,7 +198,7 @@ export function createScanClient(
     async getRewardConfig(
       now: Date = new Date(),
     ): Promise<{ roundSeconds: number; trafficBased: boolean }> {
-      const rules = await request('v0/dso', amuletRules);
+      const rules = await request('v1/dso', amuletRules);
       /** The initial configuration and the scheduled ones, in the order they start. */
       const schedule = rules.amulet_rules.contract.payload.configSchedule;
       /** The configuration in effect. Scheduled values are listed in the order they start. */

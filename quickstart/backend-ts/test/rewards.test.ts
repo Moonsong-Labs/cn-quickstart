@@ -4,6 +4,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
+import { rewardRoutes } from '../src/http/routes/rewards.ts';
 import type { ScanClient, ScanEvent } from '../src/integrations/scan/client.ts';
 import { ScanError } from '../src/integrations/scan/error.ts';
 import {
@@ -384,6 +385,21 @@ describe('GET /rewards', () => {
         errorName: 'ScanError',
         message: 'Scan v0/featured-apps returned HTTP 503',
       });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test('a failed login check answers 500 without its error text', async () => {
+    const routes = rewardRoutes(provider, quiet, async () => {
+      throw new Error('Keycloak discovery failed at http://keycloak.internal');
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await routes.handle(new Request('http://localhost/rewards'));
+      expect(response.status).toBe(500);
+      expect(await response.text()).not.toContain('keycloak');
+      expect(error).toHaveBeenCalledWith('Loading rewards failed', { errorName: 'Error' });
     } finally {
       error.mockRestore();
     }

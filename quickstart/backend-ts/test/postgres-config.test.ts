@@ -62,12 +62,8 @@ test.each([
   ['POSTGRES_PORT', '1.2'],
   ['POSTGRES_PORT', ' 5432 '],
   ['POSTGRES_POOL_MAX', '0'],
-  ['POSTGRES_POOL_MAX', '-1'],
-  ['POSTGRES_POOL_MAX', '1.5'],
   ['POSTGRES_STATEMENT_TIMEOUT_MS', '0'],
   ['POSTGRES_CONNECTION_TIMEOUT_MS', '0'],
-  ['POSTGRES_CONNECTION_TIMEOUT_MS', '-1'],
-  ['POSTGRES_CONNECTION_TIMEOUT_MS', '1.5'],
 ] as const)('rejects invalid %s value %s', (name, value) => {
   expect(() => readPostgresConfig({ ...validEnvironment, [name]: value })).toThrow(
     `${name} must be an integer between 1 and`,

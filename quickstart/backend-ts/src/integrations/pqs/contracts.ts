@@ -1,4 +1,4 @@
-import { ContractId, type Template, type TemplateOrInterface } from '@daml/types';
+import { ContractId, type TemplateOrInterface } from '@daml/types';
 import type { Pool } from 'pg';
 
 export interface Contract<T> {
@@ -54,31 +54,6 @@ export async function listActive<T extends object, K>(
         `Failed to list active PQS contracts for ${template.templateId}`,
         cause,
       );
-    });
-  return rows.map((row) => decodeContract(template, row));
-}
-
-export async function listActiveByKey<T extends object, K>(
-  pool: Pool,
-  template: Template<T, K>,
-  key: NoInfer<K>,
-): Promise<Contract<T>[]> {
-  let encodedKey: string | undefined;
-  try {
-    encodedKey = JSON.stringify(template.keyEncode(template.keyDecoder.runWithException(key)));
-  } catch (cause) {
-    throw new Error(`Failed to encode PQS contract key for ${template.templateId}`, { cause });
-  }
-  const name = template.templateId.replace(/^#/, '');
-  const { rows } = await pool
-    .query<ContractRow>(
-      'SELECT contract_id, payload FROM active($1) WHERE contract_key = $2::jsonb',
-      [name, encodedKey],
-    )
-    .catch((cause: unknown) => {
-      throw new Error(`Failed to list active PQS contracts by key for ${template.templateId}`, {
-        cause,
-      });
     });
   return rows.map((row) => decodeContract(template, row));
 }

@@ -151,7 +151,7 @@ async function readExisting(path: string): Promise<string> {
  * `appRewards` is written only when its flag is passed, and it is never asked for.
  * Each accepted value is printed in a column. Test mode `on` then prints `testModeCaution`.
  * `--dry-run` prints a notice and the new file, and leaves the disk untouched.
- * A real run writes the file with no trailing newline and then prints the success line.
+ * A real run writes the file and then prints the success line.
  */
 export async function runSetup(options: SetupOptions): Promise<void> {
   const { io } = options;

@@ -91,17 +91,15 @@ export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promi
 }
 
 /**
- * Serve the last Playwright HTML report on port 9323.
+ * Serve the last Playwright HTML report on localhost.
  * The report is the one `integration-test` wrote. A missing report is Playwright's own error.
  */
 export async function runReport(ctx: CommandContext): Promise<number> {
   const project = projectFromContext(ctx);
-  return loggedRun(
-    ctx.io,
-    ctx.runner,
-    ['pnpm', 'exec', 'playwright', 'show-report', '--port=9323', '--host=0.0.0.0'],
-    { cwd: join(project.dir, 'integration-test'), env: definedEnv(ctx.env) },
-  );
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'show-report'], {
+    cwd: join(project.dir, 'integration-test'),
+    env: definedEnv(ctx.env),
+  });
 }
 
 /**

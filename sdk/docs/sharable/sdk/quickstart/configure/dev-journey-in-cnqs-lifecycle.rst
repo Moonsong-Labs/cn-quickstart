@@ -286,9 +286,8 @@ Create a basic environment configuration.
    # Every later pnpm qs command, such as restart or clean sweep, then uses them.
    # The paths are relative to quickstart/, so create scratchnet.yaml
    # and .env.scratchnet in quickstart/.
-   # DOCKER_NETWORK is here too, because qs does not read it from .env.scratchnet.
-   # pnpm qs clean sweep uses it to pick the containers on that network
-   # and the volumes whose names start with it.
+   # DOCKER_NETWORK is here too, because qs does not read it or COMPOSE_PROJECT_NAME from .env.scratchnet.
+   # pnpm qs clean sweep uses it to pick the containers on that network.
 
    DOCKER_NETWORK=scratchnet
    QS_EXTRA_ENV_FILES=.env.scratchnet
