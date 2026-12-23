@@ -6,8 +6,7 @@ The backend is organized around application features, shared HTTP infrastructure
 and integrations with Canton Ledger API, PQS, and the Token Registry.
 
 Development uses the repository's shared TypeScript and Biome configuration.
-The existing [OpenAPI contract](../common/openapi.yaml) guides compatibility with
-the frontend during the port from Java.
+The [OpenAPI contract](../common/openapi.yaml) defines the API shared with the frontend.
 
 ## Run through Quickstart
 
@@ -49,7 +48,7 @@ Set `TOKEN_REGISTRY_URL` to request license renewals. For a host process using
 the default LocalNet Scan proxy, use `http://scan.localhost:4000` and set
 `TOKEN_REGISTRY_ALLOW_HTTP=true`. Other plain HTTP endpoints need that setting too.
 
-PostgreSQL uses the Java backend's `POSTGRES_HOST`, `POSTGRES_PORT`,
+PostgreSQL uses the `POSTGRES_HOST`, `POSTGRES_PORT`,
 `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, and `POSTGRES_PASSWORD` variables.
 Host, database, username, and password are required. Port defaults to `5432`.
 `POSTGRES_POOL_MAX` defaults to `10`, and `POSTGRES_CONNECTION_TIMEOUT_MS` defaults

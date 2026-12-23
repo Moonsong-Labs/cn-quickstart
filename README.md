@@ -38,7 +38,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `pnpm qs build` runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
+Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix and direnv install. This repository no longer ships a Nix flake, so use the host install below.
 
@@ -62,17 +62,9 @@ The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong en
 
 `qs doctor` warns when `node` or `pnpm` is missing from `PATH` or fails, or when a version differs from its pin.
 
-### JDK 21
+### JDK 21 for host Daml tooling (optional)
 
-Install a JDK 21 on the host and put `java` on `PATH`. CI installs Eclipse Temurin 21. The Java backend build runs `./gradlew` on the host. The wrapper is Gradle 8.8 (`quickstart/gradle/wrapper/gradle-wrapper.properties`), which runs on JDK 21 and JDK 22. `qs doctor` runs `java -version` and warns when Java is missing or the major version is outside that range.
-
-When `JAVA_HOME` is set, point it at this JDK. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise looks up `java` on `PATH`.
-
-Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>.
-
-```bash
-java -version
-```
+Install a JDK 21 and put `java` on `PATH` when running Daml tests (`pnpm qs test daml`) or generating Daml JS/TS bindings on the host (`pnpm run codegen:daml` in `quickstart/backend-ts`). CI uses Eclipse Temurin 21 for host code generation. The Quickstart backend image generates its bindings during the Docker build.
 
 ### dpm
 
@@ -99,7 +91,7 @@ pnpm install --frozen-lockfile
 pnpm qs doctor
 ```
 
-`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning.
+`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm is a warning.
 
 ## Quickstart
 
@@ -183,11 +175,9 @@ This project builds and runs with these versions:
 | Component | Version | Pinned in |
 |---|---|---|
 | Splice (the LocalNet images and files) | `0.11.0` | `SPLICE_VERSION` in `quickstart/.env` and the matching commit in `quickstart/links.csv` |
-| Canton ledger API (the libraries the Java backend builds against) | `3.8.1` | `DAML_RUNTIME_VERSION` in `quickstart/.env` |
 | Daml SDK | `3.7.6` | `sdk-version` in each `daml.yaml` and `.github/actions/setup/install-dpm/install-dpm.sh` |
 | PQS | `3.8.0` | `PQS_VERSION` in `quickstart/.env` and `quickstart/docker/modules/devnet/compose.env` |
 | daml-shell | `3.7.1` | `SHELL_VERSION` in `quickstart/docker/modules/daml-shell/compose.env` |
-| Java codegen (transcode) | `3.7.2` | `transcode` in `quickstart/buildSrc/src/main/kotlin/Dependencies.kt` |
 
 These follow DevNet.
 These can still differ from the versions running on DevNet, TestNet and MainNet.
@@ -199,8 +189,6 @@ If a container fails to start, there are a few things to try:
 
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
 - Start fresh with `pnpm qs clean all` and then manually delete all Docker images and volumes.
-
-**Note**: The Java backend build runs Gradle on the host and needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset.
 
 If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
 1. `pnpm qs setup`              # optional

@@ -27,7 +27,7 @@ pnpm qs localnet clean    # stop and remove data when done
 
 Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the TypeScript backend, the React frontend and the Daml model.
 
-**To study or extend the Quickstart application** (the licensing demo with a TypeScript backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
+**To study or extend the Quickstart application** (the licensing demo with a TypeScript backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
 
 ## LocalNet facts
 
@@ -54,6 +54,6 @@ The [Versions](README.md#versions) table in `README.md` lists each pinned versio
 
 ## Changing this repository
 
-- Build: `pnpm qs build`. Daml tests: `pnpm qs test daml`. Integration tests: `pnpm qs test integration`.
+- Build: `pnpm qs build`. Daml tests: `pnpm qs test daml` (requires a JDK). Integration tests: `pnpm qs test integration`.
 - Run `pnpm qs --help` for all commands.
 - New source files carry the header used in existing files, for example in `quickstart/cli/src/main.ts`.
