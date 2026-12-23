@@ -213,12 +213,13 @@ describe('runRestart', () => {
 });
 
 /**
- * Write the build outputs `clean build` removes outside Gradle.
+ * Write the build outputs `clean build` removes.
  * Returns the files a dry run must leave in place.
  */
 async function plantBuildOutput(dir: string): Promise<string[]> {
-  /** Frontend bundle and two Daml package outputs, including a nested external package. */
+  /** Generated bindings, frontend bundle, and two Daml package outputs. */
   const files = [
+    join(dir, 'backend-ts', 'build', 'generated-daml-bindings', 'pkg', 'index.js'),
     join(dir, 'frontend', 'dist', 'index.html'),
     join(dir, 'daml', 'licensing', '.daml', 'dist', 'x.dar'),
     join(dir, 'daml', 'external-test-sources', 'pkg', '.daml', 'dist', 'y.dar'),
@@ -232,12 +233,12 @@ async function plantBuildOutput(dir: string): Promise<string[]> {
 }
 
 describe('runClean', () => {
-  test('clean build removes frontend and Daml output', async () => {
+  test('clean build removes backend bindings, frontend and Daml output', async () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
-    /** Files Gradle does not remove. A successful clean must delete each one. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
+    expect(fake.calls).toHaveLength(0);
     for (const file of files) await expect(readFile(file, 'utf8')).rejects.toThrow();
   });
 
@@ -257,6 +258,7 @@ describe('runClean', () => {
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
+    expect(noted()).toContain('rm -rf backend-ts/build/generated-daml-bindings');
     expect(noted()).toContain('rm -rf frontend/dist');
     expect(noted()).toContain('rm -rf daml/licensing/.daml/dist');
     expect(noted()).toContain('rm -rf daml/external-test-sources/pkg/.daml/dist');
@@ -276,7 +278,7 @@ describe('runClean', () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
     context.dryRun = true;
-    /** Files that `clean all` would remove after Gradle. Docker is only printed. */
+    /** Files that `clean all` would remove. Docker is only printed. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'all', true)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');

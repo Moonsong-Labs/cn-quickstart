@@ -303,21 +303,16 @@ export async function runClean(
 }
 
 /**
- * `./gradlew clean`, then `frontend/dist` and each package's `.daml/dist`.
+ * Remove generated backend bindings, frontend output, and each Daml package's `.daml/dist`.
  * Missing directories are ignored. `--dry-run` prints those paths and deletes nothing.
- * A Gradle failure leaves the extra directories in place.
  */
 async function cleanBuild(ctx: CommandContext): Promise<number> {
   /** `.env.local` is not required. */
   const project = projectFromContext(ctx);
   return step(ctx.io, 'Removing build output', 'Build output removed', async () => {
-    const status = await loggedRun(ctx.io, ctx.runner, ['./gradlew', 'clean'], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
-    if (status !== 0) return status;
     const packages = await damlYamlFiles(join(project.dir, 'daml'));
     const extra = [
+      join(project.dir, 'backend-ts', 'build', 'generated-daml-bindings'),
       join(project.dir, 'frontend', 'dist'),
       ...packages.map((file) => join(dirname(file), '.daml', 'dist')),
     ];
@@ -554,7 +549,7 @@ export function registerStack(program: Command, deps: CommandDeps): void {
         `${paint('yellow', name.padEnd(8))}${aside(detail)}`;
       return [
         '',
-        row('build', 'Gradle output, frontend/dist, and each package .daml/dist'),
+        row('build', 'Generated backend bindings, frontend/dist, and each package .daml/dist'),
         row(
           'docker',
           'App and install-request containers and volumes, plus the shell and console containers',
