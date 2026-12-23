@@ -42,25 +42,15 @@ Understanding these tools helps you determine which components to keep, modify, 
 
 **Build system**
 
-The build system integrates Daml smart contract with the Java and TypeScript applications. 
-Running ``./gradlew`` build generates code from the Daml model, packages contracts into DAR files, and prepares deployment.
+The build system integrates Daml smart contracts with the TypeScript application.
+``pnpm qs build`` builds the application and generates TypeScript bindings from
+the Daml packages. Daml package configuration lives under ``quickstart/daml/``,
+and backend build scripts are in ``quickstart/backend-ts/package.json``.
 
-To understand the project structure, dependencies, and root project configuration, examine ``quickstart/build.gradle.kts``.
-For Daml-specific build configurations, review ``quickstart/daml/build.gradle.kts``.
-
-To extend the build system for your application, create parallel project structures in ``quickstart/settings.gradle.kts``.
-These settings allow you to maintain your code alongside the original CN Quickstart components while leveraging the same build infrastructure.
-
-Customize code generation by modifying the Gradle tasks in ``quickstart/buildSrc/src/main/kotlin/`` to target specific languages or adjust output formats.
-
-As your application evolves, you can fine-tune dependency management across language boundaries,
-configure artifact publishing for CI/CD pipelines, and integrate with the Canton ledger APIs.
-The build system serves as the foundation that connects your Daml models to client applications.
-
-When troubleshooting build issues, check the generated code in ``build/generated-daml-bindings/``
-to verify that your Daml models are correctly translated to your target languages.
-
-Understanding the build system can save extensive time in development efforts compared to creating custom build processes from scratch.
+To inspect generated bindings, check
+``quickstart/backend-ts/build/generated-daml-bindings/``. The ``qs`` CLI
+coordinates the build commands, which can be extended in
+``quickstart/cli/src/commands/``.
 
 **qs command interface**
 
@@ -88,7 +78,7 @@ Run ``pnpm qs setup`` to configure environment variables in ``.env.local``.
 
 ``pnpm qs start`` applies the appropriate environment settings and orchestrates all services through Docker Compose.
 
-``qs`` runs Gradle to trigger builds and code generation with a single command, so you don't have to map complex Gradle tasks directly.
+``qs`` runs the build and code generation commands together.
 Examine ``quickstart/cli/src/commands/`` to understand the available commands and streamline development workflows.
 You can add your own commands there as your application evolves.
 
@@ -108,8 +98,7 @@ As your application grows, create additional configuration files for your custom
 **Utility tools**
 
 Leverage the CN Quickstart utility tools during development and testing workflows.
-Use the build utilities in ``quickstart/buildSrc/`` to automate common development tasks.
-The Java convention scripts standardize your application's build configuration across modules.
+Use the package scripts and ``qs`` commands to automate common development tasks.
 
 Configure your deployment environment by selecting the appropriate Docker Compose files in ``quickstart/docker/modules/``.
 Quickstart's modular architecture includes ``LocalNet``, Keycloak, and other services, each with their own ``compose.yaml`` files.
@@ -356,9 +345,9 @@ Application components
 
 -  Integration with Splice
 
-**Backend service** quickstart/backend/
+**Backend service** quickstart/backend-ts/
 
--  Java Spring Boot application
+-  TypeScript application using Elysia
 
 -  Ledger API integration for contract creation and exercise
 

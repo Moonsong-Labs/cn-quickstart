@@ -1,6 +1,6 @@
 # TypeScript backend
 
-TypeScript backend for the CN Quickstart licensing application, running on Node.js with Elysia. Currently under development.
+The CN Quickstart licensing backend runs on Node.js with Elysia in TypeScript.
 
 The backend is organized around application features, shared HTTP infrastructure,
 and integrations with Canton Ledger API, PQS, and the Token Registry.

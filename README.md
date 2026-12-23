@@ -1,7 +1,6 @@
 # Canton Network application quickstart
 
-**Note**: On July 2, 2025, the quickstart underwent an architectural change and no longer connects to DevNet.
-This update may require a `pnpm qs clean all` to remove old data and then a `pnpm qs build`.
+Quickstart runs on LocalNet. The [DevNet deployment guide](sdk/docs/sharable/sdk/quickstart/operate/deploy-quickstart-to-devnet.rst) describes how to connect the separate DevNet module to an existing validator.
 
 This project provides scaffolding to develop a Canton Network (CN) application for the Global Synchronizer.
 We intend that you clone the repository and incrementally update the solution to match your business operations.
@@ -133,7 +132,7 @@ curl -fsS http://app-provider.localhost:3000/api/health
 
 The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
 
-With the TypeScript backend, the App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
+The App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
 
 [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
@@ -291,7 +290,7 @@ See Splice LocalNet documentation for the shared-secret mode which is default Sp
 #### OAuth2 mode - keycloak setup
 To perform operations such as creating AppInstallRequest and renewing License, users must be authenticated and authorized. 
 The endpoints that perform these operations are protected by OAuth2 Authorization Code Grant Flow. 
-GRPC communication between the backend service and participant is secured by OAuth2 Client Credentials Flow.
+The backend accesses the participant through the JSON Ledger API using OAuth2 client credentials.
 
 In OAuth2 mode, Quickstart starts a local multi-tenant instance of [keycloak](https://www.keycloak.org/).
  Two registered tenants are `AppProvider` and `AppUser`. Tenants have pre-configured users `app-provider` and `app-user`, as well as clients needed for validator, wallet, pqs, frontend, and backend service. Pre-configured users, clients, and realms are imported from the `docker/compose/modules/keycloak/conf/data` folder on Keycloak startup. The configuration in that folder is exported from the Keycloak instance after manual configuration via [Keycloak Administration Console](http://keycloak.localhost:8082/admin/master/console/) by running commands

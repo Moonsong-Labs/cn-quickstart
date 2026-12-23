@@ -39,7 +39,7 @@ The CN Quickstart contains the following directory structure:
    │   ├── User.daml          # user management
    │   ├── Provider.daml      # license provider  
    │   └── License.daml       # license management
-   ├── backend/               # API integration points
+   ├── backend-ts/            # API integration points
    ├── frontend/              # UI 
    └── config/                # LocalNet settings, including OAuth2 and port settings
 

@@ -1065,7 +1065,7 @@ If you run ``splice-onboarding`` logs and see:
    (base) devnet ~ % docker logs -f splice-onboarding
    Start with mode --init
    Initializing DevNet onboarding...
-   Waiting for external participant at grpc-ledger-api.localhost:8080...
+   Waiting for external participant at splice-validator-participant-1:7575...
    Waiting for participant... attempt 1/60
    Waiting for participant... attempt 2/60
    Waiting for participant... attempt 3/60
@@ -1074,5 +1074,4 @@ If you run ``splice-onboarding`` logs and see:
 
 .. cf-docs-snippet-cn-quickstart-devnet-splice-onboarding-connection-error-output-end
 
-Then there is likely an error in ``LEDGER_HOST`` or ``LEDGER_PORT``.
-Unset the variables or quit and restart terminal.
+Check the external validator network and the ``LEDGER_HOST``, ``LEDGER_PORT``, ``VALIDATOR_HOST``, and ``VALIDATOR_PORT`` settings in ``compose.env``.
