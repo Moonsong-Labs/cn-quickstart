@@ -461,7 +461,6 @@ paths:
       description: >
         Featured status, the licensing transactions of the last 30 minutes with the traffic each one
         counted for the App Provider, and the rounds that traffic fell in. Only the App Provider can read it.
-        The TypeScript backend serves it. The Java backend does not, and answers 404.
       operationId: getAppRewards
       responses:
         '200':
