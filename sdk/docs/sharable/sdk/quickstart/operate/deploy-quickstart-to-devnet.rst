@@ -230,8 +230,8 @@ In terminal, from the ``/validator`` directory run:
    :name: cf-docs-snippet-cn-quickstart-devnet-retrieve-migration-id-and-version-start
 
    INFO_URL="https://docs.dev.global.canton.network.sync.global/info"
-   SPLICE_VERSION=$(curl -s "$INFO_URL" | jq -r '.synchronizer?.active?.version')
-   MIGRATION_ID=$(curl -s "$INFO_URL" | jq -r '.synchronizer?.active?.migration_id')
+   SPLICE_VERSION=$(curl -s "$INFO_URL" | jq -r '.synchronizer.current.version')
+   MIGRATION_ID=$(curl -s "$INFO_URL" | jq -r '.sv.migration_id')
 
    echo "Splice Version: $SPLICE_VERSION"
    echo "Migration ID: $MIGRATION_ID"
@@ -625,7 +625,7 @@ Confirm current migration ID
 .. code-block:: bash
    :name: cf-docs-snippet-cn-quickstart-devnet-confirm-migration-id-start
 
-   curl -s "https://docs.dev.global.canton.network.sync.global/info" | jq '.synchronizer?.active?.migration_id'
+   curl -s "https://docs.dev.global.canton.network.sync.global/info" | jq '.sv.migration_id'
 
 .. cf-docs-snippet-cn-quickstart-devnet-confirm-migration-id-end
 
