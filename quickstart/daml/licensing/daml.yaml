@@ -9,7 +9,6 @@ dependencies:
   - daml-prim
   - daml-stdlib
 data-dependencies:
-  # TODO: fetch as artifacts when integrating gradle-daml-plugin https://github.com/DACH-NY/canton-network-node/issues/16393
 - ../dars/splice-api-token-metadata-v1-1.0.0.dar
 - ../dars/splice-api-token-holding-v2-1.0.0.dar
 - ../dars/splice-api-token-allocation-v2-1.0.0.dar

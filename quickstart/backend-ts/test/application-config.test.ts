@@ -21,3 +21,15 @@ test('Requires an App Provider party when loading Quickstart application setting
     );
   }
 });
+
+test('Enables the OIDC test profile only through TEST_MODE', () => {
+  const env = {
+    AUTH_MODE: AuthMode.OAuth2,
+    APP_PROVIDER_PARTY: 'provider::test',
+    AUTH_APP_PROVIDER_ISSUER_URL: 'https://issuer.example.com',
+    AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: 'backend-oidc',
+    SPRING_PROFILES_ACTIVE: 'oauth2,test',
+  };
+  expect(readApplicationConfig({ ...env, TEST_MODE: 'off' }).oidc?.testProfile).toBe(false);
+  expect(readApplicationConfig({ ...env, TEST_MODE: 'on' }).oidc?.testProfile).toBe(true);
+});
