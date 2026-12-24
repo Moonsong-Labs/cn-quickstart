@@ -69,14 +69,15 @@ describe('runBuild', () => {
       'pnpm',
       'pnpm',
       'dpm',
-      './gradlew',
+      'docker',
       'docker',
     ]);
   });
 
-  test('builds frontend, Daml, the backend without a second Daml compile, then images', async () => {
+  test('builds frontend, Daml, the Java backend without a second Daml compile, then images', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context } = await ctx(fake.runner);
+    context.env.BACKEND = 'java';
     expect(await runBuild(context)).toBe(0);
     expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual([
       'pnpm',
@@ -115,18 +116,18 @@ describe('runBuild', () => {
     expect(calls).toHaveLength(1);
   });
 
-  test('a backend-only build lets Gradle compile Daml', async () => {
+  test('a Java backend-only build lets Gradle compile Daml', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
+    context.env.BACKEND = 'java';
     expect(await runBuild(context, 'backend')).toBe(0);
     expect(fake.calls[0]?.cmd).toEqual(['./gradlew', ':backend:build']);
   });
 
-  test('builds the TypeScript backend image instead of a host build', async () => {
+  test('builds the TypeScript backend image by default', async () => {
     /** Docker info succeeds; nothing else is scripted. */
     const fake = fakeRunner([{ code: 0 }]);
     const { context } = await ctx(fake.runner);
-    context.env.BACKEND = 'ts';
     expect(await runBuild(context, 'backend')).toBe(0);
     expect(commands(fake.calls).some((cmd) => cmd[0] === 'pnpm')).toBe(false);
     expect(fake.calls.at(-1)?.cmd.slice(-2)).toEqual(['build', 'backend-service']);
@@ -140,7 +141,7 @@ describe('runBuild', () => {
     /** Checkout with no `.env.local`, which Compose needs as an env file. */
     const context: CommandContext = {
       io: io.io,
-      env: { BACKEND: 'ts' },
+      env: {},
       cwd: dir,
       cliDir: dir,
       dryRun: false,
@@ -151,10 +152,9 @@ describe('runBuild', () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  test('a full TypeScript build compiles Daml once on the host, then builds the images', async () => {
+  test('a full default build compiles Daml once on the host, then builds the TypeScript images', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context } = await ctx(fake.runner);
-    context.env.BACKEND = 'ts';
     expect(await runBuild(context)).toBe(0);
     const steps = commands(fake.calls).filter((cmd) => cmd[1] !== 'info');
     expect(steps.map((cmd) => cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker', 'docker']);
@@ -195,10 +195,12 @@ describe('runStart', () => {
     expect(await runStart(context, true)).toBe(0);
     expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'docker']);
     expect(fake.calls[2]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
+    expect(fake.calls[2]?.cmd).toContain('./docker/backend-service/compose.ts.yaml');
     expect(noted()).toContain('http://app-provider.localhost:3000');
   });
 
   test.each([
+    [undefined, 'java|eclipse-temurin:21-jdk', 'The Java backend container exists'],
     ['ts', 'java|eclipse-temurin:21-jdk', 'The Java backend container exists'],
     ['java', 'ts|quickstart-backend-ts:local', 'The TypeScript backend container exists'],
   ])(
@@ -222,10 +224,9 @@ describe('runStart', () => {
     expect(fake.calls.at(-1)?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
   });
 
-  test('prints the selected backend', async () => {
+  test('prints the default TypeScript backend', async () => {
     const fake = fakeRunner();
     const { context, noted } = await ctx(fake.runner);
-    context.env.BACKEND = 'ts';
     expect(await runStart(context, true)).toBe(0);
     expect(noted()).toContain('Backend    TypeScript (BACKEND=ts)');
   });
@@ -243,10 +244,9 @@ describe('runRestart', () => {
     expect(subcommands).toContain('register-app-user-tenant');
   });
 
-  test('rebuilds the TypeScript image before recreating the backend', async () => {
+  test('rebuilds the default TypeScript image before recreating the backend', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
-    context.env.BACKEND = 'ts';
     expect(await runRestart(context, 'backend')).toBe(0);
     const compose = commands(fake.calls).filter((cmd) => cmd[1] === 'compose');
     expect(compose[0]?.slice(-2)).toEqual(['build', 'backend-service']);
