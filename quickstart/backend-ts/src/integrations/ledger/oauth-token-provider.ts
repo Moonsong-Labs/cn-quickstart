@@ -34,16 +34,13 @@ export async function createOAuthTokenProvider(
   let cached: { token: string; renewAt: number } | undefined;
   let pending: Promise<string> | undefined;
 
-  /** Acquires a service token, validates its lifetime, and caches it when expiry is known. */
+  /** Acquires a service token and caches it when expiry is known. */
   async function requestToken(): Promise<string> {
     const requestedAt = now();
     const response = await oidc.clientCredentialsGrant(configuration);
     const lifetime = response.expires_in;
 
     if (lifetime !== undefined) {
-      if (!Number.isFinite(lifetime) || lifetime <= 0) {
-        throw new Error('OAuth token response must have a positive expires_in');
-      }
       const lifetimeMs = lifetime * MILLISECONDS_PER_SECOND;
       if (now() >= requestedAt + lifetimeMs)
         throw new Error('OAuth token expired during acquisition');

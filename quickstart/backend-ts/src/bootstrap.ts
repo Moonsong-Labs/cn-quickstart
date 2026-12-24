@@ -38,7 +38,7 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   try {
     // Validate the PQS schema even when no contracts have been ingested.
     await pqs
-      .query('SELECT contract_id, payload, contract_key FROM active() LIMIT 0')
+      .query('SELECT contract_id, payload, signatories FROM active() LIMIT 0')
       .catch((cause: unknown) => {
         throw new Error('Failed to verify PQS database', { cause });
       });

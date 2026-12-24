@@ -1,4 +1,5 @@
 import { AuthMode, readAuthMode, readProviderIssuer } from './auth-mode.ts';
+import { readServiceUrl } from './service-url.ts';
 
 /** Bounds each Ledger HTTP request; canceling the request does not roll back a submitted command. */
 export const LEDGER_REQUEST_TIMEOUT_MS = 10_000;
@@ -19,38 +20,10 @@ function required(env: Environment, name: string): string {
   return value;
 }
 
-/**
- * Reads the required endpoint and user ID. Rejects non-HTTP(S) URLs and URLs
- * containing credentials, a query, or a fragment before constructing a client.
- * HTTP requires explicit permission through LEDGER_API_ALLOW_HTTP=true.
- */
+/** Reads the required endpoint and user ID. */
 export function readLedgerConfig(env: Environment = process.env): LedgerConfig {
-  const endpoint = required(env, 'LEDGER_API_URL');
-  let baseUrl: URL;
-  try {
-    baseUrl = new URL(endpoint);
-  } catch {
-    throw new Error('LEDGER_API_URL must be an absolute HTTP or HTTPS URL');
-  }
-
-  if (baseUrl.protocol !== 'http:' && baseUrl.protocol !== 'https:') {
-    throw new Error('LEDGER_API_URL must be an absolute HTTP or HTTPS URL');
-  }
-  if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
-    throw new Error('LEDGER_API_URL must not contain credentials, a query, or a fragment');
-  }
-
-  /** Requires an explicit boolean setting before sending tokens over HTTP. */
-  const allowHttpValue = env.LEDGER_API_ALLOW_HTTP ?? 'false';
-  if (allowHttpValue !== 'true' && allowHttpValue !== 'false') {
-    throw new Error('LEDGER_API_ALLOW_HTTP must be true or false');
-  }
-  if (baseUrl.protocol === 'http:' && allowHttpValue !== 'true') {
-    throw new Error('LEDGER_API_URL must use HTTPS, or HTTP with LEDGER_API_ALLOW_HTTP=true');
-  }
-
   return {
-    baseUrl,
+    baseUrl: readServiceUrl('LEDGER_API', env),
     ledgerUserId: required(env, 'LEDGER_API_USER_ID'),
   };
 }
