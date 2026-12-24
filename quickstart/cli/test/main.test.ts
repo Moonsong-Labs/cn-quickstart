@@ -187,13 +187,16 @@ describe('runCli', () => {
     expect(io.output()).toContain('vendor');
   });
 
-  test('logs --capture rejects -f and service names', async () => {
-    const follow = scriptedIo([]);
-    expect(await runCli(['logs', '--capture', '-f'], follow.io)).toBe(2);
-    expect(follow.noted()).toContain('--capture cannot be combined');
-    const named = scriptedIo([]);
-    expect(await runCli(['logs', '--capture', 'backend-service'], named.io)).toBe(2);
-    expect(named.noted()).toContain('--capture cannot be combined');
+  test.each([
+    ['--capture', '-f'],
+    ['--capture', 'backend-service'],
+    ['--open', '-f'],
+    ['--open', 'backend-service'],
+    ['--capture', '--open'],
+  ])('logs %s rejects %s', async (...args) => {
+    const io = scriptedIo([]);
+    expect(await runCli(['logs', ...args], io.io)).toBe(2);
+    expect(io.noted()).toContain('--capture and --open cannot be combined');
   });
 
   test('test integration passes arguments after -- to Playwright', async () => {

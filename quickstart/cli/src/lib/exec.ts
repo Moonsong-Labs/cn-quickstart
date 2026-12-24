@@ -24,6 +24,8 @@ export type SpawnOptions = {
   env?: Record<string, string>;
   /** `capture` only: kill the child after this many milliseconds and reject with `ETIMEDOUT`. */
   timeoutMs?: number;
+  /** `lines` only: end the child, and with it the iteration, when this aborts. */
+  signal?: AbortSignal;
 };
 
 /** How long a doctor probe may run before it is reported as timed out. */
@@ -42,6 +44,8 @@ export type Captured = {
 export type BackgroundChild = {
   /** Kill the child. A second call does nothing harmful. */
   stop(): void;
+  /** Resolves to the child status once it exits, also after `stop`. Never rejects. */
+  exited: Promise<number>;
 };
 
 /** Where a background child appends its combined output. */
@@ -62,11 +66,15 @@ export type Runner = {
   run(cmd: string[], opts: SpawnOptions): Promise<number>;
   /** Run `cmd` and collect both streams. Does not attach them to the terminal. */
   capture(cmd: string[], opts: SpawnOptions): Promise<Captured>;
-  /** Stream stdout one line at a time. The child is killed when iteration stops. */
+  /**
+   * Stream stdout one line at a time. The child is killed when iteration stops.
+   * Ctrl-C does not reach it.
+   */
   lines(cmd: string[], opts: SpawnOptions): AsyncIterable<string>;
   /**
    * Start `cmd` and append both streams to `opts.output`. Resolves once the child runs,
    * and rejects with the spawn error. Does not wait for the child to exit.
+   * Ctrl-C does not reach the child, so the caller must stop it.
    */
   background(cmd: string[], opts: BackgroundOptions): Promise<BackgroundChild>;
 };
@@ -97,6 +105,8 @@ export function definedEnv(env: Record<string, string | undefined>): Record<stri
 /**
  * Start `cmd` and wait until it is running.
  * Rejects with the spawn error, ENOENT for a missing executable, as the child never ran.
+ * A child without the terminal gets its own process group, so a Ctrl-C typed into the program that
+ * holds the terminal does not end it.
  */
 async function started(
   cmd: string[],
@@ -104,7 +114,8 @@ async function started(
   stdio: 'inherit' | ['ignore', 'pipe' | 'inherit' | number, 'pipe' | 'inherit' | number],
 ): Promise<ChildProcess> {
   const [file = '', ...args] = cmd;
-  const child = spawnChild(file, args, { cwd: opts.cwd, env: opts.env, stdio });
+  const detached = stdio !== 'inherit';
+  const child = spawnChild(file, args, { cwd: opts.cwd, env: opts.env, stdio, detached });
   await once(child, 'spawn');
   return child;
 }
@@ -192,6 +203,10 @@ async function captureText(cmd: string[], opts: SpawnOptions): Promise<Captured>
 async function* readLines(cmd: string[], opts: SpawnOptions): AsyncIterable<string> {
   const child = await started(cmd, opts, ['ignore', 'pipe', 'inherit']);
   const status = closed(child);
+  /** Ends the stream, which ends the loop below. */
+  const end = () => child.kill();
+  opts.signal?.addEventListener('abort', end);
+  if (opts.signal?.aborted) end();
   /** `crlfDelay` treats CR LF as one line ending. */
   const lines = createInterface({
     input: child.stdout as Readable,
@@ -200,6 +215,7 @@ async function* readLines(cmd: string[], opts: SpawnOptions): AsyncIterable<stri
   try {
     yield* lines;
   } finally {
+    opts.signal?.removeEventListener('abort', end);
     lines.close();
     child.kill();
     await status;
@@ -220,6 +236,7 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
       stop() {
         child.kill();
       },
+      exited: closed(child).catch(() => 1),
     };
   } finally {
     closeSync(output);
@@ -261,7 +278,7 @@ export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
       return (async function* empty() {})();
     },
     background() {
-      return Promise.resolve({ stop() {} });
+      return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
     },
   };
 }

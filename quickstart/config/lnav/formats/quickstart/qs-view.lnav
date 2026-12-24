@@ -1,0 +1,7 @@
+# @synopsis: qs-view
+# @description: The view that qs logs --open starts with: INFO and above, without the INFO lines that Canton's block ordering and Splice's background triggers repeat every few seconds. Their warnings and errors stay. Clears every other filter.
+:reset-session
+:set-min-log-level info
+:filter-out INFO - \S+\.(IssConsensusModule|IssSegmentModule|SegmentClosingBehaviour|OutputModule|BlockChunkProcessor|TrafficStateController)\b
+:filter-out INFO - \S+\.(\w+Trigger|BftScanConnection|ScanVerdictIngestionService|DbScanVerdictStore|SqlIndexInitializer)\b
+:filter-out INFO - .*expensive database queries

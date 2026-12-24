@@ -4,7 +4,7 @@
 name: Integration test
 description: >-
   Boots LocalNet and runs the Playwright licensing suite. Uploads the
-  Playwright report on every run, and Compose logs when a step fails.
+  Playwright report on every run, and the container logs when a step fails.
   The JUnit check run is skipped for fork pull requests, because that
   token cannot write checks. There is no registry login.
 
@@ -50,16 +50,16 @@ runs:
       shell: bash
       working-directory: quickstart
       run: pnpm qs test integration
-    - name: Capture compose logs
+    - name: Capture container logs
       if: failure()
       shell: bash
       working-directory: quickstart
-      run: pnpm --silent qs logs > "${RUNNER_TEMP}/compose-logs.txt" || true
+      run: pnpm --silent qs logs --capture || true
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
-        name: compose-logs-${{ env.BACKEND || 'java' }}
-        path: ${{ runner.temp }}/compose-logs.txt
+        name: container-logs-${{ env.BACKEND || 'java' }}
+        path: quickstart/logs/
         if-no-files-found: ignore
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()

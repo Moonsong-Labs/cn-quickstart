@@ -107,7 +107,7 @@ describe('runBuild', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const { context } = await ctx(runner);
@@ -193,7 +193,7 @@ describe('runStart', () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, noted } = await ctx(fake.runner);
     expect(await runStart(context, true)).toBe(0);
-    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'docker']);
+    expect(fake.calls.map((call) => call.cmd[1])).toEqual(['container', 'info', 'compose', 'ps']);
     expect(fake.calls[2]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
     expect(noted()).toContain('http://app-provider.localhost:3000');
   });
@@ -219,7 +219,11 @@ describe('runStart', () => {
     const { context } = await ctx(fake.runner);
     context.env.BACKEND = 'ts';
     expect(await runStart(context, true)).toBe(0);
-    expect(fake.calls.at(-1)?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
+    expect(commands(fake.calls).map((cmd) => cmd.slice(-3))).toContainEqual([
+      'up',
+      '-d',
+      '--no-recreate',
+    ]);
   });
 
   test('prints the selected backend', async () => {
@@ -347,13 +351,15 @@ describe('runClean', () => {
 
   test('--yes sweeps containers, the network, and volumes', async () => {
     /**
-     * Captures in order: docker info before each `down`, docker info before the sweep,
-     * then container, network, and project volume ids. The install-request list is empty.
+     * Captures in order: docker info before the first `down`, no containers to save logs from,
+     * docker info before the second `down`, the same two for the sweep, then container, network, and project volume ids. The install-request list is empty.
      */
     const fake = fakeRunner([
       { code: 0 },
+      { stdout: '' },
       { code: 0 },
       { code: 0 },
+      { stdout: '' },
       { stdout: 'abc\n' },
       { stdout: 'net\n' },
       { stdout: 'quickstart_pg\n' },
@@ -417,7 +423,7 @@ describe('runClean', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const { context } = await ctx(runner);
@@ -446,7 +452,7 @@ describe('runClean', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const { context, noted } = await ctx(runner);
@@ -458,11 +464,12 @@ describe('runClean', () => {
 
   test('sweep removes install-request volumes when the project volumes are absent', async () => {
     /**
-     * Captures: docker info, no containers, no network, no project volumes,
+     * Captures: docker info, no logs to save, no containers, no network, no project volumes,
      * then the leftover install-request volume.
      */
     const fake = fakeRunner([
       { code: 0 },
+      { stdout: '' },
       { stdout: '' },
       { stdout: '' },
       { stdout: '' },
@@ -527,7 +534,7 @@ describe('runClean', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const { context } = await ctx(runner);

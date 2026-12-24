@@ -297,7 +297,7 @@ describe('composeFetched', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const project = readProject(dir, {});
@@ -344,7 +344,7 @@ describe('composeFetched', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const project = readProject(dir, {});
@@ -402,7 +402,7 @@ describe('composeFetched', () => {
         return (async function* empty() {})();
       },
       background() {
-        return Promise.resolve({ stop() {} });
+        return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
       },
     };
     const project = readProject(dir, {});

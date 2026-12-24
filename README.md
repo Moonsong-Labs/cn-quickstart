@@ -220,8 +220,8 @@ If a container fails to start, there are a few things to try:
 If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
 1. `pnpm qs setup`              # optional
 2. `pnpm qs clean all`          # remove data from prior runs
-3. `pnpm qs logs --capture`     # this needs to be done in a separate terminal because it will block and keep running.  Use `<ctrl-c>` to stop
-4. `pnpm qs start`              # start the system with logging enabled
+3. `pnpm qs start`              # start the system, then reproduce the problem
+4. `pnpm qs logs --capture`     # copy the logs of every container to `quickstart/logs`
 5. `tar -czvf <your file name with .tar.gz> quickstart/logs`  # gather the content of the `quickstart/logs` directory into a file
 
 
@@ -646,10 +646,23 @@ Example in IntelliJ Idea
 ![remote-debug-settings](sdk/docs/images/remote-debug-settings.png)
 
 ### Viewing logs
-For interactive local log inspection we recommend lnav (https://lnav.org/). Install the Canton log format and use it to view ``*.clog`` files. Example Canton lnav format definition:
-https://github.com/hyperledger-labs/splice/blob/main/canton/canton-json.lnav.json
+Install [lnav](https://lnav.org/downloads) 0.13.0 or later, then run:
+```bash
+pnpm qs logs --open
+```
+This shows the logs of every container as one timeline, and follows them until you press `q`. It starts with `INFO` and above, without the lines that Canton and Splice repeat every few seconds. In lnav, type:
 
-Open the logs directory with lnav to filter and analyze logs efficiently.
+| Command | Shows |
+| --- | --- |
+| `:set-min-log-level debug` | Everything, including `DEBUG`. |
+| `\|qs-trace <trace-id>` | Every line with that trace ID, in every service. |
+| `;SELECT * FROM qs_commands` | The ledger commands that the TypeScript backend sent, and how each one ended. |
+| `;SELECT * FROM qs_errors` | Every warning and error, with its trace ID. |
+| `\|qs-view` | The view that you started with. |
+
+`pnpm qs logs --capture` copies the same logs to `quickstart/logs` without opening them. `qs start` does this too, and so do `qs stop` and `qs clean` before they delete the containers. You can then read the logs of a stack that no longer exists.
+
+Docker keeps the last 200 MB of the Canton logs, about 25 minutes, and as much of the Splice logs. See [`quickstart/config/lnav`](quickstart/config/lnav/README.md) for the lnav setup.
 
 
 
