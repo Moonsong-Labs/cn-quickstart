@@ -5,9 +5,8 @@ import type { Command } from 'commander';
 import { Argument } from 'commander';
 import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
-import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild } from '../lib/dpm.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { type Project, projectFromContext, requireEnvLocal } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
@@ -21,16 +20,15 @@ export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
  * Require a party hint before a full build.
  * A terminal with no hint runs `setup`. A pipe fails instead of waiting for input.
  * `--dry-run` does not prompt and does not write `.env.local`.
- * After a real setup, a still-empty hint fails and asks the user to try again.
  */
 export async function ensurePartyHint(ctx: CommandContext, project: Project): Promise<Project> {
   if (project.hasEnvLocal && project.settings.partyHint) return project;
   if (ctx.dryRun) {
-    ctx.io.note(`${aside('No party hint yet. A real build runs qs setup first.')}\n`);
+    ctx.io.note(`${aside('No party hint yet. A real build runs pnpm qs setup first.')}\n`);
     return project;
   }
   if (process.stdin.isTTY !== true) {
-    throw new Error('Run qs setup (or qs setup --yes) first.');
+    throw new Error('Run pnpm qs setup (or pnpm qs setup --yes) first.');
   }
   await runSetup({
     projectDir: project.dir,
@@ -40,27 +38,21 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
     yes: false,
   });
   /** Checkout reread so the new party hint is visible. */
-  const updated = projectFromContext(ctx);
-  requireEnvLocal(updated);
-  if (!updated.settings.partyHint) {
-    throw new Error('Setup did not produce a valid .env.local. Please try again.');
-  }
-  return updated;
+  return projectFromContext(ctx);
 }
 
 /**
  * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  const env = definedEnv(ctx.env);
   const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
-    env,
+    env: ctx.env,
   });
   if (install !== 0) return install;
   return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'build'], {
     cwd: dir,
-    env,
+    env: ctx.env,
   });
 }
 
@@ -78,15 +70,12 @@ async function buildBackend(
 ): Promise<number> {
   if (project.settings.backend === 'ts') {
     if (!ctx.dryRun) requireEnvLocal(project);
-    /** Docker preflight. Skipped for `--dry-run`. */
-    const docker = await ensureDocker(ctx);
-    if (docker !== 0) return docker;
     return composeFetched(ctx, project, ['build', 'backend-service']);
   }
 
   const cmd = ['./gradlew', ':backend:build'];
   if (skipDamlCompile) cmd.push('-x', ':daml:compileDaml');
-  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: definedEnv(ctx.env) });
+  return loggedRun(ctx.io, ctx.runner, cmd, { cwd: project.dir, env: ctx.env });
 }
 
 /**
@@ -123,9 +112,6 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
     }
     if (piece === 'images') {
       if (!ctx.dryRun) requireEnvLocal(project);
-      /** Docker preflight. Skipped for `--dry-run`. */
-      const docker = await ensureDocker(ctx);
-      if (docker !== 0) return docker;
       const status = await step(ctx.io, 'Building images', 'Images built', () =>
         composeFetched(ctx, project, ['build']),
       );

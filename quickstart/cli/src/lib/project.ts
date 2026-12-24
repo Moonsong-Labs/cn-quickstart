@@ -1,11 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { expandEnvValue, parseDotEnv } from './env.ts';
-import { isMissing } from './fs.ts';
+import { readOptional } from './fs.ts';
 import { localnetCacheDir } from './localnet.ts';
 import { resolveProjectRoot } from './paths.ts';
 
@@ -23,7 +22,7 @@ export type Settings = {
   backend: Backend;
   /** `oauth2` adds Keycloak. Any other value, including unset, leaves it out. */
   authMode: 'oauth2' | 'shared-secret' | undefined;
-  /** Party hint from the files or the environment. Empty when setup has not been run. */
+  /** Party hint from the files or the environment. Undefined when setup has not been run. */
   partyHint: string | undefined;
   testMode: 'on' | 'off' | undefined;
   /** True unless the resolved value is present and is not the string `true`. The default is on. */
@@ -75,30 +74,6 @@ export type Project = {
   hasEnvLocal: boolean;
   settings: Settings;
 };
-
-/** Where `loadProject` looks, and which environment supplies the fallback values. */
-export type ProjectInput = {
-  /** Working directory for a relative `--project` and for the upward search. */
-  cwd: string;
-  /** CLI source directory, searched when `cwd` is not inside a checkout. */
-  cliDir: string;
-  /** Process environment. A non-empty value beats the files, and the files beat defaults. */
-  env: Record<string, string | undefined>;
-  /** `--project`, when passed. */
-  project?: string;
-};
-
-/**
- * Read a text file. A missing file is null. Any other error is rethrown.
- */
-function readOptional(path: string): string | null {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
 
 /**
  * First non-empty value. An empty string does not count, so a blank assignment
@@ -189,17 +164,7 @@ export function readProject(
    * when `links.csv` is absent or has no `localnet` row.
    */
   const defaultLocalnet = (): string =>
-    localnetCacheDir(dir) ?? join(resolvedModules(), 'localnet');
-  /**
-   * `MODULES_DIR` for the fallback `LOCALNET_DIR` default.
-   * A set value is expanded. An unset value uses the checkout default without
-   * looking `MODULES_DIR` up again, so a reference from that default cannot cycle.
-   */
-  const resolvedModules = (): string => {
-    const raw = fromEnvThenFiles(fileEnv, env, 'MODULES_DIR');
-    if (raw !== undefined && raw.length > 0) return lookup('MODULES_DIR');
-    return defaultModules;
-  };
+    localnetCacheDir(dir) ?? join(lookup('MODULES_DIR'), 'localnet');
   /**
    * Environment value when it is non-empty, otherwise the file value.
    * References inside the chosen value are expanded. An unset key stays unset
@@ -221,7 +186,6 @@ export function readProject(
   const localnetDir = resolve(dir, explicitLocalnet ?? defaultLocalnet());
   const authRaw = pick('AUTH_MODE');
   const testRaw = pick('TEST_MODE');
-  /** Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
   const constraintsRaw = pick('RESOURCE_CONSTRAINTS_ENABLED');
   const composeProjectName = firstNonEmpty(pick('COMPOSE_PROJECT_NAME'));
 
@@ -254,37 +218,23 @@ export function readProject(
 }
 
 /**
- * Resolve the checkout and read it. Throws when `SPLICE_VERSION` is missing,
- * because an empty `IMAGE_TAG` would make Compose pull `:latest`.
- */
-export function loadProject(input: ProjectInput): Project {
-  const dir = resolveProjectRoot(input.cwd, input.cliDir, input.project);
-  const project = readProject(dir, input.env);
-  if (project.settings.splice.length === 0) {
-    throw new Error('SPLICE_VERSION is not set in .env.');
-  }
-  return project;
-}
-
-/**
  * Throw when `.env.local` is missing.
  * Compose is always given that env file, and Docker fails less clearly when it is absent.
  */
 export function requireEnvLocal(project: Project): void {
-  if (!project.hasEnvLocal) throw new Error('Run qs setup first.');
+  if (!project.hasEnvLocal) throw new Error('Run pnpm qs setup first.');
 }
 
 /**
- * Load the checkout for this command.
- * Throws when the directory cannot be found or `SPLICE_VERSION` is missing.
+ * Load the checkout for this command. Throws when the directory cannot be found, or when
+ * `SPLICE_VERSION` is missing, because an empty `IMAGE_TAG` would make Compose pull `:latest`.
  */
 export function projectFromContext(ctx: CommandContext): Project {
-  return loadProject({
-    cwd: ctx.cwd,
-    cliDir: ctx.cliDir,
-    env: ctx.env,
-    ...(ctx.project !== undefined ? { project: ctx.project } : {}),
-  });
+  const project = readProject(resolveProjectRoot(ctx.cwd, ctx.cliDir, ctx.project), ctx.env);
+  if (project.settings.splice.length === 0) {
+    throw new Error('SPLICE_VERSION is not set in .env.');
+  }
+  return project;
 }
 
 /**

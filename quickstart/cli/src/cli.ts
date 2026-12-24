@@ -18,7 +18,7 @@ import { registerTest } from './commands/testing.ts';
 import { registerVendor } from './commands/vendor.ts';
 import { registerVersions } from './commands/versions.ts';
 import type { CommandContext, FetchLike } from './lib/context.ts';
-import { type Runner, selectRunner } from './lib/exec.ts';
+import { dryRunRunner, type Runner, realRunner } from './lib/exec.ts';
 import { ExitError, exitUnless } from './lib/exit.ts';
 import type { PromptIo } from './lib/prompts.ts';
 import type { CommandDeps } from './lib/register.ts';
@@ -49,7 +49,8 @@ type RunOptions = {
 };
 
 /**
- * Parse `argv` and run one command. Returns a process status: 0 success, 1 command failure, 2 usage error.
+ * Parse `argv` and run one command. Returns a process status: 0 success, 2 usage error, and any
+ * other value a failed command, which can be the status of its child.
  * `--help` and `--version` are handled before the project directory is resolved.
  * An unknown flag or command exits 2. A thrown command error exits 1 with the message on stderr,
  * unless `QS_DEBUG=1`, which also prints the stack. This function does not call `process.exit`.
@@ -149,9 +150,10 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
 
   /**
    * Context for one action. `--dry-run` and `--project` are read from both sides of the command name.
+   * A `--project` before the name wins.
    */
   function commandContext(command: Command): CommandContext {
-    const flags = mergedFlags(command);
+    const flags = command.optsWithGlobals<SharedFlags>();
     const dryRun = flags.dryRun === true;
     return {
       io,
@@ -159,9 +161,9 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
       cwd: options?.cwd ?? process.cwd(),
       cliDir: options?.cliDir ?? cliDir,
       dryRun,
-      ...(flags.project !== undefined ? { project: flags.project } : {}),
-      runner: selectRunner(dryRun, options?.runner),
-      ...(options?.fetch !== undefined ? { fetch: options.fetch } : {}),
+      project: flags.project,
+      runner: options?.runner ?? (dryRun ? dryRunRunner : realRunner),
+      fetch: options?.fetch,
     };
   }
 }
@@ -177,28 +179,6 @@ function addSharedOptions(command: Command): Command {
       '--project <dir>',
       'Quickstart directory. Default: search upwards from the current directory',
     );
-}
-
-/**
- * Combine parent and subcommand copies of the shared flags.
- * A value on the subcommand wins. An unset subcommand flag keeps the parent value.
- */
-function mergedFlags(command: Command): SharedFlags {
-  const local = command.opts<SharedFlags>();
-  /**
-   * Flags from every ancestor, nearest first.
-   * A nested command such as `test integration` has the group and the root above it.
-   */
-  const ancestors: SharedFlags[] = [];
-  let parent = command.parent;
-  while (parent) {
-    ancestors.push(parent.opts<SharedFlags>());
-    parent = parent.parent;
-  }
-  return {
-    dryRun: local.dryRun === true || ancestors.some((flags) => flags.dryRun === true),
-    project: local.project ?? ancestors.find((flags) => flags.project !== undefined)?.project,
-  };
 }
 
 /**

@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: 0BSD
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, loggedRun } from './exec.ts';
-import { isMissing } from './fs.ts';
+import { loggedRun } from './exec.ts';
+import { isMissing, readOptional } from './fs.ts';
 import type { Project } from './project.ts';
 
 /** One row of `links.csv` after trimming and dropping comments. */
@@ -33,7 +32,7 @@ const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
  * Parse `links.csv`. Blank lines and lines whose trim starts with `#` are skipped.
- * Each field is trimmed, a trailing `\r` is removed, and a trailing `/` is removed from the paths.
+ * Each field is trimmed, and a trailing `/` is removed from the paths.
  * A row without four fields is skipped.
  */
 export function parseLinks(text: string): VendorRow[] {
@@ -41,7 +40,7 @@ export function parseLinks(text: string): VendorRow[] {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.length === 0 || line.startsWith('#')) continue;
-    const fields = line.split(',').map((field) => field.trim().replace(/\r$/, ''));
+    const fields = line.split(',').map((field) => field.trim());
     const repo = fields[0];
     const sha = fields[1];
     const source = fields[2]?.replace(/\/+$/, '');
@@ -56,10 +55,9 @@ export function parseLinks(text: string): VendorRow[] {
 /**
  * Replace the commit SHA of the `links.csv` row named `name`, keeping comments,
  * blank lines, line endings, and every other row unchanged.
- * Throws when `name` is not found or `newSha` is not a full hex SHA.
+ * Throws when `name` is not found. The caller checks `newSha`.
  */
 export function rewriteLinksSha(text: string, name: string, newSha: string): string {
-  assertSha(newSha);
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   const trailing = /\r?\n$/.test(text);
   /** Lines without the terminator the split turned into a final empty element. */
@@ -137,13 +135,7 @@ export function vendorDest(
  * Any filesystem error other than ENOENT is rethrown.
  */
 export function readLocalnetRow(projectDir: string): VendorRow | null {
-  let text: string;
-  try {
-    text = readFileSync(join(projectDir, 'links.csv'), 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
+  const text = readOptional(join(projectDir, 'links.csv')) ?? '';
   return parseLinks(text).find((row) => row.name === 'localnet') ?? null;
 }
 
@@ -160,24 +152,23 @@ export function localnetCacheDir(projectDir: string): string | null {
 }
 
 /**
+ * The `localnet` row of `<projectDir>/links.csv`. Throws when the file or the row is absent,
+ * because there is nothing to fetch, or when `vendorDest` refuses the row.
+ */
+function pinnedRow(projectDir: string): VendorRow {
+  const row = readLocalnetRow(projectDir);
+  if (row === null) throw new Error('links.csv has no localnet row.');
+  vendorDest(projectDir, row);
+  return row;
+}
+
+/**
  * Why the `localnet` row of `<projectDir>/links.csv` cannot be fetched, or null when it can.
- * A missing file or row is a problem too, because there is nothing to fetch.
  * Never throws, so `qs doctor` can report the reason.
  */
 export function localnetPinProblem(projectDir: string): string | null {
   try {
-    const row = readLocalnetRow(projectDir);
-    if (row === null) return 'links.csv has no localnet row.';
-    return rowProblem(projectDir, row);
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-}
-
-/** The `vendorDest` error for `row` as text, or null when the row is valid. Never throws. */
-function rowProblem(projectDir: string, row: VendorRow): string | null {
-  try {
-    vendorDest(projectDir, row);
+    pinnedRow(projectDir);
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -202,8 +193,8 @@ const REPO_GIT_VARS = [
  * directory they are given, never on the caller's repository. Other variables, such as proxy
  * and SSH settings, pass through.
  */
-function gitEnv(env: Record<string, string | undefined>): Record<string, string> {
-  const child = definedEnv(env);
+function gitEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const child = { ...env };
   for (const name of REPO_GIT_VARS) delete child[name];
   return child;
 }
@@ -362,15 +353,13 @@ export async function fetchVendorRow(
 /**
  * True when the LocalNet directory Compose would read exists, whether it is the cache or an
  * explicit `LOCALNET_DIR`. Does not check that it is current: a cache whose patches changed
- * still counts. A cache path from an invalid `links.csv` row never counts, so callers fall back
+ * still counts. Without a valid `links.csv` row the cache never counts, so callers fall back
  * to the project name instead of reading an unchecked path. Never fetches.
  * Errors other than a missing path propagate.
  */
 export async function localnetPresent(project: Project): Promise<boolean> {
-  if (!project.settings.localnetDirExplicit) {
-    /** A missing row leaves the `<modules>/localnet` fallback to the check below. */
-    const row = readLocalnetRow(project.dir);
-    if (row !== null && rowProblem(project.dir, row) !== null) return false;
+  if (!project.settings.localnetDirExplicit && localnetPinProblem(project.dir) !== null) {
+    return false;
   }
   try {
     await access(project.settings.localnetDir);
@@ -383,16 +372,13 @@ export async function localnetPresent(project: Project): Promise<boolean> {
 
 /**
  * Ensure the cached LocalNet directory exists and matches the current override patches
- * before Compose runs. Does nothing when `LOCALNET_DIR` was explicitly overridden, or when
- * `links.csv` has no `localnet` entry. Throws on an invalid `localnet` row before the cache
- * is read, even when a directory already exists at its path. Fetches only when the cache is stale.
+ * before Compose runs. Does nothing when `LOCALNET_DIR` was explicitly overridden.
+ * Throws on a missing or invalid `localnet` row before the cache is read, even when a directory
+ * already exists at its path. Fetches only when the cache is stale.
  */
 export async function ensureLocalnet(ctx: CommandContext, project: Project): Promise<number> {
   if (project.settings.localnetDirExplicit) return 0;
-  /** Absent in checkouts that bundle LocalNet without `links.csv`. */
-  const row = readLocalnetRow(project.dir);
-  if (row === null) return 0;
-  vendorDest(project.dir, row);
+  const row = pinnedRow(project.dir);
   if (!(await localnetCacheStale(project.settings.localnetDir, project.settings.modulesDir))) {
     return 0;
   }

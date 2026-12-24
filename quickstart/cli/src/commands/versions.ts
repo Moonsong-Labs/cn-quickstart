@@ -9,7 +9,7 @@ import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
 import { damlYamlFiles, readSdkLine } from '../lib/dpm.ts';
 import { parseDotEnv, upsertEnvFile } from '../lib/env.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
 import { projectFromContext } from '../lib/project.ts';
 import { askYesNo, EndOfInputError } from '../lib/prompts.ts';
@@ -61,12 +61,9 @@ function spliceTagMessage(version: string): string {
 
 /**
  * Point the checkout at the Splice version published for `network`.
- * `SPLICE_VERSION` in `.env` is written with no prompt. The SDK version from that Splice
- * release's `daml.yaml` is fetched and printed. `sdk-version` is rewritten only in manifests
- * whose pin differs, and only after a yes. A manifest that already matches is left untouched,
- * including its comments. An empty answer, `n`, or end of input skips that SDK rewrite.
- * `SPLICE_VERSION` is still written, and a Splice bump still updates the localnet commit in
- * `links.csv`. When every pin already matches, this does not ask and does not rewrite.
+ * `SPLICE_VERSION` in `.env` is written with no prompt, and a Splice bump updates the localnet
+ * commit in `links.csv`. The SDK version from that Splice release's `daml.yaml` is fetched and
+ * printed, and `rewriteManifests` writes it only after a yes.
  * `DAML_RUNTIME_VERSION` is left as it is, because it is the ledger API proto version.
  * `--dry-run` fetches, prints the pins that differ without asking, and writes nothing.
  * An existing tag without `--force`, and a missing sibling checkout for `--copy`, are refused
@@ -171,47 +168,11 @@ async function publishedSdk(ctx: CommandContext, version: string): Promise<strin
   return sdk;
 }
 
-/**
- * A `daml.yaml` under `daml/` and the SDK pin read from it.
- * `current` is undefined when the file has no `sdk-version` line.
- */
-type ManifestPin = {
-  /** Absolute path of the manifest. */
-  file: string;
-  /** Original text, including its newline style, so a rewrite can preserve it. */
-  text: string;
-  /** Value of `sdk-version`, or undefined when that key is absent. */
-  current: string | undefined;
-};
-
-/**
- * Read each `daml.yaml` under `projectDir/daml` without changing it.
- * Directories named `.daml` or `node_modules` are skipped. A missing `daml/` returns an empty list.
- */
-async function readManifestPins(projectDir: string): Promise<ManifestPin[]> {
-  /** Manifests in walk order. */
-  const files = await damlYamlFiles(join(projectDir, 'daml'));
-  /** Pins in that same order, so a later rewrite stays stable. */
-  const pins: ManifestPin[] = [];
-  for (const file of files) {
-    /** Current text, including its line ending style. */
-    const text = await readFile(file, 'utf8');
-    pins.push({ file, text, current: readSdkLine(text) });
-  }
-  return pins;
-}
-
-/**
- * Ask whether to write `sdk` into each `daml.yaml` whose pin differs.
- * An empty answer and `n` return false. End of input returns false as well, instead of
- * throwing `EndOfInputError`, so a closed stdin leaves the pins unchanged and the command
- * can still exit 0.
- */
+/** Ask before `rewriteManifests` writes. End of input is a no, so the command can still exit 0. */
 async function askToUpdateSdk(ctx: CommandContext, sdk: string): Promise<boolean> {
   try {
     return await askYesNo(ctx.io, `Change sdk-version to ${sdk} in daml.yaml`, false);
   } catch (error) {
-    /** Closed stdin takes the default answer, which is no. Any other failure still propagates. */
     if (error instanceof EndOfInputError) return false;
     throw error;
   }
@@ -231,7 +192,13 @@ async function rewriteManifests(
   projectDir: string,
   sdk: string,
 ): Promise<void> {
-  const manifests = await readManifestPins(projectDir);
+  const files = await damlYamlFiles(join(projectDir, 'daml'));
+  const manifests = await Promise.all(
+    files.map(async (file) => {
+      const text = await readFile(file, 'utf8');
+      return { file, text, current: readSdkLine(text) };
+    }),
+  );
   /** Manifests whose pin is not already `sdk`. Matching files stay out of the preview and the write. */
   const outdated = manifests.filter((manifest) => manifest.current !== sdk);
   if (outdated.length === 0) return;
@@ -276,7 +243,7 @@ async function publishedSpliceCommit(
   /** Remote ref lookup. Runs even under `--dry-run` because `capture` is read-only. */
   const result = await ctx.runner.capture(['git', 'ls-remote', '--tags', repo, tagRef, peeledRef], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (result.code !== 0) {
     throw new Error(`Could not resolve Splice tag '${version}' from ${repo}.`);
@@ -345,7 +312,7 @@ async function rewriteSpliceVersion(
   }
 }
 
-/** Sibling Splice checkout, two directories above `quickstart/`. The path `sync-network.sh` used. */
+/** Sibling Splice checkout, two directories above `quickstart/`. */
 function siblingSpliceDir(projectDir: string): string {
   return join(projectDir, '..', '..', 'splice');
 }
@@ -378,7 +345,7 @@ async function tagExistsAt(
 ): Promise<boolean> {
   const existing = await ctx.runner.capture(
     ['git', 'rev-parse', '--verify', '--quiet', `refs/tags/${spliceTag(version)}`],
-    { cwd: projectDir, env: definedEnv(ctx.env) },
+    { cwd: projectDir, env: ctx.env },
   );
   return existing.code === 0;
 }
@@ -390,7 +357,7 @@ async function tagExistsAt(
 async function workingTreeDirty(ctx: CommandContext, projectDir: string): Promise<boolean> {
   const result = await ctx.runner.capture(['git', 'status', '--porcelain'], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (result.code !== 0) throw new Error('Could not read git status before tagging.');
   return result.stdout.trim().length > 0;
@@ -422,13 +389,13 @@ async function tagSplice(
   if (exists) {
     const removed = await loggedRun(ctx.io, ctx.runner, ['git', 'tag', '-d', tag], {
       cwd: projectDir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     });
     if (removed !== 0) return removed;
   }
   return loggedRun(ctx.io, ctx.runner, ['git', 'tag', tag, '-m', spliceTagMessage(version)], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 

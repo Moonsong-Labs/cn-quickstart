@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import type { BackgroundChild } from '../lib/exec.ts';
-import { definedEnv, formatCommand } from '../lib/exec.ts';
+import { formatCommand } from '../lib/exec.ts';
 import { composeProject, type Project } from '../lib/project.ts';
 import { paint } from '../lib/style.ts';
 
 /** Services whose logs are written with the `.clog` suffix lnav expects. */
 const CLOG_SERVICES = new Set(['canton', 'splice', 'backend-service']);
 
-/** Docker event actions `capture-logs` subscribed to. */
+/** Docker event filters for the container lifecycle. */
 const EVENT_FILTERS = [
   'type=container',
   'event=start',
@@ -31,7 +31,7 @@ export type ContainerEvent = {
   id: string;
   /** Unix seconds from the event. */
   time: number;
-  /** Compose service name. */
+  /** Container name. */
   name: string;
   /** Action text, including anything after the first word. */
   action: string;
@@ -57,7 +57,7 @@ export function parseEvent(line: string): ContainerEvent | undefined {
  * UTC timestamp `YYYY-MM-DDTHH:MM:SS` for an epoch in seconds.
  * Matches `date -u` without the `Z` that `toISOString` would add.
  */
-export function formatEventTime(seconds: number): string {
+function formatEventTime(seconds: number): string {
   return new Date(seconds * 1000).toISOString().slice(0, 19);
 }
 
@@ -101,7 +101,7 @@ export async function runCapture(ctx: CommandContext): Promise<number> {
   try {
     for await (const line of ctx.runner.lines(cmd, {
       cwd: project.dir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     })) {
       if (interrupted) break;
       await recordEvent(ctx, project, logsDir, line, children);
@@ -145,7 +145,7 @@ async function recordEvent(
   children.push(
     await ctx.runner.background(['docker', 'logs', '-f', event.id], {
       cwd: project.dir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
       output: join(logsDir, `${event.name}${logFileFor(event.name)}`),
     }),
   );
@@ -163,7 +163,7 @@ async function containerOnNetwork(
   /** Inspect result. A gone container is a non-zero status and is skipped. */
   const result = await ctx.runner.capture(
     ['docker', 'inspect', '--format', '{{json .NetworkSettings.Networks}}', id],
-    { cwd: project.dir, env: definedEnv(ctx.env) },
+    { cwd: project.dir, env: ctx.env },
   );
   if (result.code !== 0) return false;
   try {

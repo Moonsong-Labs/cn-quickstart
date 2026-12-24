@@ -1,17 +1,12 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runDevFrontend } from '../src/commands/dev.ts';
-import { runBrowsers, runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
+import { runDamlTest, runIntegration, runReport } from '../src/commands/testing.ts';
 import type { CommandContext } from '../src/lib/context.ts';
-import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
+import { tempProject } from './project-fixture.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
 /**
  * Context for a checkout. `envLocal` is written when the test needs auth or test mode.
@@ -19,20 +14,12 @@ afterEach(() => cleaner.cleanup());
 async function ctx(
   envLocal?: string,
 ): Promise<{ context: CommandContext; dir: string; calls: { cmd: string[]; cwd: string }[] }> {
-  const dir = await tempProject(cleaner.dirs, envLocal);
+  const dir = await tempProject(envLocal);
   const fake = fakeRunner([{ code: 0 }]);
   return {
     dir,
     calls: fake.calls,
-    context: {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    },
+    context: testContext(dir, { runner: fake.runner }),
   };
 }
 
@@ -60,10 +47,9 @@ describe('runIntegration', () => {
   test('an unset test mode still runs the suite', async () => {
     const { context, dir, calls } = await ctx('AUTH_MODE=oauth2\n');
     expect(await runIntegration(context, ['--grep', 'wallet'], false)).toBe(0);
-    expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'pnpm', 'pnpm']);
+    expect(calls.map((call) => call.cmd[0])).toEqual(['docker', 'pnpm', 'pnpm']);
     expect(calls.at(-1)?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'test', '--grep', 'wallet']);
     expect(calls.at(-1)?.cwd).toBe(`${dir}/integration-test`);
-    expect(calls[1]?.cmd).toEqual(['docker', 'rm', '-f', 'environment-init']);
   });
 
   test('passes the backend from .env.local to the suite', async () => {
@@ -78,22 +64,12 @@ describe('runIntegration', () => {
     /** Commands after the Docker probe, in the order they run. */
     const commands = calls.slice(1).map((call) => call.cmd);
     expect(commands).toEqual([
-      ['docker', 'rm', '-f', 'environment-init'],
       ['pnpm', 'install', '--frozen-lockfile'],
       ['pnpm', 'exec', 'playwright', 'install', 'chromium'],
       ['pnpm', 'exec', 'playwright', 'test'],
     ]);
+    expect(calls[2]?.cwd).toBe(`${dir}/integration-test`);
     expect(calls[3]?.cwd).toBe(`${dir}/integration-test`);
-    expect(calls[4]?.cwd).toBe(`${dir}/integration-test`);
-  });
-});
-
-describe('runBrowsers', () => {
-  test('installs chromium from integration-test', async () => {
-    const { context, dir, calls } = await ctx();
-    expect(await runBrowsers(context, false)).toBe(0);
-    expect(calls[0]?.cmd).toEqual(['pnpm', 'exec', 'playwright', 'install', 'chromium']);
-    expect(calls[0]?.cwd).toBe(`${dir}/integration-test`);
   });
 });
 

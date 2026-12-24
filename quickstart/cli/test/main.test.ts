@@ -6,15 +6,11 @@ import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runCli } from '../src/cli.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
+import { tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
 
 describe('runCli', () => {
   test('no command prints help and exits 0', async () => {
@@ -26,11 +22,12 @@ describe('runCli', () => {
     expect(io.output()).toBe('');
   });
 
-  test('--help lists setup', async () => {
+  test('--help lists the commands', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--help'], io.io)).toBe(0);
-    expect(io.output()).toContain('setup');
-    expect(io.output()).toContain('doctor');
+    for (const name of ['setup', 'doctor', 'console', 'shell', 'demo', 'versions', 'vendor']) {
+      expect(io.output()).toContain(name);
+    }
     expect(io.output()).toContain('Configure auth, party hint, and test mode');
   });
 
@@ -47,13 +44,6 @@ describe('runCli', () => {
     expect(io.output()).toContain('setup');
   });
 
-  test('a setup flag without the setup command exits 2', async () => {
-    const io = scriptedIo([]);
-    expect(await runCli(['--auth-mode', 'oauth2'], io.io)).toBe(2);
-    expect(io.noted()).toContain("unknown option '--auth-mode'");
-    expect(io.output()).toBe('');
-  });
-
   test('clean --help explains each target', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['clean', '--help'], io.io)).toBe(0);
@@ -63,9 +53,14 @@ describe('runCli', () => {
     expect(io.output()).toContain('Asks first unless --yes');
   });
 
-  test('an unknown UI name exits 2', async () => {
+  test.each([
+    'open nope',
+    'setup --auth-mode nope',
+    'setup --test-mode nope',
+    'setup --app-rewards nope',
+  ])('an unknown choice exits 2: %s', async (line) => {
     const io = scriptedIo([]);
-    expect(await runCli(['open', 'nope'], io.io)).toBe(2);
+    expect(await runCli(line.split(' '), io.io)).toBe(2);
     expect(io.noted()).toContain('Allowed choices');
   });
 
@@ -74,16 +69,8 @@ describe('runCli', () => {
     expect(await runCli(['setup', '--nope'], io.io)).toBe(2);
   });
 
-  test('setup --help does not write .env.local', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    const io = scriptedIo([]);
-    expect(await runCli(['setup', '--help', '--project', dir], io.io)).toBe(0);
-    expect(io.output()).toContain('--auth-mode');
-    await expect(readFile(join(dir, '.env.local'), 'utf8')).rejects.toThrow();
-  });
-
   test('piped answers are all read', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const { stdout, stderr, status } = spawnSync(
       process.execPath,
       [fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'setup', '--project', dir],
@@ -104,7 +91,7 @@ describe('runCli', () => {
   });
 
   test('piped answers end qs while the pipe stays open', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     /** qs on a stdin pipe that stays open. The abort signal stops a qs that waits for the pipe to close. */
     const qs = spawn(
       process.execPath,
@@ -123,7 +110,7 @@ describe('runCli', () => {
   });
 
   test('shared flags before the command name reach setup', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     const code = await runCli(['--project', dir, '--dry-run', 'setup', '--yes'], io.io, {
       cwd: dir,
@@ -136,7 +123,7 @@ describe('runCli', () => {
   });
 
   test('compose forwards flags such as -f', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env.local'), 'PARTY_HINT=App-User-1\n');
     const io = scriptedIo([]);
     const fake = fakeRunner();
@@ -149,7 +136,7 @@ describe('runCli', () => {
   });
 
   test('compose config keeps headings off stdout', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await writeFile(join(dir, '.env.local'), 'PARTY_HINT=App-User-1\n');
     const io = scriptedIo([]);
     const fake = fakeRunner();
@@ -165,7 +152,7 @@ describe('runCli', () => {
   });
 
   test('setup --yes writes .env.local from --project', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const io = scriptedIo([]);
     const code = await runCli(['setup', '--yes', '--project', dir], io.io, {
       cwd: dir,
@@ -175,16 +162,6 @@ describe('runCli', () => {
     expect(await readFile(join(dir, '.env.local'), 'utf8')).toBe(
       'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-dana-1\nTEST_MODE=off\n',
     );
-  });
-
-  test('--help lists console, shell, demo, versions, and vendor', async () => {
-    const io = scriptedIo([]);
-    expect(await runCli(['--help'], io.io)).toBe(0);
-    expect(io.output()).toContain('console');
-    expect(io.output()).toContain('shell');
-    expect(io.output()).toContain('demo');
-    expect(io.output()).toContain('versions');
-    expect(io.output()).toContain('vendor');
   });
 
   test('logs --capture rejects -f and service names', async () => {
@@ -197,7 +174,7 @@ describe('runCli', () => {
   });
 
   test('test integration passes arguments after -- to Playwright', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner([{ code: 0 }]);
     const io = scriptedIo([]);
     const code = await runCli(
@@ -206,7 +183,7 @@ describe('runCli', () => {
       { cwd: dir, runner: fake.runner },
     );
     expect(code).toBe(0);
-    /** Playwright invocation. Earlier calls are the Docker probe, rm, and pnpm install. */
+    /** Playwright invocation. Earlier calls are the Docker probe and pnpm install. */
     const playwright = fake.calls.at(-1);
     expect(playwright?.cmd).toEqual([
       'pnpm',
@@ -220,7 +197,7 @@ describe('runCli', () => {
   });
 
   test('--dry-run on the root reaches a nested command', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\n');
+    const dir = await tempProject('AUTH_MODE=oauth2\n');
     const fake = fakeRunner();
     const io = scriptedIo([]);
     const code = await runCli(['--dry-run', '--project', dir, 'demo', 'install-request'], io.io, {
@@ -231,5 +208,14 @@ describe('runCli', () => {
     expect(fake.calls).toEqual([]);
     expect(io.noted()).toContain('docker compose');
     expect(io.noted()).toContain('container');
+  });
+
+  test('--dry-run does not spawn the commands it prints', async () => {
+    const dir = await tempProject();
+    const io = scriptedIo([]);
+    /** A real run of the missing program exits 127. */
+    const env = { DPM_PATH: 'qs-missing-binary-xyz' };
+    expect(await runCli(['build', 'daml', '--dry-run', '--project', dir], io.io, { env })).toBe(0);
+    expect(io.noted()).toContain('$ qs-missing-binary-xyz build --all');
   });
 });

@@ -20,13 +20,13 @@ import { paint } from './style.ts';
 /** Where a child process runs, and the environment it inherits. */
 export type SpawnOptions = {
   cwd: string;
-  /** Environment for the child. Undefined values are dropped by the caller. */
-  env?: Record<string, string>;
+  /** Environment for the child. Node.js leaves out the undefined values. */
+  env?: Record<string, string | undefined>;
   /** `capture` only: kill the child after this many milliseconds and reject with `ETIMEDOUT`. */
   timeoutMs?: number;
 };
 
-/** How long a doctor probe may run before it is reported as timed out. */
+/** How long a probe of a host tool may run before it is reported as timed out. */
 export const PROBE_TIMEOUT_MS = 10_000;
 
 /** Text captured from a child that was not attached to the terminal. */
@@ -84,17 +84,6 @@ export function formatCommand(cmd: readonly string[]): string {
 }
 
 /**
- * Copy `env`, dropping undefined values, so it can be passed to a child process.
- */
-export function definedEnv(env: Record<string, string | undefined>): Record<string, string> {
-  const copy: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined) copy[key] = value;
-  }
-  return copy;
-}
-
-/**
  * Start `cmd` and wait until it is running.
  * Rejects with the spawn error, ENOENT for a missing executable, as the child never ran.
  */
@@ -120,9 +109,6 @@ function shellStatus(code: number | null, signal: NodeJS.Signals | null): number
 
 /** Status once the child and its streams close, from `shellStatus`. */
 function closed(child: ChildProcess): Promise<number> {
-  if (child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve(shellStatus(child.exitCode, child.signalCode));
-  }
   return new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (code: number | null, signal: NodeJS.Signals | null) =>
@@ -227,54 +213,15 @@ async function spawnBackground(cmd: string[], opts: BackgroundOptions): Promise<
 }
 
 /** Runner that executes commands. `run` inherits the terminal. `capture` collects both streams. */
-export function realRunner(): Runner {
-  return {
-    run(cmd, opts) {
-      return runAttached(cmd, opts);
-    },
-    capture(cmd, opts) {
-      return captureText(cmd, opts);
-    },
-    lines(cmd, opts) {
-      return readLines(cmd, opts);
-    },
-    background(cmd, opts) {
-      return spawnBackground(cmd, opts);
-    },
-  };
-}
+export const realRunner: Runner = {
+  run: runAttached,
+  capture: captureText,
+  lines: readLines,
+  background: spawnBackground,
+};
 
-/**
- * Runner used for `--dry-run`. `run`, `lines`, and `background` do not spawn.
- * `capture` still uses `real`, so version probes keep working.
- * The caller prints the command it would have run.
- */
-export function dryRunRunner(real: Pick<Runner, 'capture'>): Runner {
-  return {
-    run() {
-      return Promise.resolve(0);
-    },
-    capture(cmd, opts) {
-      return real.capture(cmd, opts);
-    },
-    lines() {
-      return (async function* empty() {})();
-    },
-    background() {
-      return Promise.resolve({ stop() {} });
-    },
-  };
-}
-
-/**
- * Choose the runner for this invocation.
- * An injected runner wins, including under `--dry-run`, so tests stay in control.
- */
-export function selectRunner(dryRun: boolean, injected?: Runner): Runner {
-  if (injected) return injected;
-  const real = realRunner();
-  return dryRun ? dryRunRunner(real) : real;
-}
+/** Runner used for `--dry-run`. `run` does not spawn; the caller prints the command. */
+export const dryRunRunner: Runner = { ...realRunner, run: () => Promise.resolve(0) };
 
 /**
  * Print `cmd` in dim text, then run it.

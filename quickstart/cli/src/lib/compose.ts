@@ -3,7 +3,8 @@
 
 import { basename, dirname, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, loggedRun } from './exec.ts';
+import { ensureDocker } from './docker.ts';
+import { loggedRun } from './exec.ts';
 import { ensureLocalnet, localnetPresent } from './localnet.ts';
 import type { Project, Settings } from './project.ts';
 
@@ -13,14 +14,6 @@ import type { Project, Settings } from './project.ts';
  * `localnet` is Splice LocalNet on its own, without the application, for `qs localnet`.
  */
 export type ComposeStack = 'app' | 'daml-shell' | 'install-request' | 'localnet';
-
-/** Which stack to run, and whether it wants the resource-constraint files. */
-export type ComposeCall = {
-  /** When false, constraint files are left out even if the settings enable them. Defaults to true. Ignored except for `app`. */
-  constraints?: boolean;
-  /** Compose project. Defaults to `app`. */
-  stack?: ComposeStack;
-};
 
 /**
  * Env files shared by every stack, in the order Compose merges them.
@@ -60,7 +53,7 @@ function extraEnvArgs(settings: Settings): string[] {
  * constraint file when constraints are on, then the three validator profiles.
  * Leaves out `.env`, `.env.local`, the application modules and `QS_EXTRA_*`, as the stack has no application.
  */
-function localnetArgs(settings: Settings, constraints: boolean): string[] {
+function localnetArgs(settings: Settings): string[] {
   const args = [
     '-p',
     settings.localnetProject,
@@ -75,7 +68,7 @@ function localnetArgs(settings: Settings, constraints: boolean): string[] {
     '-f',
     `${settings.modulesDir}/localnet-overrides/compose.yaml`,
   ];
-  if (constraints && settings.resourceConstraints) {
+  if (settings.resourceConstraints) {
     args.push('-f', `${settings.localnetDir}/resource-constraints.yaml`);
   }
   for (const profile of ['sv', 'app-provider', 'app-user']) args.push('--profile', profile);
@@ -89,9 +82,8 @@ function localnetArgs(settings: Settings, constraints: boolean): string[] {
  * `localnet` is described at `localnetArgs`.
  * Extra files from `QS_EXTRA_*` are appended to their own list. Extra Compose files apply to `app` only.
  */
-export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
-  const stack = opts?.stack ?? 'app';
-  if (stack === 'localnet') return localnetArgs(settings, opts?.constraints ?? true);
+export function composeArgs(settings: Settings, stack: ComposeStack = 'app'): string[] {
+  if (stack === 'localnet') return localnetArgs(settings);
   if (stack === 'daml-shell') {
     return [
       '-f',
@@ -145,7 +137,7 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
   const args = [...files, ...envFiles];
   for (const profile of profiles) args.push('--profile', profile);
 
-  if ((opts?.constraints ?? true) && settings.resourceConstraints) {
+  if (settings.resourceConstraints) {
     args.push('-f', `${settings.localnetDir}/resource-constraints.yaml`);
     if (settings.authMode === 'oauth2') {
       args.push('-f', `${settings.modulesDir}/keycloak/resource-constraints.yaml`);
@@ -173,8 +165,8 @@ export function composeArgs(settings: Settings, opts?: ComposeCall): string[] {
 export function composeEnv(
   env: Record<string, string | undefined>,
   project: Project,
-): Record<string, string> {
-  const child = definedEnv(env);
+): Record<string, string | undefined> {
+  const child = { ...env };
   for (const key of project.fileKeys) {
     const fromParent = env[key];
     if (fromParent === undefined || fromParent.length === 0) delete child[key];
@@ -197,15 +189,15 @@ function normalizeProjectName(name: string): string {
 }
 
 /**
- * Compose project name that `composeArgs` gives `opts`'s stack.
+ * Compose project name that `composeArgs` gives `stack`.
  * A `-p` in those arguments wins, as it does in Compose; only the `localnet` stack has one.
  * Next, `COMPOSE_PROJECT_NAME` from the environment or from `.env.local` over `.env`, which
  * Compose reads from the env files the other stacks pass.
  * Otherwise it is the normalized name of the directory holding the first `-f` file,
  * resolved from the checkout: `quickstart` for the app stack, for example.
  */
-export function composeProjectName(project: Project, opts?: ComposeCall): string {
-  const args = composeArgs(project.settings, opts);
+export function composeProjectName(project: Project, stack?: ComposeStack): string {
+  const args = composeArgs(project.settings, stack);
   const pinned = args.indexOf('-p');
   if (pinned !== -1 && args[pinned + 1] !== undefined) return args[pinned + 1] as string;
   if (project.settings.composeProjectName !== undefined) return project.settings.composeProjectName;
@@ -215,18 +207,21 @@ export function composeProjectName(project: Project, opts?: ComposeCall): string
 
 /**
  * Fetch LocalNet into the cache when it is missing or its patches changed, then run `compose`.
- * For commands that create containers or read the full configuration. A failed fetch returns
- * its status and Compose does not run. An explicit `LOCALNET_DIR` is never fetched.
+ * For commands that create containers or read the full configuration. A stopped daemon returns 1
+ * before the fetch. A failed fetch returns its status and Compose does not run. An explicit
+ * `LOCALNET_DIR` is never fetched.
  */
 export async function composeFetched(
   ctx: CommandContext,
   project: Project,
   args: string[],
-  opts?: ComposeCall,
+  stack?: ComposeStack,
 ): Promise<number> {
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
   const fetched = await ensureLocalnet(ctx, project);
   if (fetched !== 0) return fetched;
-  return compose(ctx, project, args, opts);
+  return compose(ctx, project, args, stack);
 }
 
 /**
@@ -234,16 +229,18 @@ export async function composeFetched(
  * For `down`, `ps` and `logs`. Uses the full file list when the LocalNet directory exists,
  * even if its patches are out of date. Otherwise runs `docker compose -p <name> <args>` with
  * no files, which Compose resolves from the containers' project labels. That works offline
- * and after the pinned commit changes.
+ * and after the pinned commit changes. A stopped daemon returns 1.
  */
 export async function composeExisting(
   ctx: CommandContext,
   project: Project,
   args: string[],
-  opts?: ComposeCall,
+  stack?: ComposeStack,
 ): Promise<number> {
-  if (await localnetPresent(project)) return compose(ctx, project, args, opts);
-  const name = composeProjectName(project, opts);
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
+  if (await localnetPresent(project)) return compose(ctx, project, args, stack);
+  const name = composeProjectName(project, stack);
   ctx.io.note(`LocalNet files are missing; running Compose by project name '${name}'.\n`);
   return loggedRun(ctx.io, ctx.runner, ['docker', 'compose', '-p', name, ...args], {
     cwd: project.dir,
@@ -261,9 +258,9 @@ export async function compose(
   ctx: CommandContext,
   project: Project,
   args: string[],
-  opts?: ComposeCall,
+  stack?: ComposeStack,
 ): Promise<number> {
-  const cmd = ['docker', 'compose', ...composeArgs(project.settings, opts), ...args];
+  const cmd = ['docker', 'compose', ...composeArgs(project.settings, stack), ...args];
   return loggedRun(ctx.io, ctx.runner, cmd, {
     cwd: project.dir,
     env: composeEnv(ctx.env, project),

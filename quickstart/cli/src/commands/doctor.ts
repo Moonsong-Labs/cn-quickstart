@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
@@ -15,7 +15,7 @@ import {
 } from '../lib/docker.ts';
 import { dpmExecutable } from '../lib/dpm.ts';
 import { type Captured, PROBE_TIMEOUT_MS } from '../lib/exec.ts';
-import { isMissing } from '../lib/fs.ts';
+import { readOptional } from '../lib/fs.ts';
 import { localnetPinProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { type Project, readProject } from '../lib/project.ts';
@@ -65,12 +65,7 @@ type Pin = { version: string; file: string };
  * Returns null when the file is absent.
  */
 function readRootFile(projectDir: string, file: string): string | null {
-  try {
-    return readFileSync(join(projectDir, '..', file), 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
+  return readOptional(join(projectDir, '..', file));
 }
 
 /** Node.js version from `.nvmrc`. Null when the file is absent. */
@@ -132,7 +127,7 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
       checks.push(versionCheck('Compose', versions.compose, MIN_COMPOSE));
     }
   } catch (error) {
-    checks.push({ kind: 'bad', name: 'Docker', detail: spawnFailure('docker', error) });
+    checks.push({ kind: 'bad', name: 'Docker', detail: errorText(error) });
   }
 
   if (project.settings.splice.length === 0) {
@@ -144,9 +139,13 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
   checks.push(localnetCheck(project));
 
   if (!project.hasEnvLocal) {
-    checks.push({ kind: 'warn', name: '.env.local', detail: 'missing. Run qs setup' });
+    checks.push({ kind: 'warn', name: '.env.local', detail: 'missing. Run pnpm qs setup' });
   } else if (!project.settings.partyHint) {
-    checks.push({ kind: 'warn', name: '.env.local', detail: 'has no PARTY_HINT. Run qs setup' });
+    checks.push({
+      kind: 'warn',
+      name: '.env.local',
+      detail: 'has no PARTY_HINT. Run pnpm qs setup',
+    });
   } else {
     checks.push({ kind: 'ok', name: '.env.local', detail: project.settings.partyHint });
   }
@@ -204,24 +203,34 @@ function versionCheck(name: string, captured: Captured, minimum: string): Check 
   return { kind: 'ok', name, detail: have };
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
- * Advisory probe in `ctx.cwd`.
+ * Advisory probe in `cwd` that reads `what`.
  * A spawn error, status 127, or any other non-zero status is a warning.
  * A zero status returns the capture for the caller to parse.
  */
-async function probe(ctx: CommandContext, name: string, cmd: string[]): Promise<Captured | Check> {
+async function probe(
+  ctx: CommandContext,
+  name: string,
+  cmd: string[],
+  what = 'version',
+  cwd = ctx.cwd,
+): Promise<Captured | Check> {
   /** Status 127 means the executable is not on `PATH`. */
   let result: Captured;
   try {
-    result = await ctx.runner.capture(cmd, { cwd: ctx.cwd, timeoutMs: PROBE_TIMEOUT_MS });
+    result = await ctx.runner.capture(cmd, { cwd, timeoutMs: PROBE_TIMEOUT_MS });
   } catch (error) {
-    return { kind: 'warn', name, detail: spawnFailure(cmd[0] ?? name, error) };
+    return { kind: 'warn', name, detail: errorText(error) };
   }
   if (result.code === 127) {
     return { kind: 'warn', name, detail: 'not found on PATH' };
   }
   if (result.code !== 0) {
-    return { kind: 'warn', name, detail: failureReason(result, 'version') };
+    return { kind: 'warn', name, detail: failureReason(result, what) };
   }
   return result;
 }
@@ -253,21 +262,11 @@ async function toolVersion(
  */
 async function dpmSdkCheck(ctx: CommandContext, projectDir: string): Promise<Check> {
   const name = 'Daml SDK';
-  const bin = dpmExecutable(ctx.env);
-  let result: Captured;
-  try {
-    result = await ctx.runner.capture([bin, 'version', '-o', 'json'], {
-      cwd: join(projectDir, 'daml', 'licensing'),
-      timeoutMs: PROBE_TIMEOUT_MS,
-    });
-  } catch (error) {
-    return { kind: 'warn', name, detail: spawnFailure(bin, error) };
-  }
-  if (result.code === 127) return { kind: 'warn', name, detail: 'not found on PATH' };
-  const active = result.code === 0 ? activeSdk(result.stdout) : undefined;
-  if (active === undefined) {
-    return { kind: 'warn', name, detail: `could not list SDKs (exit ${result.code})` };
-  }
+  const cmd = [dpmExecutable(ctx.env), 'version', '-o', 'json'];
+  const result = await probe(ctx, name, cmd, 'SDK list', join(projectDir, 'daml', 'licensing'));
+  if ('kind' in result) return result;
+  const active = activeSdk(result.stdout);
+  if (active === undefined) return { kind: 'warn', name, detail: 'could not read the SDK list' };
   if (!active.installed) {
     return {
       kind: 'warn',
@@ -295,17 +294,6 @@ function activeSdk(json: string): { version: string; installed: boolean } | unde
 }
 
 /**
- * Checklist text for a probe that timed out or could not start.
- * The code is kept, so EACCES is not reported as a missing binary.
- */
-function spawnFailure(bin: string, error: unknown): string {
-  if (error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT') return error.message;
-  const code =
-    error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : '';
-  return code.length > 0 ? `could not run ${bin} (${code})` : `could not run ${bin}`;
-}
-
-/**
  * Reason a probe failed: its first line that names an error, else its first line, without a
  * leading `Error:`. Node.js prints the location of an uncaught throw before the `Error:` line.
  * With no output, the reason is that the `what` could not be read.
@@ -322,7 +310,6 @@ function failureReason(result: Captured, what: string): string {
 /**
  * Advisory dpm CLI check.
  * `dpm --version` prints the CLI, a different number from the Daml SDK.
- * A spawn error is a warning, with the same detail as the SDK check.
  */
 async function dpmCliCheck(ctx: CommandContext): Promise<Check> {
   const name = 'dpm CLI';

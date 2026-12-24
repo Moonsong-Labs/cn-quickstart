@@ -4,7 +4,6 @@
 import type { Command } from 'commander';
 import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
-import { ensureDocker } from '../lib/docker.ts';
 import { composeProject } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 
@@ -16,8 +15,6 @@ import type { CommandDeps } from '../lib/register.ts';
  */
 export async function runConsole(ctx: CommandContext): Promise<number> {
   const project = composeProject(ctx);
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
   return composeFetched(ctx, project, ['run', '--rm', '--name', 'canton-console', 'console']);
 }
 
@@ -29,16 +26,11 @@ export async function runConsole(ctx: CommandContext): Promise<number> {
  */
 export async function runShell(ctx: CommandContext): Promise<number> {
   const project = composeProject(ctx);
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
   return composeFetched(
     ctx,
     project,
     ['run', '--rm', '--name', 'quickstart-daml-shell', 'daml-shell'],
-    {
-      stack: 'daml-shell',
-      constraints: false,
-    },
+    'daml-shell',
   );
 }
 
