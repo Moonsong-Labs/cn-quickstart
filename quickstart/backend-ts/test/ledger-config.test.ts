@@ -14,3 +14,13 @@ test.each(['LEDGER_API_URL', 'LEDGER_API_USER_ID'])('Rejects missing or blank %s
     );
   }
 });
+
+test('Refuses plain HTTP unless LEDGER_API_ALLOW_HTTP is true', () => {
+  expect(() =>
+    readLedgerConfig({
+      ...environment,
+      LEDGER_API_ALLOW_HTTP: undefined,
+      LEDGER_OAUTH_ALLOW_HTTP: 'true',
+    }),
+  ).toThrow('LEDGER_API_URL must use HTTPS, or HTTP with LEDGER_API_ALLOW_HTTP=true');
+});
