@@ -709,8 +709,7 @@ If you experience a ``vmnetd`` error response then the most straightforward solu
    :alt: vmnetd error
 
 If necessary, to resolve "vmnetd running errors", find ``nginx`` service in ``splice-node/docker-compose/validator/compose.yaml``.
-It is currently at line 163.
-Change port ``80:80`` in ``"${HOST_BIND_IP:-127.0.0.1}:80:80"`` to ``8080:80``.
+Change port ``80:8080`` in ``"${HOST_BIND_IP:-127.0.0.1}:80:8080"`` to ``8080:8080``.
 
 ``splice-node/docker-compose/validator/compose.yaml``
 
