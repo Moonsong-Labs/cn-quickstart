@@ -8,6 +8,7 @@ import { TokenRegistryError } from '../src/integrations/token-registry/error.ts'
 import { findActiveLicenses, type RenewalRegistry } from '../src/modules/licenses/index.ts';
 import { exerciseResponse, sharedSecretApp, stubLedger, stubPool } from './fixtures/app.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
+import { captureLogs } from './fixtures/logs.ts';
 
 const licensePayload = (provider: string, user: string, licenseNum: string) => ({
   provider,
@@ -194,16 +195,21 @@ test('Protects the license query and sanitizes PQS failures', async () => {
   expect(query).not.toHaveBeenCalled();
 
   query.mockRejectedValueOnce(databaseError() as never);
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const logs = captureLogs();
   const failure = await request('/licenses', { headers: { cookie: await login('app-provider') } });
   expect(failure.status).toBe(500);
   expect(failure.headers.get('content-type')).toBe('application/problem+json');
   expect(await failure.json()).toEqual({ message: 'Internal Server Error' });
-  expect(log.mock.calls).toEqual([
-    [
-      'Listing licenses failed',
-      { errorName: 'PqsContractError', pqsOperation: 'query', code: '42883' },
-    ],
+  expect(logs()).toEqual([
+    {
+      '@timestamp': expect.any(String),
+      level: 'ERROR',
+      logger_name: 'backend.http',
+      message: 'Listing licenses failed',
+      errorName: 'PqsContractError',
+      pqsOperation: 'query',
+      errorCode: '42883',
+    },
   ]);
 });
 
@@ -346,13 +352,21 @@ test('Logs the database error code of a failed license lookup without its text',
   const { login, query, post, expire } = expirationApp();
   const cookie = await login('app-provider');
   query.mockRejectedValueOnce(databaseError() as never);
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const logs = captureLogs();
 
   const response = await expire(cookie);
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-  expect(log.mock.calls).toEqual([
-    [expect.any(String), { errorName: 'PqsContractError', pqsOperation: 'query', code: '42883' }],
+  expect(logs()).toEqual([
+    {
+      '@timestamp': expect.any(String),
+      level: 'ERROR',
+      logger_name: 'backend.http',
+      message: expect.any(String),
+      errorName: 'PqsContractError',
+      pqsOperation: 'query',
+      errorCode: '42883',
+    },
   ]);
   expect(post).not.toHaveBeenCalled();
 });
@@ -546,13 +560,19 @@ test('Logs why the Registry failed without publishing it or its cause', async ()
   getRegistryAdminId.mockRejectedValueOnce(
     new TokenRegistryError(message, { cause: new Error('Sensitive registry details') }),
   );
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const logs = captureLogs();
   const response = await renew(await login('app-provider'));
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-  expect(log.mock.calls).toEqual([
-    ['Processing license renewal failed', { errorName: 'TokenRegistryError', message }],
+  expect(logs()).toEqual([
+    expect.objectContaining({
+      level: 'ERROR',
+      message: 'Processing license renewal failed',
+      errorName: 'TokenRegistryError',
+      errorMessage: message,
+    }),
   ]);
+  expect(JSON.stringify(logs())).not.toContain('Sensitive');
   expect(post).not.toHaveBeenCalled();
 });
 

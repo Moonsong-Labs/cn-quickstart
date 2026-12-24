@@ -1,9 +1,10 @@
 import type { JsCantonError } from '@canton-network/core-ledger-client';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import type { createApp } from '../src/app.ts';
 import { AppInstallRequest } from '../src/daml/licensing.ts';
 import { exerciseResponse, sharedSecretApp, stubLedger, stubPool } from './fixtures/app.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
+import { captureLogs } from './fixtures/logs.ts';
 
 const providerParty = 'provider-party';
 const contractId = 'request-contract';
@@ -232,7 +233,7 @@ test.each([
       errorCategory: 8,
       grpcCodeValue: 7,
     } satisfies JsCantonError,
-    { code: 'DAML_AUTHORIZATION_ERROR' },
+    { errorCode: 'DAML_AUTHORIZATION_ERROR' },
   ],
 ])(
   'Logs only safe details when acceptance fails with %s',
@@ -240,18 +241,20 @@ test.each([
     const { app, login, post } = setup([requestRow(contractId, providerParty, 'customer-party')]);
     post.mockRejectedValueOnce(failure);
     const provider = await login('app-provider');
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logs = captureLogs();
     const response = await accept(app, provider);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ message: 'Internal Server Error' });
     expect(post).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith('Processing installation action failed', {
-      errorName: 'LedgerApiError',
-      commandId,
-      updateId: undefined,
-      ...expectedFields,
-    });
+    expect(logs('ERROR')).toEqual([
+      expect.objectContaining({
+        message: 'Processing installation action failed',
+        errorName: 'LedgerApiError',
+        commandId,
+        ...expectedFields,
+      }),
+    ]);
+    expect(JSON.stringify(logs())).not.toContain('private');
   },
 );
 
@@ -266,14 +269,17 @@ test('Logs the command and update IDs when the confirmed acceptance result canno
     ledgerResponse,
   );
   const provider = await login('app-provider');
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const logs = captureLogs();
   const response = await accept(app, provider);
 
-  expect(log).toHaveBeenCalledWith('Processing installation action failed', {
-    errorName: 'LedgerApiError',
-    commandId,
-    updateId: ledgerResponse.transaction.updateId,
-  });
+  expect(logs('ERROR')).toEqual([
+    expect.objectContaining({
+      message: 'Processing installation action failed',
+      errorName: 'LedgerApiError',
+      commandId,
+      updateId: ledgerResponse.transaction.updateId,
+    }),
+  ]);
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ message: 'Internal Server Error' });
 });

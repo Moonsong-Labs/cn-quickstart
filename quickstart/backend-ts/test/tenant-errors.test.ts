@@ -1,6 +1,7 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { oidcTenantRoutes } from '../src/http/routes/oidc-tenants.ts';
 import { tenantRegistrationRoutes } from '../src/http/routes/tenant-registration.ts';
+import { captureLogs } from './fixtures/logs.ts';
 
 /** Exercises both real route hooks with an unexpected authorization failure. */
 test.each(['oidc', 'shared-secret'])(
@@ -15,19 +16,22 @@ test.each(['oidc', 'shared-secret'])(
       mode === 'oidc'
         ? oidcTenantRoutes(new Map(), false, fail, fail, () => {})
         : tenantRegistrationRoutes([], fail, () => {});
-    /** Captures diagnostics without writing the simulated failure to stderr. */
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logs = captureLogs();
     /** Calls the public endpoint so Elysia's error hook determines the response. */
     const response = await app.handle(new Request('http://localhost/admin/tenant-registrations'));
     expect(response.status).toBe(500);
     expect(response.headers.get('content-type')).toContain('application/problem+json');
     expect(await response.json()).toEqual({ message: 'Internal Server Error' });
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      mode === 'oidc'
-        ? 'OIDC tenant administration failed'
-        : 'Shared-secret tenant administration failed',
-      'Error',
-    );
+    expect(logs()).toEqual([
+      expect.objectContaining({
+        level: 'ERROR',
+        message:
+          mode === 'oidc'
+            ? 'OIDC tenant administration failed'
+            : 'Shared-secret tenant administration failed',
+        errorName: 'Error',
+      }),
+    ]);
+    expect(JSON.stringify(logs())).not.toContain('private');
   },
 );

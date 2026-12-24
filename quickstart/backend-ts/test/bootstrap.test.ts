@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApplication } from '../src/bootstrap.ts';
 import { login } from './fixtures/login.ts';
+import { captureLogs } from './fixtures/logs.ts';
 import { startServer, type TestServer } from './fixtures/server.ts';
 
 const STARTUP_PROCESS_TIMEOUT_MS = 5_000;
@@ -58,7 +59,7 @@ afterEach(async () => {
 });
 
 test('Waits for the Ledger API and serves authenticated installations through the startup pool', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const logs = captureLogs();
   const query = vi.spyOn(Pool.prototype, 'query').mockResolvedValue({
     rows: [],
   } as never);
@@ -100,7 +101,9 @@ test('Waits for the Ledger API and serves authenticated installations through th
   expect((await get('/app-installs')).status).toBe(200);
   expect(query.mock.contexts[1]).toBe(pqs);
   expect((await app.handle(new Request('http://localhost/health'))).status).toBe(200);
-  expect(warn).toHaveBeenCalledWith('TOKEN_REGISTRY_URL is not set, so license renewals will fail');
+  expect(logs('WARN').map(({ message }) => message)).toContain(
+    'TOKEN_REGISTRY_URL is not set, so license renewals will fail',
+  );
   await pqs.end();
 });
 
@@ -210,7 +213,7 @@ test('The server exits unsuccessfully without logging credentials when startup f
 
   expect(status).toBe(1);
   expect(stdout).not.toContain('Backend listening');
-  expect(stderr).toContain('Failed to verify Ledger API identity');
+  expect(stdout).toContain('Failed to verify Ledger API identity');
   expect(stdout + stderr).not.toContain(TOKEN);
 });
 
@@ -229,12 +232,12 @@ test(
 
     const timedOut = await stalled.exited;
     expect(timedOut.status).toBe(1);
-    expect(timedOut.stderr).toContain('Backend startup timed out');
+    expect(timedOut.stdout).toContain('Backend startup timed out');
     expect(timedOut.stdout).not.toContain('Backend listening');
     const stopped = await healthy.exited;
     expect(stopped.status).toBe(0);
     expect(stopped.stdout).toContain('Received SIGTERM');
-    expect(stopped.stderr).not.toContain('Backend startup timed out');
+    expect(stopped.stdout).not.toContain('Backend startup timed out');
     for (const { stdout, stderr } of [timedOut, stopped])
       expect(stdout + stderr).not.toContain(TOKEN);
   },
