@@ -45,6 +45,8 @@ const NOTE_TEXT: Record<LicenseNote, string> = {
     'The App User reserved the payment. Complete the renewal to collect it and to extend the license.',
   requestAgain:
     'The deadline passed before the renewal was complete. Withdraw the old request, and request a new payment.',
+  withdrawOldRequest:
+    'The license is active. You can withdraw the old request, or request a payment to extend the license.',
   awaitingRequest:
     'A license is active only for the time that you pay for, so a new license starts expired. The App Provider sends you a payment request to activate this license.',
   nothingDue: 'The license is active, and no payment is due.',
@@ -212,10 +214,11 @@ const LicenseListItem: React.FC<LicenseListItemProps> = ({
 );
 
 function listLine(license: License, { status, payments }: LicenseStage): string {
-  if (payments.length > 0) return PAYMENT_STATUS[payments[0].status].label;
-  return status === 'active'
-    ? `Expires ${formatDateTime(license.expiresAt)}`
-    : 'Payment not requested';
+  const payment: PaymentRequest | undefined = payments[0];
+  if (status === 'active' && (!payment || payment.status === 'expired')) {
+    return `Expires ${formatDateTime(license.expiresAt)}`;
+  }
+  return payment ? PAYMENT_STATUS[payment.status].label : 'Payment not requested';
 }
 
 interface LicenseDetailProps {

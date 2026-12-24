@@ -30,6 +30,7 @@ export type LicenseNote =
   | 'awaitingPayment'
   | 'completeRenewal'
   | 'requestAgain'
+  | 'withdrawOldRequest'
   | 'awaitingRequest'
   | 'nothingDue'
   | 'pay'
@@ -44,7 +45,10 @@ export interface LicenseStage {
   turn: Role | null;
   note: LicenseNote;
   actions: LicenseAction[];
-  /** The first request decides `turn` and `note`. Requests past their deadline come last, and the newest comes first in each group. */
+  /**
+   * The first request decides `turn` and `note`. Paid requests come first, the earliest deadline
+   * before the others. Then come the due requests and the expired ones, each from the newest.
+   */
   payments: PaymentRequest[];
 }
 
@@ -57,15 +61,16 @@ export function licenseStage(license: License, viewer: Role): LicenseStage {
   // Completing a payment request needs its license, so an open request blocks the archive.
   const isRenewalOpen = payments.some((payment) => payment.status !== 'expired');
   if (status === 'expired' && !isRenewalOpen) actions.push('archive');
-  return { status, ...nextStep(status, payments[0], viewer), actions, payments };
+  return { status, ...nextStep(status, payments, viewer), actions, payments };
 }
 
 function nextStep(
   status: LicenseStage['status'],
-  payment: PaymentRequest | undefined,
+  payments: readonly PaymentRequest[],
   viewer: Role,
 ): Pick<LicenseStage, 'turn' | 'note'> {
   const isProvider = viewer === 'provider';
+  const payment: PaymentRequest | undefined = payments[0];
   if (payment?.status === 'due') {
     return { turn: 'user', note: isProvider ? 'awaitingPayment' : 'pay' };
   }
@@ -74,13 +79,29 @@ function nextStep(
   }
   const turn = status === 'expired' ? 'provider' : null;
   if (payment) {
-    if (isProvider) return { turn, note: 'requestAgain' };
-    return { turn, note: payment.request.allocationCid ? 'reclaimPayment' : 'deadlineMissed' };
+    // Every request is expired here, because the others come first.
+    if (isProvider) {
+      return { turn, note: status === 'active' ? 'withdrawOldRequest' : 'requestAgain' };
+    }
+    if (payments.some(({ request }) => request.allocationCid)) {
+      return { turn, note: 'reclaimPayment' };
+    }
+    return { turn, note: status === 'active' ? 'nothingDue' : 'deadlineMissed' };
   }
   if (status === 'expired') {
     return { turn, note: isProvider ? 'requestPayment' : 'awaitingRequest' };
   }
   return { turn, note: isProvider ? 'extendLicense' : 'nothingDue' };
+}
+
+const STATUS_ORDER: Record<PaymentStatus, number> = { paid: 0, due: 1, expired: 2 };
+
+/** Sorts as `LicenseStage.payments` describes. */
+function comparePayments(a: PaymentRequest, b: PaymentRequest): number {
+  if (a.status !== b.status) return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+  return a.status === 'paid'
+    ? Date.parse(a.request.settleBefore) - Date.parse(b.request.settleBefore)
+    : Date.parse(b.request.requestedAt) - Date.parse(a.request.requestedAt);
 }
 
 function paymentRequests(
@@ -90,12 +111,11 @@ function paymentRequests(
   // The API repeats a request for each allocation that funds it. Any one of them can settle it.
   const unique = new Map(requests.map((request) => [request.contractId, request]));
   return [...unique.values()]
-    .sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))
     .map((request) => {
       const status = paymentStatus(request);
       return { request, status, actions: paymentActions(status, viewer) };
     })
-    .sort((a, b) => Number(a.status === 'expired') - Number(b.status === 'expired'));
+    .sort(comparePayments);
 }
 
 function paymentStatus(request: LicenseRenewalRequest): PaymentStatus {

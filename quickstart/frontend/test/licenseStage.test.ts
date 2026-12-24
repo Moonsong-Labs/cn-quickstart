@@ -110,20 +110,51 @@ test('after the deadline, nobody can pay or complete a request, even when it is 
   expect(forUser.payments[0].actions).toEqual([]);
 });
 
-test('the newest request comes first, but a request past its deadline comes after the live ones', () => {
+test('paid requests come first by deadline, then due and expired ones from the newest', () => {
+  const at = (minute: number) => `2026-12-21T10:${minute}:00Z`;
   const item = license(
     true,
-    request('oldest', { requestedAt: '2026-12-21T10:00:00Z', allocationCid: 'allocation' }),
-    request('older', { requestedAt: '2026-12-21T10:05:00.5Z' }),
-    request('newest', { requestedAt: '2026-12-21T10:10:00Z', settleDeadlinePassed: true }),
+    request('expired-old', { requestedAt: at(10), settleDeadlinePassed: true }),
+    request('expired-new', { requestedAt: at(50), settleDeadlinePassed: true }),
+    request('due-old', { requestedAt: at(20) }),
+    request('due-new', { requestedAt: '2026-12-21T10:20:00.5Z' }),
+    request('paid-late', { settleBefore: at(59), allocationCid: 'allocation-1' }),
+    request('paid-soon', { settleBefore: at(58), allocationCid: 'allocation-2' }),
   );
-  const stage = licenseStage(item, 'user');
-  expect(stage.payments.map(({ request }) => request.contractId)).toEqual([
-    'older',
-    'oldest',
-    'newest',
+  expect(licenseStage(item, 'user').payments.map(({ request }) => request.contractId)).toEqual([
+    'paid-soon',
+    'paid-late',
+    'due-new',
+    'due-old',
+    'expired-new',
+    'expired-old',
   ]);
-  expect(stage).toMatchObject({ turn: 'user', note: 'pay' });
+});
+
+test('a paid request decides the next step, even when a newer request is due', () => {
+  const item = license(
+    true,
+    request('paid', { allocationCid: 'allocation' }),
+    request('due', { requestedAt: '2026-12-21T10:05:00Z' }),
+  );
+  expect(licenseStage(item, 'provider')).toMatchObject({
+    turn: 'provider',
+    note: 'completeRenewal',
+  });
+  expect(licenseStage(item, 'user')).toMatchObject({ turn: 'provider', note: 'awaitingRenewal' });
+});
+
+test('an active license with only expired requests asks nobody for a new payment', () => {
+  const missed = request('missed', {
+    requestedAt: '2026-12-21T10:05:00Z',
+    settleDeadlinePassed: true,
+  });
+  const item = license(false, missed);
+  expect(licenseStage(item, 'provider')).toMatchObject({ turn: null, note: 'withdrawOldRequest' });
+  expect(licenseStage(item, 'user')).toMatchObject({ turn: null, note: 'nothingDue' });
+
+  const uncollected = request('a', { settleDeadlinePassed: true, allocationCid: 'allocation' });
+  expect(licenseStage(license(false, uncollected, missed), 'user').note).toBe('reclaimPayment');
 });
 
 test('a request that two allocations fund shows once', () => {
