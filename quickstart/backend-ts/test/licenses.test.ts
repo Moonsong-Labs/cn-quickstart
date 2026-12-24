@@ -1,5 +1,6 @@
 import type { JsCantonError } from '@canton-network/core-ledger-client';
 import { ContractId } from '@daml/types';
+import { DatabaseError } from 'pg';
 import { expect, test, vi } from 'vitest';
 import { AllocationRequest } from '../build/generated-daml-bindings/splice-api-token-allocation-request-v2-1.0.0/lib/Splice/Api/Token/AllocationRequestV2/module.js';
 import { License, RenewalSettlementReference } from '../src/daml/licensing.ts';
@@ -192,11 +193,18 @@ test('Protects the license query and sanitizes PQS failures', async () => {
   expect(anonymous.headers.get('content-type')).toBe('application/problem+json');
   expect(query).not.toHaveBeenCalled();
 
-  query.mockRejectedValueOnce(new Error('Private database diagnostic') as never);
+  query.mockRejectedValueOnce(databaseError() as never);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const failure = await request('/licenses', { headers: { cookie: await login('app-provider') } });
   expect(failure.status).toBe(500);
   expect(failure.headers.get('content-type')).toBe('application/problem+json');
   expect(await failure.json()).toEqual({ message: 'Internal Server Error' });
+  expect(log.mock.calls).toEqual([
+    [
+      'Listing licenses failed',
+      { errorName: 'PqsContractError', pqsOperation: 'query', code: '42883' },
+    ],
+  ]);
 });
 
 test.each([
@@ -216,6 +224,14 @@ test.each([
   expect(response.headers.get('content-type')).toBe('application/problem+json');
   expect(await response.json()).toEqual({ message: 'Internal Server Error' });
 });
+
+/** A driver error for a missing PQS function, with text that must stay out of logs and responses. */
+function databaseError() {
+  return Object.assign(new DatabaseError('Private database diagnostic', 1, 'error'), {
+    code: '42883',
+    detail: 'Private row',
+  });
+}
 
 const expireContractId = 'license-to-expire';
 const expireCommandId = 'expire+command';
@@ -323,6 +339,21 @@ test.each([
   expect(response.status).toBe(400);
   expect(response.headers.get('content-type')).toBe('application/problem+json');
   expect(query).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('Logs the database error code of a failed license lookup without its text', async () => {
+  const { login, query, post, expire } = expirationApp();
+  const cookie = await login('app-provider');
+  query.mockRejectedValueOnce(databaseError() as never);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  const response = await expire(cookie);
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ message: 'Internal Server Error' });
+  expect(log.mock.calls).toEqual([
+    [expect.any(String), { errorName: 'PqsContractError', pqsOperation: 'query', code: '42883' }],
+  ]);
   expect(post).not.toHaveBeenCalled();
 });
 

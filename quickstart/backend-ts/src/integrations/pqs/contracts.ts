@@ -1,5 +1,5 @@
 import { ContractId, type TemplateOrInterface } from '@daml/types';
-import type { Pool } from 'pg';
+import type { Pool, QueryResultRow } from 'pg';
 
 export interface Contract<T> {
   contractId: ContractId<T>;
@@ -14,6 +14,23 @@ export class PqsContractError extends Error {
     super(message, { cause });
     this.name = 'PqsContractError';
     this.operation = operation;
+  }
+}
+
+/**
+ * Runs a PQS query and returns its rows. A failure rejects with `Failed to <action>` as a query
+ * `PqsContractError`, which keeps the driver error as its cause.
+ */
+export async function queryPqs<R extends QueryResultRow>(
+  pool: Pool,
+  action: string,
+  sql: string,
+  values: unknown[],
+): Promise<R[]> {
+  try {
+    return (await pool.query<R>(sql, values)).rows;
+  } catch (cause) {
+    throw new PqsContractError('query', `Failed to ${action}`, cause);
   }
 }
 
@@ -40,31 +57,35 @@ export function decodeContract<T extends object, K>(
   }
 }
 
+/** Lists the active contracts of a template or interface. A failed query or an unreadable row rejects. */
 export async function listActive<T extends object, K>(
   pool: Pool,
   template: TemplateOrInterface<T, K>,
 ): Promise<Contract<T>[]> {
   // PQS uses package names without the Ledger API's leading '#'.
   const name = template.templateId.replace(/^#/, '');
-  const { rows } = await pool
-    .query<ContractRow>('SELECT contract_id, payload FROM active($1)', [name])
-    .catch((cause: unknown) => {
-      throw new PqsContractError(
-        'query',
-        `Failed to list active PQS contracts for ${template.templateId}`,
-        cause,
-      );
-    });
+  const rows = await queryPqs<ContractRow>(
+    pool,
+    `list active PQS contracts for ${template.templateId}`,
+    'SELECT contract_id, payload FROM active($1)',
+    [name],
+  );
   return rows.map((row) => decodeContract(template, row));
 }
 
+/**
+ * Finds one active contract of a template or interface. Undefined when the ID is unknown, archived, or
+ * belongs to another template. A failed query or an unreadable row rejects.
+ */
 export async function findActiveById<T extends object, K>(
   pool: Pool,
   template: TemplateOrInterface<T, K>,
   contractId: string,
 ): Promise<Contract<T> | undefined> {
   const name = template.templateId.replace(/^#/, '');
-  const { rows } = await pool.query<ContractRow>(
+  const rows = await queryPqs<ContractRow>(
+    pool,
+    `find active PQS contract for ${template.templateId}`,
     'SELECT contract_id, payload FROM active($1) WHERE contract_id = $2',
     [name, contractId],
   );

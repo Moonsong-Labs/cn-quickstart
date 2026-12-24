@@ -5,7 +5,12 @@ import { Allocation } from '../../../build/generated-daml-bindings/splice-api-to
 import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/licensing.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
-import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
+import {
+  type Contract,
+  decodeContract,
+  findActiveById,
+  queryPqs,
+} from '../../integrations/pqs/contracts.ts';
 import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
 import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { type RenewalInput, renewalTimestamps, timestampMicros } from './renewal-input.ts';
@@ -54,7 +59,9 @@ export async function findActiveLicenses(
   pool: Pool,
   party: string,
 ): Promise<LicenseWithRenewalRequests[]> {
-  const { rows } = await pool.query<LicenseRow>(
+  const rows = await queryPqs<LicenseRow>(
+    pool,
+    'list active licenses',
     `
     SELECT license.contract_id AS license_contract_id,
            license.payload AS license_payload,
@@ -117,11 +124,13 @@ export async function findActiveRenewalAllocation(
   renewalId: ContractId<LicenseRenewalRequest>,
   allocationId: string,
 ) {
-  const { rows } = await pool.query<{
+  const rows = await queryPqs<{
     contract_id: string;
     payload: unknown;
     matches_renewal: boolean;
   }>(
+    pool,
+    'find the funded renewal allocation',
     `SELECT allocation.contract_id, allocation.payload,
               COALESCE((${renewalAllocationMatch}), false) AS matches_renewal
        FROM active($1) allocation
