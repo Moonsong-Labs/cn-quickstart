@@ -19,7 +19,7 @@ For a blocker or a should-fix, show how the bug happens when that is clearer tha
 ## Whole repository
 
 - American English in prose, comments, and user-facing strings.
-- Every added or edited exported function, method, class, type, or constant has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript and Java, `#` in shell. So does a private one whose behavior is not clear from its name and signature. Local variables need a comment only when they hide something a reader needs, such as a reason, a unit, or an ordering constraint. Flag a comment that restates the code or describes old behavior.
+- Every added or edited exported function, method, class, type, or constant has a comment describing its behavior, in that language's own syntax: `/** */` in TypeScript, `#` in shell. So does a private one whose behavior is not clear from its name and signature. Local variables need a comment only when they hide something a reader needs, such as a reason, a unit, or an ordering constraint. Flag a comment that restates the code or describes old behavior.
 - No credentials, tokens, or private keys in the tree. The LocalNet defaults in `quickstart/.env` are intended.
 
 ## Daml: `quickstart/daml/licensing/**`
@@ -58,11 +58,7 @@ The contract between the backend and the frontend. A removed field, a renamed pa
 
 ## Integration tests: `quickstart/integration-test/**`
 
-The Playwright suite is the gate for the TypeScript backend and for deleting the Java one. Treat any loosened assertion, added `skip`, raised timeout, or deleted test as a blocker unless the description explains it.
-
-## Java backend: `quickstart/backend/**`, Gradle, `buildSrc`
-
-Scheduled for deletion once the TypeScript backend passes the Playwright suite. Flag real bugs only. No refactors, style, or test suggestions.
+The Playwright suite is the gate for the backend. Treat any loosened assertion, added `skip`, raised timeout, or deleted test as a blocker unless the description explains it.
 
 ## LocalNet and Docker: `quickstart/docker/**`, `quickstart/compose.yaml`, `quickstart/config/**`
 

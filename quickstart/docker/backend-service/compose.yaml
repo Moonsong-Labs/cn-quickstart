@@ -1,8 +1,6 @@
 # Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# The default TypeScript backend. BACKEND=java selects compose.java.yaml instead.
-# Both files define the whole service, so either can be deleted on its own.
 services:
   backend-service:
     image: quickstart-backend-ts:local
@@ -11,7 +9,7 @@ services:
       dockerfile: quickstart/backend-ts/Dockerfile
     container_name: backend-service
     labels:
-      # qs start reads this to tell which backend an existing container runs.
+      # Identifies TypeScript containers during upgrades, including custom images.
       - "quickstart.backend=ts"
     init: true
     working_dir: /app/quickstart/backend-ts
@@ -30,10 +28,10 @@ services:
       SCAN_URL: "${SCAN_URL:-}"
       SCAN_ALLOW_HTTP: "true"
     volumes:
-      - ./docker/backend-service/start-ts.sh:/app/start-ts.sh:ro
+      - ./docker/backend-service/start.sh:/app/start.sh:ro
       - onboarding:/onboarding:ro
     entrypoint: ["/bin/bash"]
-    command: ["/app/start-ts.sh"]
+    command: ["/app/start.sh"]
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT}:${BACKEND_PORT}"

@@ -1,7 +1,6 @@
 # Canton Network application quickstart
 
-**Note**: On July 2, 2025, the quickstart underwent an architectural change and no longer connects to DevNet.
-This update may require a `pnpm qs clean all` to remove old data and then a `pnpm qs build`.
+Quickstart runs on LocalNet. The [DevNet deployment guide](sdk/docs/sharable/sdk/quickstart/operate/deploy-quickstart-to-devnet.rst) describes how to connect the separate DevNet module to an existing validator.
 
 This project provides scaffolding to develop a Canton Network (CN) application for the Global Synchronizer.
 We intend that you clone the repository and incrementally update the solution to match your business operations.
@@ -38,7 +37,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions, JDK, and dpm, and `pnpm qs build` runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
+Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix and direnv install. This repository no longer ships a Nix flake, so use the host install below.
 
@@ -62,17 +61,9 @@ The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong en
 
 `qs doctor` warns when `node` or `pnpm` is missing from `PATH` or fails, or when a version differs from its pin.
 
-### JDK 21
+### JDK 21 for host Daml tooling (optional)
 
-Install a JDK 21 on the host and put `java` on `PATH`. CI installs Eclipse Temurin 21. The Java backend build runs `./gradlew` on the host. The wrapper is Gradle 8.8 (`quickstart/gradle/wrapper/gradle-wrapper.properties`), which runs on JDK 21 and JDK 22. `qs doctor` runs `java -version` and warns when Java is missing or the major version is outside that range.
-
-When `JAVA_HOME` is set, point it at this JDK. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise looks up `java` on `PATH`.
-
-Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>.
-
-```bash
-java -version
-```
+Install a JDK 21 and put `java` on `PATH` when running Daml tests (`pnpm qs test daml`) or generating Daml JS/TS bindings on the host (`pnpm run codegen:daml` in `quickstart/backend-ts`). CI uses Eclipse Temurin 21 for host code generation. The Quickstart backend image generates its bindings during the Docker build.
 
 ### dpm
 
@@ -99,7 +90,7 @@ pnpm install --frozen-lockfile
 pnpm qs doctor
 ```
 
-`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning.
+`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm is a warning.
 
 ## Quickstart
 
@@ -141,7 +132,7 @@ curl -fsS http://app-provider.localhost:3000/api/health
 
 The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
 
-With the TypeScript backend, the App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
+The App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
 
 [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
@@ -183,11 +174,9 @@ This project builds and runs with these versions:
 | Component | Version | Pinned in |
 |---|---|---|
 | Splice (the LocalNet images and files) | `0.11.0` | `SPLICE_VERSION` in `quickstart/.env` and the matching commit in `quickstart/links.csv` |
-| Canton ledger API (the libraries the Java backend builds against) | `3.8.1` | `DAML_RUNTIME_VERSION` in `quickstart/.env` |
 | Daml SDK | `3.7.6` | `sdk-version` in each `daml.yaml` and `.github/actions/setup/install-dpm/install-dpm.sh` |
 | PQS | `3.8.0` | `PQS_VERSION` in `quickstart/.env` and `quickstart/docker/modules/devnet/compose.env` |
 | daml-shell | `3.7.1` | `SHELL_VERSION` in `quickstart/docker/modules/daml-shell/compose.env` |
-| Java codegen (transcode) | `3.7.2` | `transcode` in `quickstart/buildSrc/src/main/kotlin/Dependencies.kt` |
 
 These follow DevNet.
 These can still differ from the versions running on DevNet, TestNet and MainNet.
@@ -199,8 +188,6 @@ If a container fails to start, there are a few things to try:
 
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
 - Start fresh with `pnpm qs clean all` and then manually delete all Docker images and volumes.
-
-**Note**: The Java backend build runs Gradle on the host and needs a JDK 21. `qs doctor` checks the `java` on `PATH`, and it checks that the active Daml SDK is installed with `dpm version -o json`. `quickstart/gradlew` uses `JAVA_HOME` when that variable is set, and otherwise uses `java` on `PATH`. Those lookups can select different installations. Doctor can accept the `java` on `PATH` while Gradle fails because `JAVA_HOME` is an invalid directory, or while Gradle runs a different JDK. Point `JAVA_HOME` at the same JDK 21, or leave it unset. The Java `backend-service` image in `quickstart/docker/backend-service/compose.java.yaml` is `eclipse-temurin:${JAVA_VERSION}`, and `quickstart/.env` sets `JAVA_VERSION=21-jdk`. That container runs the distribution Gradle already built.
 
 If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
 1. `pnpm qs setup`              # optional
@@ -303,7 +290,7 @@ See Splice LocalNet documentation for the shared-secret mode which is default Sp
 #### OAuth2 mode - keycloak setup
 To perform operations such as creating AppInstallRequest and renewing License, users must be authenticated and authorized. 
 The endpoints that perform these operations are protected by OAuth2 Authorization Code Grant Flow. 
-GRPC communication between the backend service and participant is secured by OAuth2 Client Credentials Flow.
+The backend accesses the participant through the JSON Ledger API using OAuth2 client credentials.
 
 In OAuth2 mode, Quickstart starts a local multi-tenant instance of [keycloak](https://www.keycloak.org/).
  Two registered tenants are `AppProvider` and `AppUser`. Tenants have pre-configured users `app-provider` and `app-user`, as well as clients needed for validator, wallet, pqs, frontend, and backend service. Pre-configured users, clients, and realms are imported from the `docker/compose/modules/keycloak/conf/data` folder on Keycloak startup. The configuration in that folder is exported from the Keycloak instance after manual configuration via [Keycloak Administration Console](http://keycloak.localhost:8082/admin/master/console/) by running commands
@@ -319,7 +306,7 @@ The `AppUser` organization is registered on the Quickstart startup by calling th
 
 # Port mappings
 
-Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the JVM debug port, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
+Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, and the DevNet module. Set `HOST_BIND_IP` to choose another address, for example `HOST_BIND_IP=0.0.0.0`. That publishes those ports on all interfaces, including the participant Admin APIs, which LocalNet leaves unauthenticated.
 
 ## Web UIs
 
@@ -335,8 +322,7 @@ Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, the 
 
 | Service | Port | Description |
 |---------|------|-------------|
-| Backend Service | 8080 | Spring Boot backend for Licensing workflow |
-| Backend Debug (JVM) | 5005 | Remote JVM debugging (when `DEBUG_ENABLED=true`) |
+| Backend Service | 8080 | TypeScript backend for the licensing workflow |
 
 ## Canton Participant Ledger API
 
@@ -561,21 +547,6 @@ Run:
 pnpm qs restart backend
 ```
 This command restarts the backend, handles dependent services (e.g., register-app-user-tenant), and rebuilds the service if needed.
-
-#### Debug backend service
-Enable remote JVM debugging by setting:
-```bash
-export DEBUG_ENABLED=true
-pnpm qs restart backend
-```
-This opens port 5005. Use the following JVM agent options for your remote debugger:
-```
--agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
-```
-Configure your IDE (IntelliJ, VS Code) to attach to port 5005 for step-through debugging.
-
-Example in IntelliJ Idea
-![remote-debug-settings](sdk/docs/images/remote-debug-settings.png)
 
 ### Viewing logs
 For interactive local log inspection we recommend lnav (https://lnav.org/). Install the Canton log format and use it to view ``*.clog`` files. Example Canton lnav format definition:

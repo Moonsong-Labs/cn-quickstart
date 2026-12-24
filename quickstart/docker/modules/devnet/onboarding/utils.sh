@@ -173,7 +173,7 @@ upload_dars() {
   local participant=$2
   find /canton/dars -type f -name "*.dar" | while read -r file; do
     echo "uploadDar $file $participant" >&2
-    curl_check "http://$participant/v2/packages" "$token" "application/octet-stream" \
+    curl_check "http://$participant/v2/dars?vetAllPackages=true" "$token" "application/octet-stream" \
       --data-binary @"$file"
     echo "Uploaded $file"
   done
@@ -210,8 +210,6 @@ curl_check() {
     curlArgs+=(-H "Authorization: Bearer $token")
   fi
   curlArgs+=(-H "Content-Type: $contentType")
-  # Required for splice-node nginx virtual host routing
-  curlArgs+=(-H "Host: json-ledger-api.localhost")
   curlArgs+=("${args[@]}")
   response=$(curl "${curlArgs[@]}")
 
@@ -241,7 +239,6 @@ curl_status_code() {
   response=$(curl -s -S -w "\n%{http_code}" "$url" \
       -H "Authorization: Bearer $token" \
       -H "Content-Type: $contentType" \
-      -H "Host: json-ledger-api.localhost" \
       "${args[@]}"
       )
 

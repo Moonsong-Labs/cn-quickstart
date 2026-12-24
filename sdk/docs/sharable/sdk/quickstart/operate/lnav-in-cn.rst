@@ -82,7 +82,7 @@ Canton logs
 View live ``clogs`` by running ``lnav logs/*.clog`` from the ``quickstart/`` directory.
 (Exit at any time by pressing “q” or typing “:quit”)
 
-The clogs show a live stream of logs emanating from Canton, Splice, and backend services.
+The clogs show a live stream of Canton and Splice logs. Use ``pnpm qs logs -f backend-service`` to follow the TypeScript backend logs.
 
 Navigating events
 =================

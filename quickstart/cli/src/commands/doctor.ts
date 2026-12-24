@@ -47,16 +47,6 @@ function report(ctx: CommandContext, check: Check) {
   ctx.io.note(`${painted}${check.detail}\n`);
 }
 
-/**
- * Major Java version from `java -version` output, which is written to stderr.
- * Returns null when the text has no `version "N"` field.
- */
-export function javaMajor(text: string): number | null {
-  const match = /version "(\d+)/.exec(text);
-  if (!match?.[1]) return null;
-  return Number.parseInt(match[1], 10);
-}
-
 /** A tool version pinned in the workspace root, and the file that pins it. */
 type Pin = { version: string; file: string };
 
@@ -155,7 +145,6 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
   checks.push(await toolVersion(ctx, 'pnpm', ['pnpm', '--version'], pinnedPnpm(dir)));
   checks.push(await dpmSdkCheck(ctx, dir));
   checks.push(await dpmCliCheck(ctx));
-  checks.push(await javaCheck(ctx));
 
   for (const check of checks) report(ctx, check);
   return checks.some((check) => check.kind === 'bad') ? 1 : 0;
@@ -342,26 +331,6 @@ function dpmCliVersion(text: string): string {
   const line = text.trim().split(/\r?\n/)[0] ?? '';
   const match = /^version:\s*(\S+)/.exec(line);
   return match?.[1] ?? line;
-}
-
-/**
- * Advisory JDK check. Gradle 8.8 is supported on 21 and 22.
- * Anything else, including a missing JDK, is a warning.
- */
-async function javaCheck(ctx: CommandContext): Promise<Check> {
-  /** `java -version` writes to stderr and usually exits 0. */
-  const result = await probe(ctx, 'JDK', ['java', '-version']);
-  if ('kind' in result) return result;
-  const major = javaMajor(`${result.stderr}\n${result.stdout}`);
-  if (major === null) return { kind: 'warn', name: 'JDK', detail: 'could not read the version' };
-  if (major < 21 || major > 22) {
-    return {
-      kind: 'warn',
-      name: 'JDK',
-      detail: `${major} is outside 21–22, which Gradle 8.8 supports`,
-    };
-  }
-  return { kind: 'ok', name: 'JDK', detail: String(major) };
 }
 
 /**

@@ -23,17 +23,15 @@ const cleaner = projectCleaner();
 afterEach(() => cleaner.cleanup());
 
 /**
- * Java backend with OAuth2, PQS for the App Provider only, and constraints on. `overrides` replaces fields.
+ * Quickstart with OAuth2, PQS for the App Provider only, and constraints on. `overrides` replaces fields.
  * Short `/m` and `/l` paths keep the expected argument lists readable.
  */
 function settingsWith(overrides: Partial<Settings> = {}): Settings {
   return {
-    backend: 'java',
     authMode: 'oauth2',
     partyHint: undefined,
     testMode: undefined,
     resourceConstraints: true,
-    debug: false,
     pqsAppUser: false,
     pqsSv: false,
     splice: '0.8.4',
@@ -66,7 +64,7 @@ const OAUTH2_ENV = repeated('--env-file', [
 
 describe('composeArgs', () => {
   test('lists files, env files, profiles, then constraint files, in merge order', () => {
-    expect(composeArgs(settingsWith({ debug: true, pqsAppUser: true, pqsSv: true }))).toEqual([
+    expect(composeArgs(settingsWith({ pqsAppUser: true, pqsSv: true }))).toEqual([
       ...repeated('-f', [
         'compose.yaml',
         '/l/compose.yaml',
@@ -74,8 +72,7 @@ describe('composeArgs', () => {
         '/m/keycloak/compose.yaml',
         '/m/splice-onboarding/compose.yaml',
         '/m/pqs/compose.yaml',
-        './docker/backend-service/compose.java.yaml',
-        './docker/backend-service/debug.yaml',
+        './docker/backend-service/compose.yaml',
       ]),
       ...OAUTH2_ENV,
       ...repeated('--profile', [
@@ -93,12 +90,12 @@ describe('composeArgs', () => {
         '/m/keycloak/resource-constraints.yaml',
         '/m/splice-onboarding/resource-constraints.yaml',
         '/m/pqs/resource-constraints.yaml',
-        './docker/backend-service/resource-constraints.java.yaml',
+        './docker/backend-service/resource-constraints.yaml',
       ]),
     ]);
   });
 
-  test('leaves out Keycloak, debug, optional PQS and constraints when they are off', () => {
+  test('leaves out Keycloak, optional PQS and constraints when they are off', () => {
     expect(
       composeArgs(settingsWith({ authMode: 'shared-secret', resourceConstraints: false })),
     ).toEqual([
@@ -108,7 +105,7 @@ describe('composeArgs', () => {
         '/m/localnet-overrides/compose.yaml',
         '/m/splice-onboarding/compose.yaml',
         '/m/pqs/compose.yaml',
-        './docker/backend-service/compose.java.yaml',
+        './docker/backend-service/compose.yaml',
       ]),
       ...repeated('--env-file', [
         '.env',
@@ -134,26 +131,16 @@ describe('composeArgs', () => {
     );
   });
 
-  /** Checks that TypeScript replaces every Java backend file, and keeps user overrides last. */
-  test('loads only the TypeScript backend files, before user overrides', () => {
-    /** Enable debug so an accidental Java debugger override is visible in the result. */
-    const settings = settingsWith({ debug: true });
-    settings.backend = 'ts';
+  test('loads the backend before user overrides', () => {
+    const settings = settingsWith();
     settings.extraComposeFiles = ['./mine.yaml'];
-    /** Compose applies these arguments in order, with later files taking precedence. */
     const args = composeArgs(settings);
-    const override = './docker/backend-service/compose.ts.yaml';
-    expect(args).toContain(override);
-    expect(args.indexOf(override)).toBeGreaterThan(
-      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
-    );
-    expect(args.indexOf(override)).toBeLessThan(args.indexOf('./mine.yaml'));
-    expect(args).not.toContain('./docker/backend-service/debug.yaml');
-    expect(args).not.toContain('./docker/backend-service/compose.java.yaml');
-    expect(args).toContain('./docker/backend-service/resource-constraints.ts.yaml');
-    expect(args).not.toContain('./docker/backend-service/resource-constraints.java.yaml');
-    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(override);
-    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(override);
+    const backend = './docker/backend-service/compose.yaml';
+    expect(args.indexOf(backend)).toBeGreaterThan(args.indexOf('/m/pqs/compose.yaml'));
+    expect(args.indexOf(backend)).toBeLessThan(args.indexOf('./mine.yaml'));
+    expect(args).toContain('./docker/backend-service/resource-constraints.yaml');
+    expect(composeArgs(settings, { stack: 'install-request' })).not.toContain(backend);
+    expect(composeArgs(settings, { stack: 'daml-shell' })).not.toContain(backend);
   });
 
   test('appends extra files after the built-in lists', () => {
@@ -162,9 +149,9 @@ describe('composeArgs', () => {
     settings.extraEnvFiles = ['./mine.env'];
     const args = composeArgs(settings);
     expect(args.indexOf('./mine.yaml')).toBeGreaterThan(
-      args.indexOf('./docker/backend-service/debug.yaml') === -1
+      args.indexOf('./docker/backend-service/compose.yaml') === -1
         ? args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`)
-        : args.indexOf('./docker/backend-service/debug.yaml'),
+        : args.indexOf('./docker/backend-service/compose.yaml'),
     );
     expect(args.indexOf('./mine.yaml')).toBeLessThan(args.indexOf('--env-file'));
     expect(args.indexOf('./mine.env')).toBeGreaterThan(
