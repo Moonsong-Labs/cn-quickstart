@@ -34,8 +34,6 @@ const maximumInt64 = 9_223_372_036_854_775_807n;
 const minimumInt64 = -maximumInt64 - 1n;
 const nanosecondsPerSecond = 1_000_000_000n;
 const nanosecondsPerMicrosecond = 1_000n;
-/** Epoch milliseconds at the start of year 1, the earliest supported timestamp. */
-const millisecondsPerYearOne = -62_135_596_800_000;
 /** Epoch milliseconds at the start of year 10000, the first unsupported timestamp. */
 const millisecondsPerYearTenThousand = 253_402_300_800_000;
 
@@ -148,14 +146,10 @@ export function parseRenewalRequest(text: string): RenewalInputResult | RenewalI
   const fields = body as Record<string, unknown>;
   const feeSource = feeSources.get(fields);
   if (
-    !Object.hasOwn(fields, 'licenseFeeCc') ||
     typeof fields.licenseFeeCc !== 'number' ||
     feeSource === undefined ||
-    !Object.hasOwn(fields, 'licenseExtensionDuration') ||
     typeof fields.licenseExtensionDuration !== 'string' ||
-    !Object.hasOwn(fields, 'settleBeforeDuration') ||
     typeof fields.settleBeforeDuration !== 'string' ||
-    !Object.hasOwn(fields, 'description') ||
     typeof fields.description !== 'string'
   ) {
     return { ok: false, message: 'Invalid renewal request' };
@@ -202,34 +196,21 @@ function floorDiv(value: bigint, divisor: bigint) {
   return value % divisor < 0n ? quotient - 1n : quotient;
 }
 
-/** True for epoch milliseconds in years 1 through 9999. */
-function timestampInSupportedRange(milliseconds: bigint) {
-  return (
-    milliseconds >= BigInt(millisecondsPerYearOne) &&
-    milliseconds < BigInt(millisecondsPerYearTenThousand)
-  );
-}
-
-/**
- * Formats epoch microseconds as UTC ISO-8601 with six fractional digits. Undefined outside years 1
- * through 9999.
- */
+/** Formats epoch microseconds as UTC ISO-8601 with six fractional digits. Undefined after year 9999. */
 function formatTimestamp(microseconds: bigint) {
-  const milliseconds = floorDiv(microseconds, 1_000n);
-  if (!timestampInSupportedRange(milliseconds)) return undefined;
+  const milliseconds = microseconds / 1_000n;
+  if (milliseconds >= millisecondsPerYearTenThousand) return undefined;
 
   const iso = new Date(Number(milliseconds)).toISOString();
-  const fraction = (microseconds - milliseconds * 1_000n).toString().padStart(3, '0');
+  const fraction = (microseconds % 1_000n).toString().padStart(3, '0');
   return `${iso.slice(0, -1)}${fraction}Z`;
 }
 
-/** Builds ledger timestamps with microsecond precision within the supported calendar range. */
+/** Builds ledger timestamps with microsecond precision. Undefined for a deadline after year 9999. */
 export function renewalTimestamps(
   settlementMicros: bigint,
   nowMilliseconds = Date.now(),
 ): { requestedAt: string; settleBefore: string } | undefined {
-  if (!Number.isSafeInteger(nowMilliseconds)) return undefined;
-
   const nowMicros = BigInt(nowMilliseconds) * 1_000n;
   const requestedAt = formatTimestamp(nowMicros);
   const settleBefore = formatTimestamp(nowMicros + settlementMicros);
@@ -237,17 +218,8 @@ export function renewalTimestamps(
   return { requestedAt, settleBefore };
 }
 
-/** Parses a stored license timestamp without dropping the ledger's microsecond precision. */
+/** Parses a timestamp that the ledger wrote without dropping its microsecond precision. */
 export function timestampMicros(value: string) {
-  const timestamp =
-    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
-      value,
-    );
-  const milliseconds = Date.parse(value);
-  if (!timestamp || !Number.isFinite(milliseconds)) throw new Error('Invalid license timestamp');
-  const [, date, fraction = ''] = timestamp;
-  // Date.parse normalizes dates such as February 30, so check the original calendar date.
-  if (new Date(date).toISOString().slice(0, 10) !== date)
-    throw new Error('Invalid license timestamp');
-  return BigInt(milliseconds) * 1_000n + BigInt(fraction.padEnd(6, '0').slice(3));
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? '';
+  return BigInt(Date.parse(value)) * 1_000n + BigInt(fraction.padEnd(6, '0').slice(3));
 }

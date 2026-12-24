@@ -73,7 +73,7 @@ services:
           if psql -X -w -v ON_ERROR_STOP=1 \
             -h "$$POSTGRES_HOST" -p "$$POSTGRES_PORT" \
             -U "$$POSTGRES_USERNAME" -d "$$POSTGRES_DATABASE" \
-            -c 'SELECT contract_id, payload, contract_key FROM active() LIMIT 0' >/dev/null 2>&1; then
+            -c 'SELECT contract_id, payload, signatories FROM active() LIMIT 0' >/dev/null 2>&1; then
             exit 0
           fi
           sleep 2

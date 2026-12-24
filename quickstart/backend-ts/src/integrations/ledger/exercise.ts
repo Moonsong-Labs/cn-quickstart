@@ -11,13 +11,12 @@ interface ExerciseOptions<T extends object, C, R, K> {
   argument: C;
   commandId: string;
   actAs: string[];
-  readAs?: string[];
   disclosedContracts?: LedgerCommonSchemas['DisclosedContract'][];
 }
 
 /**
- * Validates identifiers, parties, and generated arguments before submitting one exercise
- * with TRANSACTION_SHAPE_LEDGER_EFFECTS. Selects the matching root ExercisedEvent and
+ * Validates generated arguments before submitting one exercise with
+ * TRANSACTION_SHAPE_LEDGER_EFFECTS. Selects the matching root ExercisedEvent and
  * decodes its result with the generated binding. LedgerApiError carries commandId for
  * submission or response failures, plus updateId when the confirmed response supplied it.
  * HTTP timeout cancels the request; the submitted command may still commit.
@@ -26,30 +25,7 @@ export async function exerciseChoice<T extends object, C, R, K>(
   connection: { client: LedgerClient; ledgerUserId: string },
   options: ExerciseOptions<T, C, R, K>,
 ): Promise<R> {
-  const {
-    contractId,
-    choice,
-    argument,
-    commandId,
-    actAs,
-    readAs = [],
-    disclosedContracts,
-  } = options;
-  if (typeof contractId !== 'string' || !contractId.trim())
-    throw new Error('contractId must not be blank');
-  if (typeof commandId !== 'string' || !commandId.trim())
-    throw new Error('commandId must not be blank');
-  for (const [name, parties] of [
-    ['actAs', actAs],
-    ['readAs', readAs],
-  ] as const) {
-    if (
-      !Array.isArray(parties) ||
-      parties.some((party) => typeof party !== 'string' || !party.trim())
-    )
-      throw new Error(`${name} must contain nonblank party identifiers`);
-  }
-  if (actAs.length === 0) throw new Error('actAs must contain at least one party');
+  const { contractId, choice, argument, commandId, actAs, disclosedContracts } = options;
   const payload = choice.argumentDecoder.runWithException(argument);
   const response = await connection.client
     .post(
@@ -59,7 +35,6 @@ export async function exerciseChoice<T extends object, C, R, K>(
           userId: connection.ledgerUserId,
           commandId,
           actAs,
-          readAs,
           ...(disclosedContracts === undefined ? {} : { disclosedContracts }),
           commands: [
             {
@@ -76,7 +51,7 @@ export async function exerciseChoice<T extends object, C, R, K>(
           // ACS_DELTA omits exercise results; LEDGER_EFFECTS includes the exercised events.
           transactionShape: 'TRANSACTION_SHAPE_LEDGER_EFFECTS',
           eventFormat: {
-            filtersByParty: Object.fromEntries([...actAs, ...readAs].map((party) => [party, {}])),
+            filtersByParty: Object.fromEntries(actAs.map((party) => [party, {}])),
             verbose: false,
           },
         },
