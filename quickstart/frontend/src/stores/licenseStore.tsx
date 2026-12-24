@@ -31,7 +31,8 @@ interface LicenseState {
 interface LicenseContextType extends LicenseState {
   /** Resolves to the licenses, or to `undefined` when the request failed. */
   fetchLicenses: () => Promise<License[] | undefined>;
-  renewLicense: (contractId: string, request: LicenseRenewRequest) => Promise<void>;
+  /** Resolves to `true` when the payment was requested, and to `false` when the command failed. */
+  renewLicense: (contractId: string, request: LicenseRenewRequest) => Promise<boolean>;
   expireLicense: (contractId: string, meta: Metadata) => Promise<void>;
   completeLicenseRenewal: (
     contractId: string,
@@ -85,8 +86,8 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
    * Requests a payment that renews a specific License, and refreshes the License list on success.
    */
   const renewLicense = useCallback(
-    (contractId: string, request: LicenseRenewRequest) =>
-      reportRenewLicense(async () => {
+    async (contractId: string, request: LicenseRenewRequest) => {
+      const isRequested = await reportRenewLicense(async () => {
         const client: Client = await api.getClient();
         const known = new Set(renewalRequestIds(licenses ?? []));
         await withRetryCommandId(pendingRenewals.current, contractId, (commandId) =>
@@ -98,7 +99,10 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
           ),
         );
         displaySuccess('Payment requested');
-      })(),
+        return true;
+      })();
+      return isRequested ?? false;
+    },
     [reportRenewLicense, licenses, fetchLicenses, displaySuccess],
   );
 

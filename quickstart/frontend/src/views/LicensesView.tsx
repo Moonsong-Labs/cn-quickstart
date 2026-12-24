@@ -26,6 +26,7 @@ import {
   type PaymentRequest,
   type PaymentStatus,
 } from '../lifecycle/licenseStage';
+import type { RenewalTerms } from '../lifecycle/renewalTerms';
 import type { Role } from '../lifecycle/role';
 import { selectedLicense } from '../lifecycle/selection';
 import type { License, LicenseRenewalRequest, LicenseRenewRequest } from '../openapi.d.ts';
@@ -107,11 +108,12 @@ const LicensesView: React.FC = () => {
 
   const viewer: Role = user.isAdmin ? 'provider' : 'user';
 
-  const submit = async (command: Promise<void>) => {
+  const submit = async <T,>(command: Promise<T>): Promise<T> => {
     setIsSubmitting(true);
-    await command;
+    const result = await command;
     setIsSubmitting(false);
     restoreDetailFocus();
+    return result;
   };
 
   return (
@@ -228,7 +230,8 @@ interface LicenseDetailProps {
   walletUrl: string;
   /** True while a command is in flight. */
   disabled: boolean;
-  onRequestPayment: (request: LicenseRenewRequest) => void;
+  /** Resolves to `true` when the payment was requested. */
+  onRequestPayment: (request: LicenseRenewRequest) => Promise<boolean>;
   onCompleteRenewal: (request: LicenseRenewalRequest) => void;
   onWithdraw: (request: LicenseRenewalRequest) => void;
   onArchive: (reason: string) => void;
@@ -246,6 +249,9 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
   onArchive,
 }) => {
   const [isArchiving, setIsArchiving] = useState(false);
+  // The form's state is here, because a refresh of the license can move the form on the page.
+  const [draftTerms, setDraftTerms] = useState<RenewalTerms | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
   const [payment, ...otherPayments] = stage.payments;
   const isRenewalOpen = payment !== undefined && payment.status !== 'expired';
 
@@ -259,12 +265,24 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
     />
   );
 
+  const requestPayment = async (request: LicenseRenewRequest) => {
+    if (!(await onRequestPayment(request))) return;
+    setDraftTerms(null);
+    setIsFormOpen(false);
+  };
+
   const paymentRequestForm = (
     <>
       <PaymentRequestForm
         licenseNum={license.licenseNum}
+        draft={draftTerms}
+        onDraftChange={(draft) => {
+          setDraftTerms(draft);
+          // Keeps the edits in view if a new request folds the form.
+          setIsFormOpen(true);
+        }}
         disabled={disabled}
-        onRequest={onRequestPayment}
+        onRequest={requestPayment}
       />
       <SignerNote>
         The App User gets the payment request in their Splice wallet. {PROVIDER_SIGNER}
@@ -324,10 +342,10 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
         )}
         {stage.actions.includes('requestPayment') &&
           (isRenewalOpen ? (
-            // The key folds the form again, with the default terms, after each request.
             <details
-              key={payment.request.contractId}
               className="mt-6"
+              open={isFormOpen}
+              onToggle={(e) => setIsFormOpen(e.currentTarget.open)}
             >
               <summary className="focus-ring cursor-pointer font-medium">
                 Request another payment

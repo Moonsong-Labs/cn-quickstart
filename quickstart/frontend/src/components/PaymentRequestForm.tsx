@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   DEFAULT_RENEWAL_TERMS,
   isPositiveFee,
@@ -16,20 +16,28 @@ import { DescriptionItem, DescriptionList } from './DescriptionList';
 import DurationInput from './DurationInput';
 import { Input, Label } from './Form';
 
-/** The renewal terms, filled with the defaults, and the button that sends them to the user. */
+/**
+ * The renewal terms and the button that sends them to the user. The caller holds the draft, so that
+ * the edits survive when the form moves on the page.
+ */
 export function PaymentRequestForm({
   licenseNum,
+  draft,
+  onDraftChange,
   disabled,
   onRequest,
 }: {
   licenseNum: number;
+  /** The terms as edited, or `null` to show and send the defaults. */
+  draft: RenewalTerms | null;
+  onDraftChange: (draft: RenewalTerms | null) => void;
   disabled: boolean;
   onRequest: (request: LicenseRenewRequest) => void;
 }) {
-  const [terms, setTerms] = useState(DEFAULT_RENEWAL_TERMS);
-  const [isEditing, setIsEditing] = useState(false);
+  const terms = draft ?? DEFAULT_RENEWAL_TERMS;
+  const isEditing = draft !== null;
   const request = toRenewRequest(terms, licenseNum);
-  const edit = (change: Partial<RenewalTerms>) => setTerms((prev) => ({ ...prev, ...change }));
+  const edit = (change: Partial<RenewalTerms>) => onDraftChange({ ...terms, ...change });
 
   return (
     <>
@@ -39,11 +47,8 @@ export function PaymentRequestForm({
           <button
             type="button"
             className="focus-ring cursor-pointer text-sm font-medium text-primary underline hover:text-primary-hover"
-            onClick={() => {
-              // Leaving the form restores the defaults, so an invalid value never hides.
-              if (isEditing) setTerms(DEFAULT_RENEWAL_TERMS);
-              setIsEditing(!isEditing);
-            }}
+            // Leaving the form restores the defaults, so an invalid value never hides.
+            onClick={() => onDraftChange(isEditing ? null : DEFAULT_RENEWAL_TERMS)}
           >
             {isEditing ? 'Use default terms' : 'Edit terms'}
           </button>
