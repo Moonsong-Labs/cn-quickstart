@@ -6,24 +6,26 @@ import { useEffect, useState } from 'react';
 import { Badge } from '../components/Badge';
 import { Button, type ButtonVariant } from '../components/Button';
 import { DescriptionItem, DescriptionList } from '../components/DescriptionList';
+import {
+  ListDetail,
+  ListDetailItem,
+  restoreDetailFocus,
+  TechnicalDetails,
+  TurnBadge,
+} from '../components/ListDetail';
 import { Page, PageBody } from '../components/Page';
 import {
   type InstallAction,
   type InstallNote,
   type InstallStage,
   installStage,
-  type Role,
 } from '../lifecycle/installStage';
+import type { Role } from '../lifecycle/role';
 import { selectedItem } from '../lifecycle/selection';
 import { useAppInstallStore } from '../stores/appInstallStore';
 import { useUserStore } from '../stores/userStore';
 import type { AppInstallUnified } from '../types';
 import { partyHint } from '../utils/format';
-
-const ROLE_NAME: Record<Role, string> = {
-  provider: 'the App Provider',
-  user: 'the App User',
-};
 
 const NOTE_TEXT: Record<InstallNote, string> = {
   acceptOrReject: 'Accept to create an installation for this user, or reject the request.',
@@ -54,11 +56,16 @@ const ACTION_VARIANT: Record<InstallAction, ButtonVariant> = {
   cancel: 'danger',
 };
 
+/**
+ * The installation requests and installations the viewer can see, beside the selected one with its
+ * actions.
+ */
 const AppInstallsView: React.FC = () => {
   const { unifiedInstalls, fetchAll, accept, reject, createLicense, cancelInstall } =
     useAppInstallStore();
   const { user, loading, fetchUser } = useUserStore();
   const [picked, setPicked] = useState<AppInstallUnified | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     void fetchUser();
@@ -81,9 +88,7 @@ const AppInstallsView: React.FC = () => {
   const title = viewer === 'provider' ? 'Installations' : 'Applications';
   const selected = selectedItem(unifiedInstalls, picked);
 
-  const run = (action: InstallAction, item: AppInstallUnified) => {
-    // Picking the item lets the selection follow it to its installation after Accept.
-    setPicked(item);
+  const submit = (action: InstallAction, item: AppInstallUnified) => {
     switch (action) {
       case 'accept':
         return accept(item.contractId, item.meta, {});
@@ -94,6 +99,15 @@ const AppInstallsView: React.FC = () => {
       case 'cancel':
         return cancelInstall(item.contractId, {});
     }
+  };
+
+  const run = async (action: InstallAction, item: AppInstallUnified) => {
+    // Picking the item lets the selection follow it to its installation after Accept.
+    setPicked(item);
+    setIsSubmitting(true);
+    await submit(action, item);
+    setIsSubmitting(false);
+    restoreDetailFocus();
   };
 
   return (
@@ -107,41 +121,29 @@ const AppInstallsView: React.FC = () => {
           <RequestHint />
         </PageBody>
       ) : (
-        <div className="flex flex-1 flex-col lg:flex-row">
-          <div className="flex shrink-0 flex-col border-b border-border p-5 lg:w-96 lg:border-r lg:border-b-0">
-            <ul
-              aria-label={title}
-              className="flex flex-col gap-2"
-            >
-              {unifiedInstalls.map((item) => (
-                <InstallListItem
-                  key={item.contractId}
-                  item={item}
-                  stage={installStage(item, unifiedInstalls, viewer)}
-                  viewer={viewer}
-                  isSelected={item.contractId === selected.contractId}
-                  onSelect={() => setPicked(item)}
-                />
-              ))}
-            </ul>
-            <div className="mt-6 px-1">
-              <RequestHint />
-            </div>
-          </div>
-          <section
-            aria-label="Installation details"
-            className="min-w-0 flex-1"
-          >
-            <PageBody>
-              <InstallDetail
-                item={selected}
-                stage={installStage(selected, unifiedInstalls, viewer)}
-                viewer={viewer}
-                onAction={(action) => run(action, selected)}
-              />
-            </PageBody>
-          </section>
-        </div>
+        <ListDetail
+          listLabel={title}
+          detailLabel="Installation details"
+          items={unifiedInstalls.map((item) => (
+            <InstallListItem
+              key={item.contractId}
+              item={item}
+              stage={installStage(item, unifiedInstalls, viewer)}
+              viewer={viewer}
+              isSelected={item.contractId === selected.contractId}
+              onSelect={() => setPicked(item)}
+            />
+          ))}
+          footer={<RequestHint />}
+        >
+          <InstallDetail
+            item={selected}
+            stage={installStage(selected, unifiedInstalls, viewer)}
+            viewer={viewer}
+            disabled={isSubmitting}
+            onAction={(action) => run(action, selected)}
+          />
+        </ListDetail>
       )}
     </Page>
   );
@@ -175,34 +177,22 @@ const InstallListItem: React.FC<InstallListItemProps> = ({
       : REQUEST_LINE[stage.note];
 
   return (
-    <li>
-      <button
-        type="button"
-        aria-current={isSelected ? 'true' : undefined}
-        onClick={onSelect}
-        className={`focus-ring flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg border-l-4 px-4 py-3 text-left transition-colors ${
-          isSelected
-            ? 'border-primary bg-primary-subtle'
-            : 'border-transparent bg-background hover:bg-muted-subtle'
-        }`}
-      >
-        <span className="min-w-0">
-          <span className="block truncate font-semibold">
-            {partyHint(viewer === 'provider' ? item.user : item.provider)}
-          </span>
-          <span className="block text-sm text-muted-foreground">{line}</span>
-          {metaEntries.map(([key, value]) => (
-            <span
-              key={key}
-              className="block truncate font-mono text-xs text-subtle-foreground"
-            >
-              {value}
-            </span>
-          ))}
+    <ListDetailItem
+      title={partyHint(viewer === 'provider' ? item.user : item.provider)}
+      badge={<StatusBadge status={stage.status} />}
+      isSelected={isSelected}
+      onSelect={onSelect}
+    >
+      <span className="block text-sm text-muted-foreground">{line}</span>
+      {metaEntries.map(([key, value]) => (
+        <span
+          key={key}
+          className="block truncate font-mono text-xs text-subtle-foreground"
+        >
+          {value}
         </span>
-        <StatusBadge status={stage.status} />
-      </button>
-    </li>
+      ))}
+    </ListDetailItem>
   );
 };
 
@@ -210,14 +200,22 @@ interface InstallDetailProps {
   item: AppInstallUnified;
   stage: InstallStage;
   viewer: Role;
+  /** True while a command is in flight. */
+  disabled: boolean;
   onAction: (action: InstallAction) => void;
 }
 
-const InstallDetail: React.FC<InstallDetailProps> = ({ item, stage, viewer, onAction }) => {
+const InstallDetail: React.FC<InstallDetailProps> = ({
+  item,
+  stage,
+  viewer,
+  disabled,
+  onAction,
+}) => {
   const metaEntries = Object.entries(item.meta?.data ?? {});
 
   return (
-    <div className="max-w-3xl">
+    <>
       <div className="flex items-center gap-3">
         <h2 className="text-3xl font-bold tracking-tight">
           {stage.status === 'requested' ? 'Installation request' : 'Installation'}
@@ -255,12 +253,10 @@ const InstallDetail: React.FC<InstallDetailProps> = ({ item, stage, viewer, onAc
         <p>
           {stage.turn !== null && (
             <span className="mr-2">
-              <Badge
-                shape="pill"
-                tone={stage.turn === viewer ? 'primary' : 'neutral'}
-              >
-                {stage.turn === viewer ? 'Your turn' : `Waiting for ${ROLE_NAME[stage.turn]}`}
-              </Badge>
+              <TurnBadge
+                turn={stage.turn}
+                viewer={viewer}
+              />
             </span>
           )}
           {NOTE_TEXT[stage.note]}
@@ -273,6 +269,7 @@ const InstallDetail: React.FC<InstallDetailProps> = ({ item, stage, viewer, onAc
                   key={action}
                   variant={ACTION_VARIANT[action]}
                   size="lg"
+                  disabled={disabled}
                   onClick={() => onAction(action)}
                 >
                   {ACTION_LABEL[action]}
@@ -286,32 +283,29 @@ const InstallDetail: React.FC<InstallDetailProps> = ({ item, stage, viewer, onAc
         )}
       </div>
 
-      <details className="mt-8 border-t border-border pt-5">
-        <summary className="focus-ring cursor-pointer font-semibold">Technical details</summary>
-        <div className="mt-3">
-          <DescriptionList size="sm">
-            <DescriptionItem
-              term="Contract ID"
-              code
-            >
-              {item.contractId}
-            </DescriptionItem>
-            <DescriptionItem
-              term="Provider"
-              code
-            >
-              {item.provider}
-            </DescriptionItem>
-            <DescriptionItem
-              term="User"
-              code
-            >
-              {item.user}
-            </DescriptionItem>
-          </DescriptionList>
-        </div>
-      </details>
-    </div>
+      <TechnicalDetails>
+        <DescriptionList size="sm">
+          <DescriptionItem
+            term="Contract ID"
+            code
+          >
+            {item.contractId}
+          </DescriptionItem>
+          <DescriptionItem
+            term="Provider"
+            code
+          >
+            {item.provider}
+          </DescriptionItem>
+          <DescriptionItem
+            term="User"
+            code
+          >
+            {item.user}
+          </DescriptionItem>
+        </DescriptionList>
+      </TechnicalDetails>
+    </>
   );
 };
 

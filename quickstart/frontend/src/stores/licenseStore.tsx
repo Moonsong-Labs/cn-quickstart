@@ -8,12 +8,12 @@ import type {
   Client,
   CompleteLicenseRenewalRequest,
   License,
-  LicenseRenewalResult,
   LicenseRenewRequest,
   Metadata,
 } from '../openapi.d.ts';
 import { generateCommandId } from '../utils/commandId';
 import { useWithErrorHandling } from '../utils/error';
+import { refreshUntil } from '../utils/refreshUntil';
 import { withRetryCommandId } from '../utils/retryCommandId';
 import { useToast } from './toastStore';
 
@@ -21,24 +21,35 @@ import { useToast } from './toastStore';
  * The core shape of the License-related application state.
  */
 interface LicenseState {
-  licenses: License[];
+  /** `undefined` until the first read succeeds. */
+  licenses: License[] | undefined;
 }
 
 /**
  * Methods for retrieving and modifying License data throughout the application.
  */
 interface LicenseContextType extends LicenseState {
-  fetchLicenses: () => Promise<void>;
-  renewLicense: (contractId: string, request: LicenseRenewRequest) => Promise<void>;
+  /** Resolves to the licenses, or to `undefined` when the request failed. */
+  fetchLicenses: () => Promise<License[] | undefined>;
+  /** Resolves to `true` when the payment was requested, and to `false` when the command failed. */
+  renewLicense: (contractId: string, request: LicenseRenewRequest) => Promise<boolean>;
   expireLicense: (contractId: string, meta: Metadata) => Promise<void>;
   completeLicenseRenewal: (
     contractId: string,
     renewalRequestContractId: string,
     allocationContractId: string,
-  ) => Promise<LicenseRenewalResult | undefined>;
+  ) => Promise<void>;
   withdrawLicenseRenewalRequest: (contractId: string) => Promise<void>;
-  initiateLicenseRenewal: (contractId: string, request: LicenseRenewRequest) => Promise<void>;
-  initiateLicenseExpiration: (contractId: string, description: string) => Promise<void>;
+}
+
+function hasLicense(licenses: License[], contractId: string): boolean {
+  return licenses.some((license) => license.contractId === contractId);
+}
+
+function renewalRequestIds(licenses: License[]): string[] {
+  return licenses.flatMap((license) =>
+    (license.renewalRequests ?? []).map((request) => request.contractId),
+  );
 }
 
 const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
@@ -47,17 +58,15 @@ const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
  * Provides shared License state and actions to manage Licenses and their renewals.
  */
 export const LicenseProvider = ({ children }: { children: React.ReactNode }) => {
-  const [licenses, setLicenses] = useState<License[]>([]);
+  const [licenses, setLicenses] = useState<License[]>();
   /** Command IDs of renewals whose outcome is unknown, by license contract ID. */
   const pendingRenewals = useRef(new Map<string, string>());
   const { displaySuccess } = useToast();
   const reportFetchLicenses = useWithErrorHandling('Fetching Licenses');
-  const reportRenewLicense = useWithErrorHandling('Renewing License');
+  const reportRenewLicense = useWithErrorHandling('Requesting Payment');
   const reportExpireLicense = useWithErrorHandling('Archiving License');
   const reportCompleteRenewal = useWithErrorHandling('Completing License Renewal');
-  const reportWithdrawRenewal = useWithErrorHandling('Withdrawing License renewal request');
-  const reportInitiateRenewal = useWithErrorHandling('Initiate License Renewal');
-  const reportInitiateExpiration = useWithErrorHandling('Initiate License Expiration');
+  const reportWithdrawRenewal = useWithErrorHandling('Withdrawing Payment Request');
 
   /**
    * Fetches all Licenses from the backend, including any associated renewal requests.
@@ -68,28 +77,37 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const response = await client.listLicenses();
         setLicenses(response.data);
+        return response.data;
       })(),
     [reportFetchLicenses],
   );
 
   /**
-   * Sends a request to renew a specific License, optionally refreshing the License list on success.
+   * Requests a payment that renews a specific License, and refreshes the License list on success.
    */
   const renewLicense = useCallback(
-    (contractId: string, request: LicenseRenewRequest) =>
-      reportRenewLicense(async () => {
+    async (contractId: string, request: LicenseRenewRequest) => {
+      const isRequested = await reportRenewLicense(async () => {
         const client: Client = await api.getClient();
+        const known = new Set(renewalRequestIds(licenses ?? []));
         await withRetryCommandId(pendingRenewals.current, contractId, (commandId) =>
           client.renewLicense({ contractId, commandId }, request),
         );
-        await fetchLicenses();
-        displaySuccess('License Renewal initiated successfully');
-      })(),
-    [reportRenewLicense, fetchLicenses, displaySuccess],
+        await refreshUntil(fetchLicenses, (current) =>
+          renewalRequestIds(current.filter((license) => license.contractId === contractId)).some(
+            (id) => !known.has(id),
+          ),
+        );
+        displaySuccess('Payment requested');
+        return true;
+      })();
+      return isRequested ?? false;
+    },
+    [reportRenewLicense, licenses, fetchLicenses, displaySuccess],
   );
 
   /**
-   * Sends a request to expire a specific License, optionally refreshing the License list on success.
+   * Archives a specific expired License, and refreshes the License list on success.
    */
   const expireLicense = useCallback(
     (contractId: string, meta: Metadata) =>
@@ -97,7 +115,7 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.expireLicense({ contractId, commandId }, { meta });
-        await fetchLicenses();
+        await refreshUntil(fetchLicenses, (current) => !hasLicense(current, contractId));
         displaySuccess('License archived successfully');
       })(),
     [reportExpireLicense, fetchLicenses, displaySuccess],
@@ -117,10 +135,9 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
           allocationContractId: allocationContractId,
         };
 
-        const result = await client.completeLicenseRenewal({ contractId, commandId }, request);
-        await fetchLicenses();
+        await client.completeLicenseRenewal({ contractId, commandId }, request);
+        await refreshUntil(fetchLicenses, (current) => !hasLicense(current, contractId));
         displaySuccess('License renewal completed successfully');
-        return result.data;
       })(),
     [reportCompleteRenewal, fetchLicenses, displaySuccess],
   );
@@ -134,35 +151,13 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.withdrawLicenseRenewalRequest({ contractId, commandId });
-        await fetchLicenses();
-        displaySuccess('License renewal request withdrawn successfully');
+        await refreshUntil(
+          fetchLicenses,
+          (current) => !renewalRequestIds(current).includes(contractId),
+        );
+        displaySuccess('Payment request withdrawn');
       })(),
     [reportWithdrawRenewal, fetchLicenses, displaySuccess],
-  );
-
-  /**
-   * Helper to initiate a new License renewal with fixed parameters.
-   */
-  const initiateLicenseRenewal = useCallback(
-    (contractId: string, request: LicenseRenewRequest) =>
-      reportInitiateRenewal(async () => {
-        await renewLicense(contractId, request);
-      })(),
-    [reportInitiateRenewal, renewLicense],
-  );
-
-  /**
-   * Helper to begin the License expiration process with a basic description.
-   */
-  const initiateLicenseExpiration = useCallback(
-    (contractId: string, description: string) =>
-      reportInitiateExpiration(async () => {
-        const meta = {
-          data: { description: description.trim() },
-        };
-        await expireLicense(contractId, meta);
-      })(),
-    [reportInitiateExpiration, expireLicense],
   );
 
   return (
@@ -174,8 +169,6 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         expireLicense,
         completeLicenseRenewal,
         withdrawLicenseRenewalRequest,
-        initiateLicenseRenewal,
-        initiateLicenseExpiration,
       }}
     >
       {children}
