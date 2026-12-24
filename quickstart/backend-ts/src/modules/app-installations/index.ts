@@ -77,7 +77,6 @@ export async function acceptAppInstallRequest(
     argument,
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return {
     contractId: installId,
@@ -108,7 +107,6 @@ export async function rejectAppInstallRequest(
     argument,
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return true;
 }
@@ -132,7 +130,6 @@ export async function createLicense(
     argument: { uuid: randomUUID(), params },
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
 }
 
@@ -171,7 +168,6 @@ export async function cancelAppInstall(
     argument: { actor: providerParty, meta },
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return 'canceled';
 }

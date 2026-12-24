@@ -53,10 +53,7 @@ export function readApplicationConfig(
           env.AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID?.trim() ||
           'app-provider-validator',
       },
-      testProfile:
-        env.TEST_MODE === 'on' ||
-        env.SPRING_PROFILES_ACTIVE?.split(',').some((profile) => profile.trim() === 'test') ===
-          true,
+      testProfile: env.TEST_MODE === 'on',
       allowHttp,
       publicOrigin: publicOrigin.origin,
     },

@@ -145,7 +145,6 @@ export async function completeLicenseRenewal(
     ),
     commandId: input.commandId,
     actAs: actors,
-    readAs: actors,
   }).then(
     (licenseId) => ({ kind: 'completed', licenseId }),
     (error: unknown) => {

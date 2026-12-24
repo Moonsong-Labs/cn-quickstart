@@ -2,6 +2,7 @@ import { isJsCantonError } from '@canton-network/core-ledger-client';
 import { t, ValidationError } from 'elysia';
 import type { AuthorizationFailure } from '../../auth/route-authorization.ts';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
+import { PqsContractError } from '../../integrations/pqs/contracts.ts';
 import { ScanError } from '../../integrations/scan/error.ts';
 import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { TenantRegistrationError } from '../../modules/tenants/index.ts';
@@ -27,6 +28,22 @@ export function actionAuthorizationProblem(failure: AuthorizationFailure) {
 }
 
 /**
+ * Log fields for a failed PQS read: the operation, and the driver's error code when it has one, such as
+ * an SQLSTATE or `ECONNREFUSED`. Leaves out the driver's text, which can hold query values. Empty for
+ * any other error.
+ */
+export function pqsErrorFields(error: unknown) {
+  if (!(error instanceof PqsContractError)) return {};
+  const { cause, operation } = error;
+  return {
+    pqsOperation: operation,
+    ...(cause instanceof Error &&
+      'code' in cause &&
+      typeof cause.code === 'string' && { code: cause.code }),
+  };
+}
+
+/**
  * Handles a stale PQS lookup and logs unexpected failures without publishing ledger diagnostics.
  * Logs an error message only when it is free of upstream details.
  */
@@ -49,6 +66,7 @@ export function actionError(
     ...((error instanceof TokenRegistryError || error instanceof ScanError) && {
       message: error.message,
     }),
+    ...pqsErrorFields(error),
     ...(error instanceof LedgerApiError && {
       commandId: error.commandId,
       updateId: error.updateId,
