@@ -1,27 +1,25 @@
 # TypeScript backend
 
-TypeScript backend for the CN Quickstart licensing application, running on Node.js with Elysia. Currently under development.
+The CN Quickstart licensing backend runs on Node.js with Elysia in TypeScript.
 
 The backend is organized around application features, shared HTTP infrastructure,
 and integrations with Canton Ledger API, PQS, and the Token Registry.
 
 Development uses the repository's shared TypeScript and Biome configuration.
-The existing [OpenAPI contract](../common/openapi.yaml) guides compatibility with
-the frontend during the port from Java.
+The [OpenAPI contract](../common/openapi.yaml) defines the API shared with the frontend.
 
 ## Run through Quickstart
 
-Use `BACKEND=ts` to build and start the local Compose stack.
+Build and start the Quickstart stack:
 
 ```bash
-BACKEND=ts pnpm qs start
+pnpm qs start
 ```
 
 Open the [Quickstart UI](http://app-provider.localhost:3000) or check
 [backend health through Nginx](http://app-provider.localhost:3000/api/health).
 Compose configures access to Canton, PQS, and the Token Registry from the local
-stack. See [Select the backend](../../README.md#select-the-backend) for how to
-stop this mode or switch to Java.
+stack. Stop Quickstart with `pnpm qs stop`.
 
 ## Local development
 
@@ -50,7 +48,7 @@ Set `TOKEN_REGISTRY_URL` to request license renewals. For a host process using
 the default LocalNet Scan proxy, use `http://scan.localhost:4000` and set
 `TOKEN_REGISTRY_ALLOW_HTTP=true`. Other plain HTTP endpoints need that setting too.
 
-PostgreSQL uses the Java backend's `POSTGRES_HOST`, `POSTGRES_PORT`,
+PostgreSQL uses the `POSTGRES_HOST`, `POSTGRES_PORT`,
 `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, and `POSTGRES_PASSWORD` variables.
 Host, database, username, and password are required. Port defaults to `5432`.
 `POSTGRES_POOL_MAX` defaults to `10`, and `POSTGRES_CONNECTION_TIMEOUT_MS` defaults
@@ -88,27 +86,21 @@ Quickstart defaults to `https://canton.network.global` and
 
 ## Logs
 
-The backend writes one JSON object per line to stdout. The field names are those of Canton and
-Splice, so one log viewer format reads all three.
+After startup, the backend writes one JSON object per line to stdout. While it loads, `@daml/types` also prints a few plain `Registered template` lines. The field names are those of Canton and Splice, so one log viewer format reads all three.
 
 ```json
 {"@timestamp":"2026-01-01T12:00:00.000Z","level":"INFO","logger_name":"backend.ledger","message":"License_Renew committed","trace-id":"4bf9…4736","span-id":"00f0…02b7","span-name":"POST /licenses/{id}:renew","commandId":"renew-1","updateId":"1220…","durationMs":412}
 ```
 
-Create a logger with `createLogger('<component>')` from `src/logging/logger.ts`, and pass values as
-fields instead of writing them into the message:
+Create a logger with `createLogger('<component>')` from `src/logging/logger.ts`, and pass values as fields instead of writing them into the message:
 
 ```typescript
 log.info('License renewed', { commandId, contractId });
 ```
 
-- Every line of a request has the same `trace-id`. The backend continues the caller's trace when the
-  request has a W3C `traceparent` header, and starts a new trace otherwise.
-- Every `fetch` that a request makes carries its trace, so Canton and Splice log the work under the
-  same `trace-id`. The response returns the ID in the `x-trace-id` header, and the UI shows it in
-  error messages.
-- Each request is logged once, with its method, path, status, and duration. Successful `/health`
-  checks are not logged.
+- Every line of a request has the same `trace-id`. The backend continues the caller's trace when the request has a W3C `traceparent` header, and starts a new trace otherwise.
+- Every `fetch` that a request makes carries its trace, so Canton and Splice log the work under the same `trace-id`. The response returns the ID in the `x-trace-id` header, and the UI shows it in error messages.
+- Each request is logged once, with its method, path, status, and duration. Successful `/health` checks are not logged.
 - Each ledger command is logged when it is submitted and when it commits or fails.
 - Never log credentials, query strings, or error text from an upstream service that may contain them.
 

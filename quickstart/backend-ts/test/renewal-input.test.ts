@@ -127,7 +127,7 @@ test.each(['PT3000000000000000H-180000000000000000M1S', 'PT-1H1M9223372036854775
   },
 );
 
-test('Produces microsecond timestamps and rejects years outside 0001 through 9999', () => {
+test('Produces microsecond timestamps and rejects a deadline after year 9999', () => {
   expect(renewalTimestamps(1_234n, Date.UTC(2026, 0, 1))).toEqual({
     requestedAt: '2026-01-01T00:00:00.000000Z',
     settleBefore: '2026-01-01T00:00:00.001234Z',
@@ -136,12 +136,6 @@ test('Produces microsecond timestamps and rejects years outside 0001 through 999
     requestedAt: '2026-01-01T00:00:00.456000Z',
     settleBefore: '2026-01-01T00:00:01.456000Z',
   });
-  expect(renewalTimestamps(1n, -62_135_596_800_000)).toEqual({
-    requestedAt: '0001-01-01T00:00:00.000000Z',
-    settleBefore: '0001-01-01T00:00:00.000001Z',
-  });
-  expect(renewalTimestamps(1n, -62_135_596_800_001)).toBeUndefined();
   expect(renewalTimestamps(1n, Date.UTC(9999, 0, 1))).toBeDefined();
   expect(renewalTimestamps(1_000_000n, 253_402_300_799_999)).toBeUndefined();
-  expect(renewalTimestamps(1_000_000n, Number.NaN)).toBeUndefined();
 });

@@ -80,7 +80,6 @@ test.each(['customer', 'app-provider'])(
         userId: appDependencies.ledger.ledgerUserId,
         commandId,
         actAs: [providerParty],
-        readAs: [providerParty],
         commands: [
           {
             ExerciseCommand: {
@@ -208,7 +207,6 @@ test.each([
           userId: appDependencies.ledger.ledgerUserId,
           commandId: createCommandId,
           actAs: [providerParty],
-          readAs: [providerParty],
           commands: [
             {
               ExerciseCommand: {

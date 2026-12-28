@@ -12,7 +12,7 @@ import {
   saveLogs,
 } from '../src/commands/capture.ts';
 import { runLocalnet } from '../src/commands/localnet.ts';
-import { runStart, runStop } from '../src/commands/stack.ts';
+import { runClean, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import { readProject } from '../src/lib/project.ts';
 import { scriptedIo } from './io.ts';
@@ -25,12 +25,15 @@ afterEach(() => cleaner.cleanup());
 
 /** What `docker ps` prints for a running stack, with a container of another Compose project. */
 const CONTAINERS = [
-  'quickstart c1 canton',
-  'quickstart n1 nginx',
-  'other x1 database',
-  'localnet s1 splice',
+  'quickstart c1 canton running',
+  'quickstart n1 nginx running',
+  'other x1 database running',
+  'localnet s1 splice running',
   '',
 ].join('\n');
+
+/** Docker's clock when `qs logs --open` lists the containers. */
+const DOCKER_TIME = '2026-01-01T12:00:00.000000000Z';
 
 /**
  * A checkout with a runner that answers `docker ps` with `containers`, prints one line per
@@ -47,6 +50,7 @@ async function setup(opts: { containers?: string; events?: string[]; lnav?: null
     if (cmd[0] === 'lnav') {
       return lnav === null ? { ...result, code: 127 } : { ...result, stdout: `lnav ${lnav}\n` };
     }
+    if (cmd.includes('{{.SystemTime}}')) return { ...result, stdout: `${DOCKER_TIME}\n` };
     return cmd[1] === 'ps' ? { ...result, stdout: opts.containers ?? CONTAINERS } : result;
   };
   /** Files whose follower was stopped, in order. */
@@ -123,6 +127,18 @@ describe('runCapture', () => {
     expect(await log('canton.clog')).toBe('old');
   });
 
+  test('names the containers whose log could not be copied, and fails', async () => {
+    const { context, fake, io } = await setup();
+    const background = fake.runner.background;
+    fake.runner.background = async (cmd, options) => ({
+      ...(await background(cmd, options)),
+      exited: Promise.resolve(cmd.at(-1) === 'n1' ? 1 : 0),
+    });
+    expect(await runCapture(context)).toBe(1);
+    expect(io.noted()).toContain('Could not copy the logs of nginx.');
+    expect(io.noted()).toContain('Saved 2 container logs');
+  });
+
   test('--dry-run writes nothing', async () => {
     const { context, dir, fake } = await setup();
     context.dryRun = true;
@@ -153,6 +169,13 @@ describe('automatic capture', () => {
     expect(await runStop(context)).toBe(0);
     const steps = fake.calls.map((call) => (call.cmd.includes('down') ? 'down' : call.cmd[1]));
     expect(steps.lastIndexOf('logs')).toBeLessThan(steps.indexOf('down'));
+  });
+
+  test('qs clean docker saves the logs before the console container is removed', async () => {
+    const { context, fake } = await setup();
+    expect(await runClean(context, 'docker', false)).toBe(0);
+    const steps = fake.calls.map((call) => call.cmd[1]);
+    expect(steps.lastIndexOf('logs')).toBeLessThan(steps.indexOf('rm'));
   });
 
   test.each(['stop', 'clean'] as const)(
@@ -207,6 +230,46 @@ describe('runOpenLogs', () => {
     expect(await log('nginx.log')).toBe('-f n1\n-f --since 1700000000.000000001 n1\n');
     expect(await log('canton.clog')).toBe('-f c1\n-f c2\n');
     expect(stopped.sort()).toEqual(['c1', 'c2', 'n1', 'n1', 's1']);
+  });
+
+  test('continues a container that was stopped at first without repeating its log', async () => {
+    const { context, log } = await setup({
+      containers: 'quickstart n1 nginx exited\n',
+      events: ['quickstart n1 nginx 1767268801000000000 start'],
+    });
+    expect(await runOpenLogs(context)).toBe(0);
+    expect(await log('nginx.log')).toBe(`-f n1\n-f --since ${DOCKER_TIME} n1\n`);
+  });
+
+  test('reads the events since the containers were listed, and skips those it already follows', async () => {
+    const { context, fake, log } = await setup({
+      events: ['quickstart c1 canton 1767268800000000001 start'],
+    });
+    expect(await runOpenLogs(context)).toBe(0);
+    const events = fake.calls.find((call) => call.cmd[1] === 'events');
+    expect(events?.cmd.slice(2, 4)).toEqual(['--since', DOCKER_TIME]);
+    // Events carry full IDs, and `docker ps` shortens them by default.
+    expect(fake.calls.find((call) => call.cmd[1] === 'ps')?.cmd).toContain('--no-trunc');
+    expect(await log('canton.clog')).toBe('-f c1\n');
+  });
+
+  test('stops the containers it follows when another cannot be followed', async () => {
+    const { context, fake, stopped } = await setup();
+    const background = fake.runner.background;
+    fake.runner.background = (cmd, options) =>
+      cmd.at(-1) === 'c1' ? Promise.reject(new Error('disk full')) : background(cmd, options);
+    await expect(runOpenLogs(context)).rejects.toThrow('disk full');
+    expect(stopped).toEqual(['n1', 's1']);
+  });
+
+  test('warns when Docker stops reporting containers while lnav is open', async () => {
+    const { context, fake, io } = await setup();
+    fake.runner.lines = async function* failing() {
+      yield* [];
+      throw new Error('daemon restarted');
+    };
+    expect(await runOpenLogs(context)).toBe(0);
+    expect(io.noted()).toContain('Docker stopped reporting new containers');
   });
 
   test('opens the logs of the last stack when nothing runs', async () => {

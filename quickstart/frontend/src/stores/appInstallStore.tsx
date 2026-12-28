@@ -18,6 +18,7 @@ import type {
 import type { AppInstallUnified } from '../types';
 import { generateCommandId } from '../utils/commandId';
 import { useWithErrorHandling } from '../utils/error';
+import { refreshUntil } from '../utils/refreshUntil';
 import { useToast } from './toastStore';
 
 interface AppInstallState {
@@ -25,7 +26,8 @@ interface AppInstallState {
 }
 
 interface AppInstallContextType extends AppInstallState {
-  fetchAll: () => Promise<void>;
+  /** Resolves to the requests and installations, or to `undefined` when the read failed. */
+  fetchAll: () => Promise<AppInstallUnified[] | undefined>;
   accept: (contractId: string, installMeta: Metadata, meta: Metadata) => Promise<void>;
   reject: (contractId: string, meta: Metadata) => Promise<void>;
   cancelInstall: (contractId: string, meta: Metadata) => Promise<void>;
@@ -50,6 +52,7 @@ export const AppInstallProvider = ({ children }: { children: React.ReactNode }) 
     () =>
       reportFetchAll(async () => {
         const client: Client = await api.getClient();
+        // Read the requests first, so that an accepted request shows as its installation, never as neither.
         const requestsResponse = await client.listAppInstallRequests();
         const requests: ApiAppInstallRequest[] = requestsResponse.data;
         const installsResponse = await client.listAppInstalls();
@@ -72,9 +75,21 @@ export const AppInstallProvider = ({ children }: { children: React.ReactNode }) 
           numLicensesCreated: i.numLicensesCreated || 0,
         }));
 
-        setUnifiedInstalls([...unifiedRequests, ...unifiedInstallRecords]);
+        const unified = [...unifiedRequests, ...unifiedInstallRecords];
+        setUnifiedInstalls(unified);
+        return unified;
       })(),
     [reportFetchAll],
+  );
+
+  /**
+   * Refreshes the list until it shows a command on this contract. Every command here archives its
+   * contract. Creating a license also creates the installation again, with a new contract ID.
+   */
+  const refreshUntilArchived = useCallback(
+    (contractId: string) =>
+      refreshUntil(fetchAll, (current) => !current.some((item) => item.contractId === contractId)),
+    [fetchAll],
   );
 
   const accept = useCallback(
@@ -86,10 +101,10 @@ export const AppInstallProvider = ({ children }: { children: React.ReactNode }) 
           installMeta,
           meta,
         } as AppInstallRequestAccept);
-        await fetchAll();
+        await refreshUntilArchived(contractId);
         displaySuccess(`Accepted AppInstallRequest ${contractId}`);
       })(),
-    [reportAccept, displaySuccess, fetchAll],
+    [reportAccept, displaySuccess, refreshUntilArchived],
   );
 
   const reject = useCallback(
@@ -100,10 +115,10 @@ export const AppInstallProvider = ({ children }: { children: React.ReactNode }) 
         await client.rejectAppInstallRequest({ contractId, commandId }, {
           meta,
         } as AppInstallRequestReject);
-        await fetchAll();
+        await refreshUntilArchived(contractId);
         displaySuccess(`Rejected AppInstallRequest ${contractId}`);
       })(),
-    [reportReject, displaySuccess, fetchAll],
+    [reportReject, displaySuccess, refreshUntilArchived],
   );
 
   const cancelInstall = useCallback(
@@ -112,10 +127,10 @@ export const AppInstallProvider = ({ children }: { children: React.ReactNode }) 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.cancelAppInstall({ contractId, commandId }, { meta } as AppInstallCancel);
-        await fetchAll();
+        await refreshUntilArchived(contractId);
         displaySuccess(`Canceled AppInstall ${contractId}`);
       })(),
-    [reportCancel, displaySuccess, fetchAll],
+    [reportCancel, displaySuccess, refreshUntilArchived],
   );
 
   const createLicense = useCallback(
@@ -125,11 +140,11 @@ export const AppInstallProvider = ({ children }: { children: React.ReactNode }) 
         const body: AppInstallCreateLicenseRequest = { params: { meta } };
         const commandId = generateCommandId();
         const response = await client.createLicense({ contractId, commandId }, body);
-        await fetchAll();
+        await refreshUntilArchived(contractId);
         displaySuccess(`Created License: ${response.data?.licenseId}`);
         return response.data;
       })(),
-    [reportCreateLicense, displaySuccess, fetchAll],
+    [reportCreateLicense, displaySuccess, refreshUntilArchived],
   );
 
   return (

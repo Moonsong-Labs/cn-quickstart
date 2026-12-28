@@ -1,6 +1,6 @@
 # Featured App Rewards
 
-The Canton Network pays apps in Canton Coin (CC) for the traffic they bring. Quickstart has this on by default, and its Daml and backend contain no code for it. It uses Traffic-Based App Rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)).
+The Canton Network pays apps in Canton Coin (CC) for the traffic they bring. Quickstart enables this by default. The network calculates rewards from licensing traffic, and the backend displays them. It uses Traffic-Based App Rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)).
 
 ## What makes it work
 
@@ -39,7 +39,7 @@ In the licensing workflow:
 
 Start Quickstart and wait about 5 minutes. A new network pays nothing for its first three rounds (0, 1 and 2).
 
-Log in to the app as `app-provider` and open **Rewards**. The page needs the TypeScript backend (`BACKEND=ts`). It shows:
+Log in to the app as `app-provider` and open **Rewards**. The page shows:
 
 - whether the App Provider is featured, and how long a round lasts;
 - each licensing transaction of the last 30 minutes that the backend recognizes (the Quickstart licensing choices), with the App Provider's part in it (submitted, confirmed or observed) and the traffic it counted;

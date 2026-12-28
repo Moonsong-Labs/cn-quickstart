@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import type { AppInstallUnified } from '../types';
-
-/** A party's role in the licensing flow. The App Provider's users are admins. */
-export type Role = 'provider' | 'user';
+import type { Role } from './role';
 
 /** An action a viewer can take on an installation item. */
 export type InstallAction = 'accept' | 'reject' | 'cancel' | 'createLicense';

@@ -218,7 +218,6 @@ test('completes a renewal using the reversed receipt allocation, both factories 
       commands: expect.objectContaining({
         commandId,
         actAs: [provider],
-        readAs: [provider],
         disclosedContracts: [disclosure('shared-disclosure'), disclosure('settlement-disclosure')],
         commands: [
           {

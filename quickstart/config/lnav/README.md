@@ -1,14 +1,12 @@
 # lnav setup
 
-Formats, views and scripts that let [lnav](https://lnav.org) read the logs of the whole stack.
-`pnpm qs logs --open` uses this directory. To open the files yourself, run this from `quickstart/`:
+Formats, views and scripts that let [lnav](https://lnav.org) read the logs of the whole stack. `pnpm qs logs --open` uses this directory. To open the files yourself, run this from `quickstart/`:
 
 ```bash
 TZ=UTC lnav -I config/lnav -c '|qs-view' logs
 ```
 
-`TZ=UTC` is needed because Keycloak, nginx and PostgreSQL log UTC times without saying so. Without it,
-lnav sorts their lines hours away from the Canton lines. lnav must be 0.13.0 or later.
+`TZ=UTC` is needed because Keycloak, nginx and PostgreSQL log UTC times without saying so. Without it, lnav sorts their lines hours away from the Canton lines. lnav must be 0.13.0 or later.
 
 | File | Purpose |
 | --- | --- |
@@ -22,8 +20,4 @@ All of them are in `formats/quickstart/`.
 
 ## Update the Canton format
 
-`canton-json.lnav.json` is an unmodified copy of
-[`canton/canton-json.lnav.json`](https://github.com/canton-network/splice/blob/c73201833f52b48d72a4e5daa8250818755f6dea/canton/canton-json.lnav.json)
-from Splice, which is licensed under Apache-2.0. The LocalNet files that Quickstart fetches do not
-include it. When you change the commit in `links.csv`, copy the file from the new commit and update
-the link above. Put Quickstart's own changes in `quickstart-fields.lnav.json`.
+`canton-json.lnav.json` is an unmodified copy of [`canton/canton-json.lnav.json`](https://github.com/canton-network/splice/blob/c73201833f52b48d72a4e5daa8250818755f6dea/canton/canton-json.lnav.json) from Splice, which is licensed under Apache-2.0. The LocalNet files that Quickstart fetches do not include it. When you change the commit in `links.csv`, copy the file from the new commit and update the link above. Put Quickstart's own changes in `quickstart-fields.lnav.json`.
