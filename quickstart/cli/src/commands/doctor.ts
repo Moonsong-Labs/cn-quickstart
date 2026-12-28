@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import {
@@ -16,7 +16,7 @@ import {
 import { dpmExecutable } from '../lib/dpm.ts';
 import { type Captured, PROBE_TIMEOUT_MS } from '../lib/exec.ts';
 import { isMissing } from '../lib/fs.ts';
-import { localnetPinProblem } from '../lib/localnet.ts';
+import { spliceTagProblem } from '../lib/localnet.ts';
 import { resolveProjectRoot } from '../lib/paths.ts';
 import { type Project, readProject } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
@@ -152,29 +152,23 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
 
 /**
  * Where LocalNet comes from. An explicit `LOCALNET_DIR` passes and is shown as is.
- * Otherwise the `localnet` row of `links.csv` must be fetchable; a bad or missing row is a
- * required failure, because `qs start` cannot fetch LocalNet. A valid pin shows its commit
- * and whether the cache already holds it. Nothing is fetched.
+ * Otherwise `SPLICE_VERSION` must name a Splice tag. Any other value is a required failure,
+ * because `qs start` cannot fetch LocalNet. A valid tag shows whether the cache already holds it.
+ * Nothing is fetched.
  */
 function localnetCheck(project: Project): Check {
   if (project.settings.localnetDirExplicit) {
     return { kind: 'ok', name: 'LocalNet', detail: `LOCALNET_DIR ${project.settings.localnetDir}` };
   }
-  const problem = localnetPinProblem(project.dir);
+  const problem = spliceTagProblem(project.settings.splice);
   if (problem !== null) {
-    return {
-      kind: 'bad',
-      name: 'LocalNet',
-      detail: `${problem} Fix the localnet row in links.csv, or set LOCALNET_DIR`,
-    };
+    return { kind: 'bad', name: 'LocalNet', detail: `${problem} Fix it, or set LOCALNET_DIR` };
   }
-  /** Pinned commit, which is the cache directory's name. */
-  const sha = basename(project.settings.localnetDir).slice(0, 12);
   const cached = existsSync(project.settings.localnetDir);
   return {
     kind: 'ok',
     name: 'LocalNet',
-    detail: `${sha} ${cached ? 'cached' : 'fetched on the next start'}`,
+    detail: `${project.settings.splice} ${cached ? 'cached' : 'fetched on the next start'}`,
   };
 }
 

@@ -231,7 +231,7 @@ export async function composeFetched(
  * For `down`, `ps` and `logs`. Uses the full file list when the LocalNet directory exists,
  * even if its patches are out of date. Otherwise runs `docker compose -p <name> <args>` with
  * no files, which Compose resolves from the containers' project labels. That works offline
- * and after the pinned commit changes.
+ * and after `SPLICE_VERSION` changes.
  */
 export async function composeExisting(
   ctx: CommandContext,

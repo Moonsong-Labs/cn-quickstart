@@ -9,12 +9,7 @@ import type { CommandContext } from '../src/lib/context.ts';
 import { dpmExecutable } from '../src/lib/dpm.ts';
 import { type Runner, realRunner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import {
-  projectCleaner,
-  TEST_LOCALNET_REPO,
-  TEST_LOCALNET_SHA,
-  tempProject,
-} from './project-fixture.ts';
+import { projectCleaner, TEST_SPLICE_VERSION, tempProject } from './project-fixture.ts';
 import { type Call, fakeRunner } from './runner.ts';
 
 const cleaner = projectCleaner();
@@ -83,10 +78,10 @@ describe('runDoctor', () => {
     expect(noted()).toContain('✓ dpm CLI');
     expect(noted()).toContain('1.0.21');
     expect(noted()).not.toContain('pinned');
-    expect(noted()).toContain(`✓ LocalNet      ${TEST_LOCALNET_SHA.slice(0, 12)} cached`);
+    expect(noted()).toContain(`✓ LocalNet      ${TEST_SPLICE_VERSION} cached`);
   });
 
-  test('fails with the reason and keeps checking when the localnet row in links.csv is invalid', async () => {
+  test('fails with the reason and keeps checking when SPLICE_VERSION is not a Splice tag', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
@@ -96,20 +91,19 @@ describe('runDoctor', () => {
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
     ]);
-    /** Short commit, which git cannot fetch. */
-    await writeFile(
-      join(context.project ?? '', 'links.csv'),
-      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
-    );
+    /** A path, not a tag: its cache folder would be outside `.cache`. */
+    context.env = { SPLICE_VERSION: '0.10.2/../..' };
     expect(await runDoctor(context)).toBe(1);
-    expect(noted()).toContain("✗ LocalNet      Vendor commit 'e214318' is not a full hex sha.");
+    expect(noted()).toContain(
+      "✗ LocalNet      SPLICE_VERSION '0.10.2/../..' is not a Splice release tag.",
+    );
     expect(noted()).toContain('set LOCALNET_DIR');
+    expect(noted()).toContain('✓ dpm CLI');
   });
 
-  test('accepts an explicit LOCALNET_DIR whatever links.csv says', async () => {
+  test('accepts an explicit LOCALNET_DIR whatever SPLICE_VERSION says', async () => {
     const { context, noted } = await ctx([{ code: 0 }]);
-    await writeFile(join(context.project ?? '', 'links.csv'), 'not,a,valid\n');
-    context.env = { LOCALNET_DIR: '/offline/localnet' };
+    context.env = { LOCALNET_DIR: '/offline/localnet', SPLICE_VERSION: '0.10.2/../..' };
     await runDoctor(context);
     expect(noted()).toContain('✓ LocalNet      LOCALNET_DIR /offline/localnet');
   });

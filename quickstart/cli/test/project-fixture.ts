@@ -17,15 +17,17 @@ export function projectCleaner(): { dirs: string[]; cleanup(): Promise<void> } {
   };
 }
 
-/** Pinned LocalNet commit SHA written into temp checkouts' `links.csv`. */
-export const TEST_LOCALNET_SHA = 'e214318836feb7cee420dee33e85c7a6abbc7c04';
+/** `SPLICE_VERSION` written into temp checkouts' `.env`. */
+export const TEST_SPLICE_VERSION = '0.10.2';
 
-/** HTTPS remote written into temp checkouts' `links.csv`. */
-export const TEST_LOCALNET_REPO = 'https://github.com/canton-network/splice.git';
+/** LocalNet cache folder of `TEST_SPLICE_VERSION` in the checkout at `dir`. */
+export function localnetCache(dir: string): string {
+  return join(dir, '.cache', `splice-${TEST_SPLICE_VERSION}`, 'localnet');
+}
 
 /**
- * Create a throwaway quickstart checkout with `.env`, `links.csv`, `docker/modules`,
- * a pre-populated LocalNet cache directory, and a Daml manifest.
+ * Create a throwaway quickstart checkout with `.env`, `docker/modules`,
+ * a pre-populated LocalNet cache folder, and a Daml manifest.
  * `envLocal` is written as `.env.local` when given. The Daml manifest exists so `dpmBuild` can read it.
  * When `nested` is true, the checkout is `repo/quickstart` under the temp root, so a path two
  * directories above it (the sibling Splice checkout) stays inside that root.
@@ -39,12 +41,11 @@ export async function tempProject(
   const root = join(tmpdir(), `qs-project-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const dir = nested ? join(root, 'repo', 'quickstart') : join(root, 'quickstart');
   await mkdir(join(dir, 'docker', 'modules'), { recursive: true });
-  await mkdir(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true });
+  await mkdir(localnetCache(dir), { recursive: true });
   await mkdir(join(dir, 'daml', 'licensing'), { recursive: true });
-  await writeFile(join(dir, '.env'), 'SPLICE_VERSION=0.10.2\nDOCKER_NETWORK=quickstart\n');
   await writeFile(
-    join(dir, 'links.csv'),
-    `#REPO,COMMIT_SHA,SOURCE_PATH,DEST_PATH\n${TEST_LOCALNET_REPO},${TEST_LOCALNET_SHA},cluster/compose/localnet,.cache\n`,
+    join(dir, '.env'),
+    `SPLICE_VERSION=${TEST_SPLICE_VERSION}\nDOCKER_NETWORK=quickstart\n`,
   );
   await writeFile(join(dir, 'daml', 'licensing', 'daml.yaml'), 'sdk-version: 3.7.1\n');
   if (envLocal !== undefined) await writeFile(join(dir, '.env.local'), envLocal);
