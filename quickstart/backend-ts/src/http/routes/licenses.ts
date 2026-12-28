@@ -17,6 +17,7 @@ import {
   actionProblem,
   commandOutcomeProblem,
   errorResponse,
+  pqsErrorFields,
   problemResponse,
 } from '../plugins/errors.ts';
 import { requireAdmin } from '../require-admin.ts';
@@ -186,10 +187,10 @@ export function licenseRoutes(
           if (caller.kind !== 'party') return actionProblem(401, 'Unauthorized');
           return Response.json(await listLicenses(pqs, caller.party));
         } catch (error) {
-          console.error(
-            'Listing licenses failed',
-            error instanceof Error ? error.name : 'unknown error',
-          );
+          console.error('Listing licenses failed', {
+            errorName: error instanceof Error ? error.name : 'unknown error',
+            ...pqsErrorFields(error),
+          });
           return actionProblem(500, 'Internal Server Error');
         }
       },

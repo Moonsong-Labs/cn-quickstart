@@ -64,7 +64,6 @@ function spliceTagMessage(version: string): string {
  * `SPLICE_VERSION` in `.env` is written with no prompt, and a Splice bump updates the localnet
  * commit in `links.csv`. The SDK version from that Splice release's `daml.yaml` is fetched and
  * printed, and `rewriteManifests` writes it only after a yes.
- * `DAML_RUNTIME_VERSION` is left as it is, because it is the ledger API proto version.
  * `--dry-run` fetches, prints the pins that differ without asking, and writes nothing.
  * An existing tag without `--force`, and a missing sibling checkout for `--copy`, are refused
  * before any of those writes.
@@ -103,9 +102,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
     await rewriteLocalnetPin(ctx, project.dir, localnetRow.sha, nextLocalnetSha);
   }
   await rewriteSpliceVersion(ctx, project.dir, published.version);
-  /** Proto pin. Reported so a person can decide whether it should move too. */
-  const runtime = project.fileEnv.get('DAML_RUNTIME_VERSION');
-  if (runtime !== undefined) ctx.io.note(`DAML_RUNTIME_VERSION stays ${runtime}\n`);
   if (options.copy) {
     /** Copy status. The sibling was checked above, before the manifests were written. */
     const copied = await copyFromSplice(ctx, project.dir);

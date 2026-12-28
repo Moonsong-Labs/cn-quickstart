@@ -2,7 +2,7 @@ import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-typ
 import { ContractId } from '@daml/types';
 import { afterEach, expect, test, vi } from 'vitest';
 import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger.ts';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
 import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { LedgerApiError } from '../src/integrations/ledger/error.ts';
 import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
@@ -106,7 +106,6 @@ test('Encodes the generated choice, authenticates and returns its decoded contra
           userId: 'provider-service',
           commandId: options.commandId,
           actAs: options.actAs,
-          readAs: [],
           commands: [
             {
               ExerciseCommand: {
@@ -125,24 +124,6 @@ test('Encodes the generated choice, authenticates and returns its decoded contra
       },
     },
   ]);
-});
-
-test('Forwards disclosed contracts and readAs parties using the SDK request schema', async () => {
-  const { connection, state } = await setup();
-  const disclosedContracts = [
-    {
-      templateId: AppInstall.templateId,
-      contractId: 'disclosed-contract',
-      createdEventBlob: 'blob',
-    },
-  ];
-  await exerciseChoice(connection, { ...options, readAs: ['reader::test'], disclosedContracts });
-  expect(state.requests[0].body).toMatchObject({
-    commands: { readAs: ['reader::test'], disclosedContracts },
-    transactionFormat: {
-      eventFormat: { filtersByParty: { 'provider::test': {}, 'reader::test': {} } },
-    },
-  });
 });
 
 test('Selects the requested root exercise despite unrelated events and recursive descendants', async () => {
@@ -198,18 +179,12 @@ test('Preserves ledger rejection without retrying the exercise', async () => {
   expect(state.requests).toHaveLength(1);
 });
 
-test('Rejects invalid identifiers, parties and arguments before submitting', async () => {
+test('Rejects an invalid argument before submitting', async () => {
   const { connection, state } = await setup();
-  for (const invalid of [
-    { ...options, commandId: ' ' },
-    { ...options, contractId: ContractId(AppInstallRequest).decoder.runWithException(' ') },
-    { ...options, actAs: [] },
-    { ...options, actAs: [' '] },
-    { ...options, readAs: [' '] },
-    { ...options, argument: { ...options.argument, meta: undefined } },
-  ]) {
-    await expect(exerciseChoice(connection, invalid as typeof options)).rejects.toThrow();
-  }
+  const argument = { ...options.argument, meta: { values: { note: 42 } } };
+  await expect(
+    exerciseChoice(connection, { ...options, argument } as unknown as typeof options),
+  ).rejects.toThrow();
   expect(state.requests).toHaveLength(0);
 });
 

@@ -56,7 +56,7 @@ For testing multiple users, use separate browsers or one browser in standard mod
 
 **Where can I install CN App Quickstart dependencies?**
 
-Install them on the host: Docker with Docker Compose, Node.js with pnpm, a JDK 21, and dpm.
+Install them on the host: Docker with Docker Compose, Node.js with pnpm, and dpm. Install a JDK 21 for Daml tests and host Daml JS/TS binding generation.
 The `Setup section of the repository README <https://github.com/digital-asset/cn-quickstart#setup>`__ lists the versions and install commands.
 From the repository root or ``quickstart/``, ``pnpm qs doctor`` reports a missing or mismatched tool.
 
@@ -68,13 +68,6 @@ If your organization operates behind a web proxy then JVM may not have automatic
 In these instances, JVM must be instructed to trust the certificate.
 Request your corporate CA from your organization’s tech administrator and import it into the trust store of the JDK on your ``PATH``.
 
-**Should I build with qs or gradle?**
-
-The gradle daemon has been disabled to prevent parallel processing of transcodegen.
-
-Gradle tasks had been known to create order and concurrency issues which caused files to get cleaned too early.
-Always prefer to use the ``pnpm qs`` commands.
-
 **What Daml SDK version should I use?**
 
 Please refer to the `MainNet <https://docs.dev.sync.global/app_dev/overview/version_information.html>`__ 
@@ -84,28 +77,6 @@ Splice documentation for guidance regarding version information.
 **How do I obtain Splice contract DAR files?**
 
 All Splice DARs are available in the `Splice repository <https://github.com/hyperledger-labs/splice/tree/main/daml/dars>`__.
-
-**What version of the Java SDK does the CN Quickstart use?**
-
-The CN App Quickstart uses Java SDK version ``Eclipse Temurin JDK version 21``.
-The Java SDK runs within the Docker container.
-
-This information is specified in ``quickstart/compose.yaml`` and ``.env``, respectively.
-
-``quickstart/compose.yaml``
-
-::
-
-   services:
-   backend-service:
-      image: "eclipse-temurin:${JAVA_VERSION}"
-
-``.env``
-
-::
-
-   JAVA_VERSION=21-jdk
-
 
 **How do I resolve Docker containers that fail unexpectedly?**
 
@@ -192,23 +163,8 @@ Persistent storage is in our roadmap, but has not been implemented yet.
 
 **How can I resolve a backend build failure?**
 
-Build failures may occur if the Daml SDK is not installed, corrupted, or if ``.env`` is misconfigured.
-If you see errors on ``pnpm qs build`` such as:
-
-::
-
-   > Task :backend:extractProto FAILED
-
-   FAILURE: Build failed with an exception.
-
-   * What went wrong:
-   Execution failed for task ':backend:extractProto'.
-   > Could not resolve all files for configuration ':backend:protobuf'.
-      > Could not find com.daml:ledger-api-proto:.
-      Required by:
-            project :backend
-
-Then verify that the ``.env`` file contains an accurate daml SDK value in ``DAML_RUNTIME_VERSION=``.
+Run ``pnpm qs doctor`` to check Docker, Compose and the Daml SDK.
+Check the build output and the SDK version pinned in ``quickstart/daml/licensing/daml.yaml``.
 
 **Infrastructure & environment**
 --------------------------------
@@ -414,8 +370,6 @@ Run ``pnpm qs --help`` to list the commands, and ``pnpm qs <command> --help`` fo
 +----------------------------------+------------------------------------------------+
 | ``pnpm qs clean shell``          | Stop and remove the Daml Shell container.      |
 +----------------------------------+------------------------------------------------+
-
-To generate the ``NOTICES.txt`` file, run ``./gradlew generateNotices`` from the ``quickstart`` directory.
 
 **UI Opening Commands**
 -----------------------
