@@ -9,9 +9,6 @@ import { isMissing } from './fs.ts';
 import { localnetCacheDir } from './localnet.ts';
 import { resolveProjectRoot } from './paths.ts';
 
-/** Backend selected for the Quickstart application. */
-export type Backend = 'java' | 'ts';
-
 /**
  * Values that change the Compose files, profiles, and a few commands.
  * A decision flag is true only for its exact literal, such as `on` or `true`.
@@ -19,8 +16,6 @@ export type Backend = 'java' | 'ts';
 export type Settings = {
   /** Overrides the local Compose env file for isolated runs. Defaults to .env.local. */
   localEnvFile?: string;
-  /** `BACKEND` from the shell or env files. Defaults to TypeScript. */
-  backend: Backend;
   /** `oauth2` adds Keycloak. Any other value, including unset, leaves it out. */
   authMode: 'oauth2' | 'shared-secret' | undefined;
   /** Party hint from the files or the environment. Empty when setup has not been run. */
@@ -28,8 +23,6 @@ export type Settings = {
   testMode: 'on' | 'off' | undefined;
   /** True unless the resolved value is present and is not the string `true`. The default is on. */
   resourceConstraints: boolean;
-  /** True only when the resolved value is `true`. The default is off. */
-  debug: boolean;
   /** True only when `PQS_APP_USER_PROFILE` is `on`. */
   pqsAppUser: boolean;
   /** True only when `PQS_SV_PROFILE` is `on`. */
@@ -210,11 +203,6 @@ export function readProject(
     if (raw === undefined || raw.length === 0) return raw;
     return lookup(key);
   };
-  const backend = firstNonEmpty(pick('BACKEND')) ?? 'ts';
-  if (backend !== 'java' && backend !== 'ts') {
-    throw new Error('BACKEND must be java or ts.');
-  }
-
   const modulesDir = resolve(dir, firstNonEmpty(pick('MODULES_DIR')) ?? join('docker', 'modules'));
   const explicitLocalnet = firstNonEmpty(pick('LOCALNET_DIR'));
   const localnetDirExplicit = explicitLocalnet !== undefined;
@@ -232,12 +220,10 @@ export function readProject(
     hasEnvLocal: localText !== null,
     settings: {
       localEnvFile,
-      backend,
       authMode: authRaw === 'oauth2' || authRaw === 'shared-secret' ? authRaw : undefined,
       partyHint: firstNonEmpty(pick('PARTY_HINT')),
       testMode: testRaw === 'on' || testRaw === 'off' ? testRaw : undefined,
       resourceConstraints: (constraintsRaw ?? 'true') === 'true',
-      debug: pick('DEBUG_ENABLED') === 'true',
       pqsAppUser: pick('PQS_APP_USER_PROFILE') === 'on',
       pqsSv: pick('PQS_SV_PROFILE') === 'on',
       splice: firstNonEmpty(pick('SPLICE_VERSION')) ?? '',

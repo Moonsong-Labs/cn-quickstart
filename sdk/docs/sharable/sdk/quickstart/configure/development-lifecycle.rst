@@ -13,7 +13,7 @@ Development lifecycle
 
    `Development phase <#development-phase>`__
 
-   `Gradle settings <#gradle-settings>`__
+   `Build configuration <#build-configuration>`__
 
    `Environment variables <#environment-variables>`__
 
@@ -62,7 +62,7 @@ Experimentation phase
 (1-2 weeks)
 
 In this phase, you’ll reinforce your understanding of the CN Quickstart by experimenting with the configurations, 
-exploring the Ledger and CN app APIs, and modify the Daml code, Java client, and ``qs`` CLI to test integration patterns.
+exploring the Ledger and CN app APIs, and modify the Daml code, TypeScript backend, and ``qs`` CLI to test integration patterns.
 
 At this phase, you may want to establish upstream tracking to selectively incorporate changes.
 
@@ -98,7 +98,7 @@ to learn from the CN Quickstart while building their own application.
 
    ├── quickstart/    # Original code
    │ ├── daml/        # Original Daml code
-   │ ├── backend/     # Original backend service
+   │ ├── backend-ts/  # Original backend service
    │ └── frontend/    # Original frontend
    │
    └── myapp/         # Your application code
@@ -107,38 +107,17 @@ to learn from the CN Quickstart while building their own application.
      └── frontend/    # Your frontend code
 
 Developers may generate new Daml packages, new client code in languages
-other than Java or TypeScript, UI elements, CI/CD integration, and unit
+in other languages, UI elements, CI/CD integration, and unit
 tests.
 
-Gradle settings
-~~~~~~~~~~~~~~~
+Build configuration
+~~~~~~~~~~~~~~~~~~~
 
-When you develop parallel directories, remember to update your build
-configuration to include both structures.
-
-::
-
-   // In settings.gradle.kts
-   include("quickstart:daml")
-   include("quickstart:backend")
-   include("quickstart:frontend")
-   include("myapp:daml")
-   include("myapp:backend")
-   include("myapp:frontend")
-
-Maintain separate build files for application components.
-
-::
-
-   // In myapp/backend/build.gradle.kts
-   dependencies {
-   // Reference CN Quickstart components if needed
-   implementation(project(":quickstart:daml"))
-
-   // Your specific dependencies
-   implementation("your.dependency:library:1.0.0")
-
-   }
+Keep your application's build configuration alongside its source. Daml packages
+can be built with dpm using a ``multi-package.yaml`` file. TypeScript projects
+can use pnpm workspaces and their own ``package.json`` scripts. Use
+``quickstart/backend-ts/package.json`` as an example of generating bindings
+before building the backend.
 
 Environment variables
 ~~~~~~~~~~~~~~~~~~~~~
@@ -217,7 +196,7 @@ of the CN Quickstart. At this point, the CN Quickstart is no longer helpful and 
 developer is advised to cut ties with the sample application.
 
 To remove dependence on the CN Quickstart, delete the example application
-directories, adjust gradle files, change the environment variable files,
+directories, adjust build configuration, change the environment variable files,
 and remove the upstream connection in git.
 
 The developer’s source code repository is disconnected from the CN Quickstart
@@ -235,7 +214,7 @@ historical development record.
 
    # Update build files to remove CN Quickstart references
 
-   # Edit settings.gradle.kts, build.gradle.kts, etc.
+   # Update workspace and Daml package configuration as needed.
 
 Ongoing updates
 ---------------
