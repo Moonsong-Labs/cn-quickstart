@@ -1,6 +1,6 @@
 # Featured App Rewards
 
-The Canton Network pays apps in Canton Coin (CC) for the traffic they bring. Quickstart has this on by default, and its Daml and backend contain no code for it. It uses Traffic-Based App Rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)).
+The Canton Network pays apps in Canton Coin (CC) for the traffic they bring. Quickstart enables this by default. The network calculates rewards from licensing traffic, and the backend displays them. It uses Traffic-Based App Rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)).
 
 ## What makes it work
 
