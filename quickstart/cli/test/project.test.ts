@@ -18,10 +18,10 @@ function braced(name: string): string {
 afterEach(() => cleaner.cleanup());
 
 describe('readProject', () => {
-  test('defaults to Java when BACKEND is unset or empty', async () => {
+  test('defaults to TypeScript when BACKEND is unset or empty', async () => {
     const dir = await tempProject(cleaner.dirs);
-    expect(readProject(dir, {}).settings.backend).toBe('java');
-    expect(readProject(dir, { BACKEND: '' }).settings.backend).toBe('java');
+    expect(readProject(dir, {}).settings.backend).toBe('ts');
+    expect(readProject(dir, { BACKEND: '' }).settings.backend).toBe('ts');
   });
 
   test('resolves BACKEND from the env files and accepts an explicit shell override', async () => {
@@ -33,6 +33,7 @@ describe('readProject', () => {
     expect(readProject(dir, { BACKEND: 'java' }).settings.backend).toBe('java');
 
     await writeFile(join(dir, '.env.local'), 'BACKEND=java\n');
+    expect(readProject(dir, {}).settings.backend).toBe('java');
     expect(readProject(dir, { BACKEND: 'ts' }).settings.backend).toBe('ts');
   });
 

@@ -132,7 +132,7 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
 
 /** Print which backend this command builds and starts, and the setting that chose it. */
 function noteBackend(ctx: CommandContext, project: Project): void {
-  /** Selected backend. Java unless `BACKEND` says otherwise. */
+  /** Selected backend. TypeScript unless `BACKEND` says otherwise. */
   const backend = project.settings.backend;
   ctx.io.note(`${aside(`Backend    ${BACKEND_NAMES[backend]} (BACKEND=${backend})`)}\n`);
 }

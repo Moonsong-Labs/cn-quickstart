@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import type { License } from '../openapi';
 import type { AppInstallUnified } from '../types';
 
 /**
@@ -22,4 +23,15 @@ export function selectedItem(
     ) ??
     items[0]
   );
+}
+
+/**
+ * The license to show in the detail panel: the one the viewer picked while it exists, then the first.
+ * A renewal gives the license a new contract ID, so the selection follows its `uuid`.
+ */
+export function selectedLicense(
+  licenses: readonly License[],
+  pickedUuid: string | null,
+): License | undefined {
+  return licenses.find((license) => license.uuid === pickedUuid) ?? licenses[0];
 }

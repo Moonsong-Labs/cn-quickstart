@@ -373,7 +373,7 @@ Iterative development
     :name: cf-docs-snippet-cn-quickstart-project-structure-iterative-development-commands-start
 
     pnpm qs build daml      # Rebuild Daml contracts
-    pnpm qs build backend   # Rebuild Java services
+    pnpm qs build backend   # Rebuild the backend
     pnpm qs build frontend  # Rebuild React app
     pnpm qs restart         # Restart services with new code
 

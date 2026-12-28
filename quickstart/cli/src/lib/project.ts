@@ -19,7 +19,7 @@ export type Backend = 'java' | 'ts';
 export type Settings = {
   /** Overrides the local Compose env file for isolated runs. Defaults to .env.local. */
   localEnvFile?: string;
-  /** `BACKEND` from the shell or env files. Defaults to Java. */
+  /** `BACKEND` from the shell or env files. Defaults to TypeScript. */
   backend: Backend;
   /** `oauth2` adds Keycloak. Any other value, including unset, leaves it out. */
   authMode: 'oauth2' | 'shared-secret' | undefined;
@@ -210,7 +210,7 @@ export function readProject(
     if (raw === undefined || raw.length === 0) return raw;
     return lookup(key);
   };
-  const backend = firstNonEmpty(pick('BACKEND')) ?? 'java';
+  const backend = firstNonEmpty(pick('BACKEND')) ?? 'ts';
   if (backend !== 'java' && backend !== 'ts') {
     throw new Error('BACKEND must be java or ts.');
   }

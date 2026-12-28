@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# The Java backend. The CLI adds this file when BACKEND is java (the default);
+# The Java backend. The CLI adds this file when BACKEND is explicitly set to java;
 # compose.ts.yaml defines the same service for the TypeScript backend.
 services:
   backend-service:
