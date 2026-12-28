@@ -30,7 +30,6 @@ services:
     image: ${PQS_IMAGE}:${PQS_VERSION}
     container_name: pqs-app-provider
     env_file:
-      - ${LOCALNET_ENV_DIR}/common.env
       - ${MODULES_DIR}/pqs/env/pqs.env
       - *app-provider-pqs-onboarding-env
       - *app-provider-pqs-env
@@ -53,7 +52,6 @@ services:
     image: ${PQS_IMAGE}:${PQS_VERSION}
     container_name: pqs-app-user
     env_file:
-      - ${LOCALNET_ENV_DIR}/common.env
       - ${MODULES_DIR}/pqs/env/pqs.env
       - *app-user-pqs-onboarding-env
       - *app-user-pqs-env
@@ -76,7 +74,6 @@ services:
     image: ${PQS_IMAGE}:${PQS_VERSION}
     container_name: pqs-sv
     env_file:
-      - ${LOCALNET_ENV_DIR}/common.env
       - ${MODULES_DIR}/pqs/env/pqs.env
       - *sv-pqs-env
     volumes:
