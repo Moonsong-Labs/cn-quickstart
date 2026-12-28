@@ -3,7 +3,6 @@
 
 import {
   array,
-  boolean,
   constant,
   type Decoder,
   dict,
@@ -12,13 +11,12 @@ import {
   oneOf,
   optional,
   string,
-  succeed,
   unknownJson,
 } from '@mojotech/json-type-validation';
 import { readServiceUrl } from '../../config/service-url.ts';
 import { ScanError } from './error.ts';
 
-/** The most events Scan returns in one page. */
+/** How many events the client asks for in one page. */
 const PAGE_SIZE = 500;
 
 /**
@@ -97,16 +95,14 @@ const scanEvent = object({
       ...position,
       update_id: string(),
       submitting_parties: array(string()),
-      transaction_views: maybe(
-        object({
-          views: array(
-            object({
-              informees: array(string()),
-              confirming_parties: array(object({ parties: array(string()) })),
-            }),
-          ),
-        }),
-      ),
+      transaction_views: object({
+        views: array(
+          object({
+            informees: array(string()),
+            confirming_parties: array(object({ parties: array(string()) })),
+          }),
+        ),
+      }),
     }),
   ),
   traffic_summary: maybe(object({ total_traffic_cost: integer })),
@@ -127,9 +123,7 @@ const roundContract = object({
  */
 const amuletConfig = object({
   tickDuration: object({ microseconds: integer }),
-  rewardConfig: maybe(
-    oneOf<{ mintingVersion?: string }>(object({ mintingVersion: string() }), succeed({})),
-  ),
+  rewardConfig: maybe(object({ mintingVersion: string() })),
 });
 
 /** The DSO's `AmuletRules` configuration schedule: the first value, and later ones from the time they start. */
@@ -244,15 +238,10 @@ export function createScanClient(
       /** Pre-window pages that jumped a migration's cursor to `since`. */
       let hops = 0;
       while (pages < maxPages) {
-        const result = await request(
-          'v0/events',
-          object({
-            events: array(scanEvent),
-            /** Accepts the flag Scan may send and ignores it. */
-            has_more: optional(boolean()),
-          }),
-          { page_size: PAGE_SIZE, after },
-        );
+        const result = await request('v0/events', object({ events: array(scanEvent) }), {
+          page_size: PAGE_SIZE,
+          after,
+        });
         events.push(
           ...result.events.filter((event) => {
             /** The event's record time. An event without a position is kept. */

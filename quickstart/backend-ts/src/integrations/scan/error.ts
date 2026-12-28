@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: 0BSD
 
 /**
- * A failed or unconfigured Scan. The message is written to the log, so it must not contain response
- * bodies or other upstream details. Those belong in the cause.
+ * A failed Scan. The message is written to the log, so it must not contain response bodies or other
+ * upstream details. Those belong in the cause.
  */
 export class ScanError extends Error {
   /** Sets the name that the log reports. */

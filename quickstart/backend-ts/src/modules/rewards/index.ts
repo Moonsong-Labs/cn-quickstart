@@ -112,19 +112,10 @@ export function providerRole(
   provider: string,
 ): RewardRole {
   if (verdict.submitting_parties.includes(provider)) return 'submitted';
-  const confirms = (verdict.transaction_views?.views ?? []).some((view) =>
+  const confirms = verdict.transaction_views.views.some((view) =>
     view.confirming_parties.some((group) => group.parties.includes(provider)),
   );
   return confirms ? 'confirmed' : 'observed';
-}
-
-/** True when the App Provider saw the transaction, so its own ledger can name it. */
-export function providerSaw(event: ScanEvent, provider: string): boolean {
-  return (
-    (event.verdict?.transaction_views?.views ?? []).some((view) =>
-      view.informees.includes(provider),
-    ) || (event.app_activity_records?.records ?? []).some((record) => record.party === provider)
-  );
 }
 
 /** Bytes that Scan counted for `provider` in one event. Zero when it counted none. */
@@ -284,10 +275,13 @@ export async function loadRewards(
    */
   const steps = new Map(stepCache);
 
-  /** Updates the App Provider saw and has not named yet. */
+  /** Updates with no name yet that the App Provider saw, so its own ledger can name them. */
   const unnamed = events
-    .filter((event) => event.verdict && providerSaw(event, provider))
-    .map((event) => event.verdict?.update_id as string)
+    .flatMap((event) => event.verdict ?? [])
+    .filter((verdict) =>
+      verdict.transaction_views.views.some((view) => view.informees.includes(provider)),
+    )
+    .map((verdict) => verdict.update_id)
     .filter((updateId) => !steps.has(updateId));
   await Promise.all(
     unnamed.map(async (updateId) => {

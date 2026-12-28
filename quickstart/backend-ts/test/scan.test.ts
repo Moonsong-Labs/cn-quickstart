@@ -93,6 +93,7 @@ function event(time: string, migration = 0) {
       migration_id: migration,
       record_time: time,
       submitting_parties: [] as string[],
+      transaction_views: { views: [] },
     },
   };
 }
