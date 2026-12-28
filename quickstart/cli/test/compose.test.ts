@@ -1,8 +1,9 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   composeArgs,
@@ -515,4 +516,41 @@ describe('composeProjectName', () => {
       'fromshell',
     );
   });
+});
+
+/** Checkout `quickstart/` directory, two levels above this test file. */
+const quickstartDir = fileURLToPath(new URL('../..', import.meta.url));
+
+/**
+ * Lines of one Compose service, from its key through the line before the next service.
+ * Throws when the file does not define `name`.
+ */
+function composeService(yaml: string, name: string): string {
+  const lines = yaml.split('\n');
+  const start = lines.indexOf(`  ${name}:`);
+  if (start < 0) throw new Error(`missing service ${name}`);
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^ {2}[A-Za-z0-9_-]+:/.test(lines[i] ?? '')) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join('\n');
+}
+
+describe('pqs-ready compose mounts', () => {
+  test.each([['docker/backend-service/compose.yaml'], ['docker/modules/devnet/compose.yaml']])(
+    '%s covers both postgres VOLUME paths with tmpfs',
+    async (relativePath) => {
+      /** Service block. tmpfs on these paths stops Docker from creating an anonymous volume. */
+      const block = composeService(
+        await readFile(join(quickstartDir, relativePath), 'utf8'),
+        'pqs-ready',
+      );
+      expect(block).toContain('tmpfs:');
+      expect(block).toContain('- /var/lib/postgresql\n');
+      expect(block).toContain('- /var/lib/postgresql/data');
+    },
+  );
 });
