@@ -18,6 +18,16 @@ interface ExerciseOptions<T extends object, C, R, K> {
 }
 
 /**
+ * True when a failed submission doesn't show whether its command took effect: no answer from the ledger,
+ * such as a timeout, a ledger timeout (error category 3), or an earlier submission of the command still
+ * running. False for every other ledger error, including a duplicate of an accepted command.
+ */
+function isOutcomeUnknown(cause: unknown) {
+  if (!isJsCantonError(cause)) return true;
+  return cause.errorCategory === 3 || cause.code === 'SUBMISSION_ALREADY_IN_FLIGHT';
+}
+
+/**
  * Validates generated arguments before submitting one exercise with
  * TRANSACTION_SHAPE_LEDGER_EFFECTS. Selects the matching root ExercisedEvent and
  * decodes its result with the generated binding. LedgerApiError carries commandId for
@@ -71,7 +81,8 @@ export async function exerciseChoice<T extends object, C, R, K>(
       { signal: AbortSignal.timeout(LEDGER_REQUEST_TIMEOUT_MS) },
     )
     .catch((cause: unknown) => {
-      log.warn(`${choiceName} failed`, {
+      const outcome = isOutcomeUnknown(cause) ? 'submission outcome unknown' : 'failed';
+      log.warn(`${choiceName} ${outcome}`, {
         ...command,
         durationMs: Math.round(performance.now() - startedAt),
         ...(isJsCantonError(cause)

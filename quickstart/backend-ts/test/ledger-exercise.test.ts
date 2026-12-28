@@ -256,30 +256,40 @@ test('Logs a committed command with its update ID', async () => {
   ]);
 });
 
-test.each([
-  [
-    'a ledger rejection by its code',
-    {
-      code: 'CONTRACT_NOT_FOUND',
-      cause: 'private ledger details',
-      context: {},
-      errorCategory: 11,
-      grpcCodeValue: 5,
-    },
-    { errorCode: 'CONTRACT_NOT_FOUND' },
-  ],
-  ['a transport failure by its name', new TypeError('private host'), { errorName: 'TypeError' }],
-])('Logs %s without its details', async (_case, failure, expected) => {
-  const { connection } = await setup();
-  vi.spyOn(connection.client, 'post').mockRejectedValueOnce(failure);
-  const logs = captureLogs();
-  await expect(exerciseChoice(connection, options)).rejects.toBeInstanceOf(LedgerApiError);
-  expect(logs('WARN')).toEqual([
-    expect.objectContaining({
-      message: `${accept.choiceName} failed`,
-      commandId: options.commandId,
-      ...expected,
-    }),
-  ]);
-  expect(JSON.stringify(logs())).not.toContain('private');
+/** Builds a ledger error whose details must stay out of the log. */
+const ledgerError = (code: string, errorCategory: number) => ({
+  code,
+  cause: 'private ledger details',
+  context: {},
+  errorCategory,
+  grpcCodeValue: 5,
 });
+
+test.each([
+  ['CONTRACT_NOT_FOUND', ledgerError('CONTRACT_NOT_FOUND', 11), 'failed'],
+  ['DUPLICATE_COMMAND', ledgerError('DUPLICATE_COMMAND', 10), 'failed'],
+  [
+    'SUBMISSION_ALREADY_IN_FLIGHT',
+    ledgerError('SUBMISSION_ALREADY_IN_FLIGHT', 2),
+    'submission outcome unknown',
+  ],
+  ['REQUEST_TIME_OUT', ledgerError('REQUEST_TIME_OUT', 3), 'submission outcome unknown'],
+  ['TypeError', new TypeError('private host'), 'submission outcome unknown'],
+  ['TimeoutError', new DOMException('private host', 'TimeoutError'), 'submission outcome unknown'],
+])(
+  'Logs %s without its details and says if the outcome is known',
+  async (name, failure, outcome) => {
+    const { connection } = await setup();
+    vi.spyOn(connection.client, 'post').mockRejectedValueOnce(failure);
+    const logs = captureLogs();
+    await expect(exerciseChoice(connection, options)).rejects.toBeInstanceOf(LedgerApiError);
+    expect(logs('WARN')).toEqual([
+      expect.objectContaining({
+        message: `${accept.choiceName} ${outcome}`,
+        commandId: options.commandId,
+        [failure instanceof Error ? 'errorName' : 'errorCode']: name,
+      }),
+    ]);
+    expect(JSON.stringify(logs())).not.toContain('private');
+  },
+);
