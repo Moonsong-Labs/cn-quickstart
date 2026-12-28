@@ -3,7 +3,7 @@
 
 import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   logFileName,
   parseEvent,
@@ -13,15 +13,10 @@ import {
 } from '../src/commands/capture.ts';
 import { runLocalnet } from '../src/commands/localnet.ts';
 import { runClean, runStart, runStop } from '../src/commands/stack.ts';
-import type { CommandContext } from '../src/lib/context.ts';
 import { readProject } from '../src/lib/project.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
+import { tempProject } from './project-fixture.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
 /** What `docker ps` prints for a running stack, with a container of another Compose project. */
 const CONTAINERS = [
@@ -41,8 +36,8 @@ const DOCKER_TIME = '2026-01-01T12:00:00.000000000Z';
  */
 async function setup(opts: { containers?: string; events?: string[]; lnav?: null | string } = {}) {
   const { lnav = '0.14.1' } = opts;
-  const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
-  const fake = fakeRunner([], opts.events ?? []);
+  const dir = await tempProject('AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
+  const fake = fakeRunner([], undefined, opts.events);
   const io = scriptedIo([]);
   const capture = fake.runner.capture.bind(fake.runner);
   fake.runner.capture = async (cmd, options) => {
@@ -60,15 +55,7 @@ async function setup(opts: { containers?: string; events?: string[]; lnav?: null
     await appendFile(options.output, `${cmd.slice(2).join(' ')}\n`);
     return { stop: () => stopped.push(cmd.at(-1) ?? ''), exited: Promise.resolve(0) };
   };
-  const context: CommandContext = {
-    io: io.io,
-    env: {},
-    cwd: dir,
-    cliDir: dir,
-    dryRun: false,
-    project: dir,
-    runner: fake.runner,
-  };
+  const context = testContext(dir, { io: io.io, runner: fake.runner });
   /** Contents of a file in `logs/`. */
   const log = (name: string) => readFile(join(dir, 'logs', name), 'utf8');
   return { context, dir, fake, io, log, stopped };

@@ -85,7 +85,6 @@ jobs:
               - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
-              - 'quickstart/links.csv'
               - '.github/workflows/ci.yml'
             ledger:
               - 'quickstart/backend-ts/**'
@@ -94,10 +93,8 @@ jobs:
               - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
-              - 'quickstart/links.csv'
-              # The runner imports cli/src/lib and calls `qs vendor localnet`.
+              # The runner imports cli/src/lib.
               - 'quickstart/cli/src/lib/**'
-              - 'quickstart/cli/src/commands/vendor.ts'
               - 'quickstart/cli/package.json'
               - 'quickstart/frontend/package.json'
               - 'quickstart/integration-test/package.json'
@@ -226,8 +223,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: quickstart/.cache/localnet
-          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
+          path: quickstart/.cache
+          key: localnet-${{ hashFiles('quickstart/.env', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
       - uses: ./.github/actions/integration/test
         with:
           is-fork-pr: ${{ env.IS_FORK_PR }}
@@ -248,8 +245,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: quickstart/.cache/localnet
-          key: localnet-${{ hashFiles('quickstart/links.csv', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
+          path: quickstart/.cache
+          key: localnet-${{ hashFiles('quickstart/.env', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
       - uses: ./.github/actions/typescript/backend-integration
 
   ci-ok:

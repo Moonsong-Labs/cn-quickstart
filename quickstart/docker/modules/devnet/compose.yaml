@@ -302,6 +302,12 @@ services:
 
   pqs-ready:
     image: "postgres:${POSTGRES_VERSION}"
+    # The probe never stores data. Cover the image VOLUME so Docker does not
+    # create an anonymous volume that compose down leaves behind. Postgres 18+
+    # declares /var/lib/postgresql; 17 and below declare /var/lib/postgresql/data.
+    tmpfs:
+      - /var/lib/postgresql
+      - /var/lib/postgresql/data
     environment:
       POSTGRES_HOST: postgres-pqs
       POSTGRES_PORT: 5432

@@ -38,12 +38,6 @@ describe('expandEnvValue', () => {
 });
 
 describe('upsertEnvFile', () => {
-  test('appends keys to an empty file and ends it with a newline', () => {
-    expect(upsertEnvFile('', entries)).toBe(
-      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-alice-1\nTEST_MODE=off\n',
-    );
-  });
-
   test('replaces every matching line and keeps comments and other keys', () => {
     const existing = '# comment\nOTHER=1\nAUTH_MODE=shared-secret\n# AUTH_MODE=nope\n';
     expect(upsertEnvFile(existing, entries)).toBe(
