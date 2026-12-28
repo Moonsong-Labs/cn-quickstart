@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { Pool } from 'pg';
 import { createApp } from './app.ts';
 import { readApplicationConfig } from './config/application.ts';
@@ -34,7 +35,11 @@ export async function createApplication(env: NodeJS.ProcessEnv = process.env) {
   if (user.isDeactivated) throw new Error('Authenticated Ledger API user is deactivated');
 
   const pqs = new Pool(postgres);
-  pqs.on('error', () => log.error('PQS database connection failed'));
+  // A pooled connection keeps the trace of the request that opened it, so log outside that trace.
+  pqs.on(
+    'error',
+    AsyncResource.bind(() => log.error('PQS database connection failed')),
+  );
   try {
     // Validate the PQS schema even when no contracts have been ingested.
     await pqs
