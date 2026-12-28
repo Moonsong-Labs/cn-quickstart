@@ -177,14 +177,13 @@ describe('runCli', () => {
     );
   });
 
-  test('--help lists console, shell, demo, versions, and vendor', async () => {
+  test('--help lists console, shell, demo, and versions', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--help'], io.io)).toBe(0);
     expect(io.output()).toContain('console');
     expect(io.output()).toContain('shell');
     expect(io.output()).toContain('demo');
     expect(io.output()).toContain('versions');
-    expect(io.output()).toContain('vendor');
   });
 
   test('logs --capture rejects -f and service names', async () => {

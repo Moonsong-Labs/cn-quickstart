@@ -15,7 +15,7 @@ import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { type Project, readProject, type Settings } from '../src/lib/project.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { localnetCache, projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
 const cleaner = projectCleaner();
@@ -274,7 +274,7 @@ describe('composeFetched', () => {
   test('fetches LocalNet into the cache before running docker compose when missing', async () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
     /** Expected commit-keyed cache directory, deleted to simulate a cold cache. */
-    const cacheDir = join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA);
+    const cacheDir = localnetCache(dir);
     await rm(cacheDir, { recursive: true, force: true });
     const calls: string[][] = [];
     /** Temporary sparse checkout created by `git init`, populated on `checkout`. */
@@ -388,7 +388,7 @@ describe('composeFetched', () => {
 
   test('stops before docker compose when the LocalNet fetch fails', async () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     const calls: string[][] = [];
     const runner: Runner = {
       run(cmd) {
@@ -440,7 +440,7 @@ describe('composeExisting', () => {
   test('runs by project name without fetching when the LocalNet cache is missing', async () => {
     /** Checkout whose pinned cache directory is removed, as after a commit bump. */
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     const { context, fake } = existingContext(dir);
     expect(await composeExisting(context, readProject(dir, {}), ['down'])).toBe(0);
     expect(fake.calls.map((call) => call.cmd)).toEqual([
@@ -453,7 +453,7 @@ describe('composeExisting', () => {
       cleaner.dirs,
       'AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n',
     );
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     const { context, fake } = existingContext(dir);
     expect(await composeExisting(context, readProject(dir, {}), ['down'])).toBe(0);
     expect(fake.calls.map((call) => call.cmd)).toEqual([
@@ -463,7 +463,7 @@ describe('composeExisting', () => {
 
   test('uses the install-request project name for that stack', async () => {
     const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     const { context, fake } = existingContext(dir);
     expect(
       await composeExisting(context, readProject(dir, {}), ['down', '-v'], {
@@ -490,9 +490,7 @@ describe('composeExisting', () => {
     const { context, fake } = existingContext(dir);
     expect(await composeExisting(context, readProject(dir, {}), ['ps'])).toBe(0);
     expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker']);
-    expect(fake.calls[0]?.cmd).toContain(
-      join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA, 'compose.yaml'),
-    );
+    expect(fake.calls[0]?.cmd).toContain(join(localnetCache(dir), 'compose.yaml'));
   });
 });
 

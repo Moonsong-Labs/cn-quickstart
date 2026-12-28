@@ -56,5 +56,5 @@ logs
 
 plan/
 
-# Cached upstream LocalNet checkouts fetched from quickstart/links.csv
+# Splice LocalNet files that qs fetches at the SPLICE_VERSION tag
 quickstart/.cache/

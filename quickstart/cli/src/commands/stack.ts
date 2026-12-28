@@ -46,7 +46,7 @@ async function composeReady(
 
 /**
  * Docker preflight, then `composeExisting`, which never fetches LocalNet.
- * For `down`, `ps` and `logs`, so they work offline and after the pinned commit changes.
+ * For `down`, `ps` and `logs`, so they work offline and after `SPLICE_VERSION` changes.
  * The preflight is skipped for `--dry-run`. `opts` chooses the stack; omitting it runs the app stack.
  */
 async function composeReadyExisting(

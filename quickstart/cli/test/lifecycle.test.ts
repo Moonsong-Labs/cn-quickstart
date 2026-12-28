@@ -11,7 +11,7 @@ import { existingBackend, runClean, runRestart, runStart, runStop } from '../src
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { localnetCache, projectCleaner, tempProject } from './project-fixture.ts';
 import { fakeRunner } from './runner.ts';
 
 const cleaner = projectCleaner();
@@ -266,7 +266,7 @@ describe('runRestart', () => {
     const fake = fakeRunner([{ code: 1 }]);
     const { context, dir, noted } = await ctx(fake.runner);
     context.dryRun = true;
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     expect(await runRestart(context, 'nginx')).toBe(0);
     expect(noted()).toContain('Skipping service validation during dry-run');
     expect(fake.calls.some((call) => call.cmd.includes('--services'))).toBe(false);
@@ -389,7 +389,7 @@ describe('runClean', () => {
     const fake = fakeRunner([{ code: 0 }]);
     /** Checkout whose pinned cache was removed, as after a commit bump while offline. */
     const { context, dir } = await ctx(fake.runner);
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     expect(await runStop(context)).toBe(0);
     expect(await runClean(context, 'docker', false)).toBe(0);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
@@ -556,7 +556,7 @@ describe('console and shell', () => {
     expect(cmd.slice(0, 2)).toEqual(['docker', 'compose']);
     expect(cmd).toContain('compose.yaml');
     expect(cmd.slice(-5)).toEqual(['run', '--rm', '--name', 'canton-console', 'console']);
-    expect(cmd).toContain(`${dir}/.cache/localnet/${TEST_LOCALNET_SHA}/resource-constraints.yaml`);
+    expect(cmd).toContain(`${localnetCache(dir)}/resource-constraints.yaml`);
   });
 
   test('shell names the container and uses the daml-shell files', async () => {
