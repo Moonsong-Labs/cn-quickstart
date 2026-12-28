@@ -14,13 +14,22 @@ interface ExerciseOptions<T extends object, C, R, K> {
   argument: C;
   commandId: string;
   actAs: string[];
-  readAs?: string[];
   disclosedContracts?: LedgerCommonSchemas['DisclosedContract'][];
 }
 
 /**
- * Validates identifiers, parties, and generated arguments before submitting one exercise
- * with TRANSACTION_SHAPE_LEDGER_EFFECTS. Selects the matching root ExercisedEvent and
+ * True when a failed submission doesn't show whether its command took effect: no answer from the ledger,
+ * such as a timeout, a ledger timeout (error category 3), or an earlier submission of the command still
+ * running. False for every other ledger error, including a duplicate of an accepted command.
+ */
+function isOutcomeUnknown(cause: unknown) {
+  if (!isJsCantonError(cause)) return true;
+  return cause.errorCategory === 3 || cause.code === 'SUBMISSION_ALREADY_IN_FLIGHT';
+}
+
+/**
+ * Validates generated arguments before submitting one exercise with
+ * TRANSACTION_SHAPE_LEDGER_EFFECTS. Selects the matching root ExercisedEvent and
  * decodes its result with the generated binding. LedgerApiError carries commandId for
  * submission or response failures, plus updateId when the confirmed response supplied it.
  * HTTP timeout cancels the request; the submitted command may still commit.
@@ -31,30 +40,7 @@ export async function exerciseChoice<T extends object, C, R, K>(
   connection: { client: LedgerClient; ledgerUserId: string },
   options: ExerciseOptions<T, C, R, K>,
 ): Promise<R> {
-  const {
-    contractId,
-    choice,
-    argument,
-    commandId,
-    actAs,
-    readAs = [],
-    disclosedContracts,
-  } = options;
-  if (typeof contractId !== 'string' || !contractId.trim())
-    throw new Error('contractId must not be blank');
-  if (typeof commandId !== 'string' || !commandId.trim())
-    throw new Error('commandId must not be blank');
-  for (const [name, parties] of [
-    ['actAs', actAs],
-    ['readAs', readAs],
-  ] as const) {
-    if (
-      !Array.isArray(parties) ||
-      parties.some((party) => typeof party !== 'string' || !party.trim())
-    )
-      throw new Error(`${name} must contain nonblank party identifiers`);
-  }
-  if (actAs.length === 0) throw new Error('actAs must contain at least one party');
+  const { contractId, choice, argument, commandId, actAs, disclosedContracts } = options;
   const payload = choice.argumentDecoder.runWithException(argument);
   const { choiceName } = choice;
   const { templateId } = choice.template();
@@ -70,7 +56,6 @@ export async function exerciseChoice<T extends object, C, R, K>(
           userId: connection.ledgerUserId,
           commandId,
           actAs,
-          readAs,
           ...(disclosedContracts === undefined ? {} : { disclosedContracts }),
           commands: [
             {
@@ -87,7 +72,7 @@ export async function exerciseChoice<T extends object, C, R, K>(
           // ACS_DELTA omits exercise results; LEDGER_EFFECTS includes the exercised events.
           transactionShape: 'TRANSACTION_SHAPE_LEDGER_EFFECTS',
           eventFormat: {
-            filtersByParty: Object.fromEntries([...actAs, ...readAs].map((party) => [party, {}])),
+            filtersByParty: Object.fromEntries(actAs.map((party) => [party, {}])),
             verbose: false,
           },
         },
@@ -96,7 +81,8 @@ export async function exerciseChoice<T extends object, C, R, K>(
       { signal: AbortSignal.timeout(LEDGER_REQUEST_TIMEOUT_MS) },
     )
     .catch((cause: unknown) => {
-      log.warn(`${choiceName} failed`, {
+      const outcome = isOutcomeUnknown(cause) ? 'submission outcome unknown' : 'failed';
+      log.warn(`${choiceName} ${outcome}`, {
         ...command,
         durationMs: Math.round(performance.now() - startedAt),
         ...(isJsCantonError(cause)

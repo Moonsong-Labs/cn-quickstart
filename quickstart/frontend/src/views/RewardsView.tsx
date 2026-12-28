@@ -51,8 +51,8 @@ function formatRoundLength(seconds: number): string {
 
 /**
  * The App Provider's Featured App Rewards: whether it can earn, which licensing transactions earned and why,
- * and how each round's traffic became Canton Coin. It refreshes while open. With the Java backend, which has
- * no rewards endpoint, it explains how to switch instead. The explanation of how earning works shows in every state.
+ * and how each round's traffic became Canton Coin. It refreshes while open. The explanation of how earning
+ * works shows in every state.
  */
 const RewardsView: React.FC = () => {
   /** Decides whether the page shows a notice or the loaded rewards. Refreshes every 10 seconds. */
@@ -65,13 +65,6 @@ const RewardsView: React.FC = () => {
     >
       <PageBody>
         <div className="flex max-w-6xl flex-col gap-10">
-          {state.kind === 'unsupported' && (
-            <Notice>
-              <strong>Rewards need the TypeScript backend.</strong> Set <code>BACKEND=ts</code> in{' '}
-              <code>quickstart/.env.local</code>, then run <code>pnpm qs stop</code> and{' '}
-              <code>pnpm qs start</code>.
-            </Notice>
-          )}
           {state.kind === 'error' && <Notice>{state.message}</Notice>}
           {state.kind === 'ready' && <Summary rewards={state.rewards} />}
           <HowItWorks />

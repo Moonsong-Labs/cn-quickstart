@@ -5,7 +5,7 @@
 # This module provides: Keycloak (identity), PQS (contract streaming), splice-onboarding, and backend-service
 # The splice-node provides: Participant, Validator, Wallet-UI, ANS-UI
 #
-# Usage: docker compose --env-file docker/modules/devnet/compose.env -f docker/modules/devnet/compose.yaml --profile devnet up -d
+# From this directory: docker compose --env-file compose.env --profile devnet up -d --build backend-service
 
 ---
 volumes:
@@ -17,7 +17,7 @@ networks:
   default:
     name: ${DOCKER_NETWORK:-quickstart-devnet}
     driver: bridge
-  # Connect to splice-node's network to access its nginx
+  # Connect to splice-node's network to access its participant and validator
   # The network name is <project>_<network> = splice-validator_splice_validator
   splice-validator:
     name: splice-validator_splice_validator
@@ -105,11 +105,15 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
-    # Alias allows services to connect via keycloak.localhost
+    # Backend and external participant resolve the issuer without going through host ports.
     networks:
       default:
         aliases:
           - keycloak.localhost
+          - host.docker.internal
+      splice-validator:
+        aliases:
+          - host.docker.internal
     profiles:
       - devnet
 
@@ -154,7 +158,7 @@ services:
       PQS_TARGET_POSTGRES_PASSWORD: ${PQS_DB_PASSWORD:-supersafe}
       # OAuth2 authentication for ledger API (matching LocalNet variable names)
       PQS_SOURCE_LEDGER_AUTH: OAuth
-      PQS_PIPELINE_OAUTH_ENDPOINT: http://nginx-keycloak:8082/realms/AppProvider/protocol/openid-connect/token
+      PQS_PIPELINE_OAUTH_ENDPOINT: ${AUTH_APP_PROVIDER_TOKEN_URL:-http://nginx-keycloak:8082/realms/AppProvider/protocol/openid-connect/token}
       PQS_PIPELINE_OAUTH_CLIENTID: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID:-app-provider-validator}
       PQS_PIPELINE_OAUTH_CLIENTSECRET: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET:-AL8648b9SfdTFImq7FV56Vd0KHifHBuC}
       PQS_PIPELINE_OAUTH_SCOPE: openid
@@ -188,16 +192,17 @@ services:
       AUTH_MODE: oauth2
       APP_PROVIDER_PROFILE: "on"
       # External participant connection via splice-validator network
-      PARTICIPANT_HOST: ${LEDGER_HOST:-splice-validator-nginx-1}
-      PARTICIPANT_PORT: ${LEDGER_PORT:-80}
+      PARTICIPANT_HOST: ${LEDGER_HOST:-splice-validator-participant-1}
+      PARTICIPANT_PORT: ${LEDGER_PORT:-7575}
+      VALIDATOR_HOST: ${VALIDATOR_HOST:-splice-validator-validator-1}
+      VALIDATOR_PORT: ${VALIDATOR_PORT:-5003}
       # Keycloak configuration for token generation
-      AUTH_APP_PROVIDER_TOKEN_URL: http://nginx-keycloak:8082/realms/AppProvider/protocol/openid-connect/token
+      AUTH_APP_PROVIDER_TOKEN_URL: ${AUTH_APP_PROVIDER_TOKEN_URL:-http://nginx-keycloak:8082/realms/AppProvider/protocol/openid-connect/token}
       AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID:-app-provider-validator}
       AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET:-AL8648b9SfdTFImq7FV56Vd0KHifHBuC}
-      AUTH_APP_PROVIDER_VALIDATOR_USER_ID: ${AUTH_APP_PROVIDER_VALIDATOR_USER_ID:-app-provider-validator-user}
       AUTH_APP_PROVIDER_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
       # Backend user configuration
-      AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-quickstart-backend}
+      AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-1a36eb86-4ccc-4ec6-b7b7-caa08b354989}
       AUTH_APP_PROVIDER_BACKEND_USER_NAME: ${AUTH_APP_PROVIDER_BACKEND_USER_NAME:-quickstart-backend}
     volumes:
       - ./onboarding/entrypoint.sh:/entrypoint.sh
@@ -205,7 +210,12 @@ services:
       - ./onboarding/utils.sh:/app/utils.sh
       - ./onboarding/app-provider.sh:/app/app-provider-auth.sh
       - ./onboarding/backend-onboarding.sh:/app/scripts/on/backend-service.sh
-      - ../../../daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar:/canton/dars/quickstart-licensing-0.0.1.dar
+      - type: bind
+        source: ../../../daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar
+        target: /canton/dars/quickstart-licensing-0.0.1.dar
+        read_only: true
+        bind:
+          create_host_path: false
       - onboarding:/onboarding
     # Connect to both networks: default for keycloak, splice-validator for ledger access
     networks:
@@ -232,51 +242,95 @@ services:
   ### Backend Service (connects to splice-node validator and PQS database)
   ###############################################################################################################
   backend-service:
-    image: "eclipse-temurin:${JAVA_VERSION}"
+    image: quickstart-backend-ts:local
+    build:
+      context: ../../../..
+      dockerfile: quickstart/backend-ts/Dockerfile
     container_name: backend-service
-    working_dir: /app
+    init: true
+    working_dir: /app/quickstart/backend-ts
     environment:
-      # Connect to splice-node's ledger API via splice-validator network
-      LEDGER_HOST: ${LEDGER_HOST:-splice-validator-nginx-1}
-      LEDGER_PORT: ${LEDGER_PORT:-80}
-      LEDGER_PLAINTEXT: "true"
-      # Local PQS database
+      AUTH_MODE: oauth2
+      PORT: ${BACKEND_PORT:-8089}
+      OIDC_PUBLIC_ORIGIN: ${OIDC_PUBLIC_ORIGIN:-http://app-provider.localhost:5173}
+      LEDGER_API_URL: http://${LEDGER_HOST:-splice-validator-participant-1}:${LEDGER_PORT:-7575}
+      LEDGER_API_ALLOW_HTTP: "true"
+      LEDGER_OAUTH_ALLOW_HTTP: "true"
       POSTGRES_HOST: postgres-pqs
       POSTGRES_PORT: 5432
       POSTGRES_DATABASE: ${PQS_DB_NAME:-pqs-app-provider}
       POSTGRES_USERNAME: ${PQS_DB_USER:-cnadmin}
       POSTGRES_PASSWORD: ${PQS_DB_PASSWORD:-supersafe}
-      # Connect to splice-node's validator via splice-validator network
-      REGISTRY_BASE_URI: http://${VALIDATOR_HOST:-splice-validator-nginx-1}:${VALIDATOR_PORT:-80}
-      # OAuth2 configuration
-      SPRING_PROFILES_ACTIVE: oauth2
-      AUTH_APP_PROVIDER_ISSUER_URL: http://host.docker.internal:8082/realms/AppProvider
+      # Scan serves both the rewards API and the Canton Coin Token Registry.
+      REGISTRY_BASE_URI: ${SCAN_URL:-https://scan.sv-1.dev.global.canton.network.sync.global}
+      TOKEN_REGISTRY_URL: ${TOKEN_REGISTRY_URL:-}
+      AUTH_APP_PROVIDER_ISSUER_URL: ${AUTH_APP_PROVIDER_ISSUER_URL:-http://host.docker.internal:8082/realms/AppProvider}
+      AUTH_APP_PROVIDER_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
+      AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID:-app-provider-validator}
+      AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-1a36eb86-4ccc-4ec6-b7b7-caa08b354989}
       AUTH_APP_PROVIDER_BACKEND_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_CLIENT_ID:-app-provider-backend}
       AUTH_APP_PROVIDER_BACKEND_SECRET: ${AUTH_APP_PROVIDER_BACKEND_SECRET:-05dmL9DAUmDnIlfoZ5EQ7pKskWmhBlNz}
       AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID:-app-provider-backend-oidc}
-      # Backend port
-      BACKEND_PORT: ${BACKEND_PORT:-8089}
-      # Required by start.sh (set -u fails if unset)
-      TEST_MODE: "off"
     volumes:
-      - ../../../backend/build/distributions/backend.tar:/backend.tar
-      - ../../backend-service/start.sh:/app/start.sh
-      - onboarding:/onboarding
-    # Connect to both networks: default for postgres/keycloak, splice-validator for ledger/validator access
+      - ../../backend-service/start.sh:/app/start.sh:ro
+      - onboarding:/onboarding:ro
     networks:
       - default
       - splice-validator
-    command: /app/start.sh
+    entrypoint: ["/bin/bash"]
+    command: ["/app/start.sh"]
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-8089}:${BACKEND_PORT:-8089}"
+    depends_on:
+      pqs-ready:
+        condition: service_completed_successfully
+      splice-onboarding:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+    profiles:
+      - devnet
+
+  pqs-ready:
+    image: "postgres:${POSTGRES_VERSION}"
+    environment:
+      POSTGRES_HOST: postgres-pqs
+      POSTGRES_PORT: 5432
+      POSTGRES_DATABASE: ${PQS_DB_NAME:-pqs-app-provider}
+      POSTGRES_USERNAME: ${PQS_DB_USER:-cnadmin}
+      POSTGRES_PASSWORD: ${PQS_DB_PASSWORD:-supersafe}
+      PGCONNECT_TIMEOUT: "2"
+      PGOPTIONS: "-c statement_timeout=2000"
     depends_on:
       pqs-app-provider:
         condition: service_started
       splice-onboarding:
         condition: service_healthy
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        # PostgreSQL can accept connections before PQS exposes active().
+        for attempt in $$(seq 1 60); do
+          if psql -X -w -v ON_ERROR_STOP=1 \
+            -h "$$POSTGRES_HOST" -p "$$POSTGRES_PORT" \
+            -U "$$POSTGRES_USERNAME" -d "$$POSTGRES_DATABASE" \
+            -c 'SELECT contract_id, payload, contract_key FROM active() LIMIT 0' >/dev/null 2>&1; then
+            exit 0
+          fi
+          sleep 2
+        done
+        echo 'Timed out waiting for the AppProvider PQS schema (active()).' >&2
+        exit 1
     profiles:
       - devnet
 
@@ -292,12 +346,13 @@ services:
       - ../../../config/nginx/common-backend-proxy-settings.conf:/etc/nginx/templates/common-backend-proxy-settings.conf.template
     environment:
       - BACKEND_PORT=${BACKEND_PORT:-8089}
+      - APP_PROVIDER_UI_PORT=80
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:80:80"
     depends_on:
       backend-service:
-        condition: service_started
+        condition: service_healthy
     profiles:
       - devnet
 

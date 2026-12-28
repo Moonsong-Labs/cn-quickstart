@@ -47,7 +47,7 @@ Other requirements include:
 
   -  `Node.js 24 <https://nodejs.org/en/download>`__, with pnpm enabled through Corepack (``corepack enable pnpm``)
 
-  -  A JDK 21, such as `Eclipse Temurin 21 <https://adoptium.net/temurin/releases/?version=21>`__
+  -  For host Daml tests and binding generation, a JDK 21 such as `Eclipse Temurin 21 <https://adoptium.net/temurin/releases/?version=21>`__
 
   -  dpm, with the Daml SDK version pinned in ``quickstart/daml/licensing/daml.yaml``
 

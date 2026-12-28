@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: 0BSD
 
 import { expect, test } from 'vitest';
-import { selectedItem } from '../src/lifecycle/selection';
+import { selectedItem, selectedLicense } from '../src/lifecycle/selection';
+import type { License } from '../src/openapi';
 import type { AppInstallUnified } from '../src/types';
 
 function item(status: AppInstallUnified['status'], user: string): AppInstallUnified {
@@ -25,4 +26,27 @@ test('after the picked request is accepted, the selection follows the user to th
   const picked = item('REQUEST', 'alice::1220bb');
   const installation = item('INSTALL', 'alice::1220bb');
   expect(selectedItem([item('INSTALL', 'bob::1220cc'), installation], picked)).toBe(installation);
+});
+
+function license(uuid: string, contractId: string): License {
+  return {
+    contractId,
+    provider: 'app_provider::1220aa',
+    user: 'alice::1220bb',
+    params: {},
+    expiresAt: '2026-12-21T09:00:00Z',
+    uuid,
+    licenseNum: 1,
+    isExpired: true,
+  };
+}
+
+test('after a renewal, the selection follows the picked license to its new contract', () => {
+  const renewed = license('picked', 'contract-after-renewal');
+  expect(selectedLicense([license('other', 'contract-other'), renewed], 'picked')).toBe(renewed);
+});
+
+test('after the picked license is archived, the selection falls back to the first license', () => {
+  const first = license('first', 'contract-first');
+  expect(selectedLicense([first, license('second', 'contract-second')], 'archived')).toBe(first);
 });

@@ -3,7 +3,6 @@ import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
-import { PqsContractError } from '../../integrations/pqs/contracts.ts';
 import { createLogger } from '../../logging/logger.ts';
 import {
   acceptAppInstallRequest,
@@ -18,6 +17,7 @@ import {
   actionError,
   actionProblem,
   errorResponse,
+  pqsErrorFields,
   problemMediaType,
   problemResponse,
 } from '../plugins/errors.ts';
@@ -226,7 +226,7 @@ export function appInstallationRoutes(
       } catch (error) {
         log.error(failureMessage, {
           errorName: error instanceof Error ? error.name : 'unknown error',
-          ...(error instanceof PqsContractError && { pqsOperation: error.operation }),
+          ...pqsErrorFields(error),
         });
         set.headers['content-type'] = problemMediaType;
         return status(500, { message: 'Internal Server Error' });

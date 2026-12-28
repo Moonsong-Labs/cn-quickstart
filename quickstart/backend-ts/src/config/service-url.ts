@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: 0BSD
 
 /** Services whose base URL the backend reads from `<name>_URL`, with HTTP allowed by `<name>_ALLOW_HTTP`. */
-export type ServiceName = 'SCAN' | 'TOKEN_REGISTRY';
+export type ServiceName = 'LEDGER_API' | 'SCAN' | 'TOKEN_REGISTRY';
 
 /** What each service is needed for, named in the error when its URL is missing. */
 const PURPOSE: Record<ServiceName, string> = {
+  LEDGER_API: 'Ledger API access',
   SCAN: 'the rewards page',
   TOKEN_REGISTRY: 'Token Registry access',
 };

@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApplication } from '../src/bootstrap.ts';
+import { runInTrace, startTrace } from '../src/logging/trace.ts';
 import { login } from './fixtures/login.ts';
 import { captureLogs } from './fixtures/logs.ts';
 import { startServer, type TestServer } from './fixtures/server.ts';
@@ -104,6 +105,17 @@ test('Waits for the Ledger API and serves authenticated installations through th
   expect(logs('WARN').map(({ message }) => message)).toContain(
     'TOKEN_REGISTRY_URL is not set, so license renewals will fail',
   );
+  await pqs.end();
+});
+
+test('Logs a dropped database connection outside the trace of the request that opened it', async () => {
+  const logs = captureLogs();
+  vi.spyOn(Pool.prototype, 'query').mockResolvedValue({ rows: [] } as never);
+  const { pqs } = await createApplication(environment(await participant()));
+  runInTrace(startTrace(null, 'GET /licenses'), () => pqs.emit('error', new Error('terminated')));
+  const [line] = logs('ERROR');
+  expect(line).toMatchObject({ message: 'PQS database connection failed' });
+  expect(line).not.toHaveProperty('trace-id');
   await pqs.end();
 });
 

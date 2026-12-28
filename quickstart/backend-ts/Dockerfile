@@ -34,7 +34,6 @@ RUN node quickstart/backend-ts/scripts/link-daml-bindings.ts
 
 FROM node:24-slim AS runtime
 ENV NODE_ENV=production
-ENV PORT=8081
 COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/quickstart/backend-ts /app/quickstart/backend-ts
 WORKDIR /app/quickstart/backend-ts

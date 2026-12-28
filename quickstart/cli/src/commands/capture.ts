@@ -13,7 +13,7 @@ import { checkLnav, LNAV_DOWNLOADS } from '../lib/lnav.ts';
 import { type Project, projectFromContext } from '../lib/project.ts';
 import { aside, bad, paint } from '../lib/style.ts';
 
-/** Containers that log JSON in Canton's format, except with the Java backend. */
+/** Containers that log JSON in Canton's format. */
 const JSON_LOGS = /^(canton|splice|backend-service|pqs-.+)$/;
 
 /** Label Compose puts on every container it creates, with the project name. */
