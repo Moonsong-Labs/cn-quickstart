@@ -1,12 +1,12 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { composeArgs } from '../src/lib/compose.ts';
 import { projectFromContext, readProject } from '../src/lib/project.ts';
-import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { localnetCache, tempProject } from './project-fixture.ts';
 import { testContext } from './runner.ts';
 
 /** `$` followed by `{name}`, the brace form Make expands in an included env file. */
@@ -111,21 +111,17 @@ describe('readProject', () => {
     expect(project.settings.pqsAppUser).toBe(false);
   });
 
-  test('falls back to <modules>/localnet when links.csv is absent', async () => {
+  test('defaults LOCALNET_DIR to the cache folder of the resolved SPLICE_VERSION', async () => {
     const dir = await tempProject();
-    await rm(join(dir, 'links.csv'));
-    const project = readProject(dir, {});
-    expect(project.settings.localnetDir).toBe(join(dir, 'docker', 'modules', 'localnet'));
+    const project = readProject(dir, { SPLICE_VERSION: '0.11.0' });
+    expect(project.settings.localnetDir).toBe(join(dir, '.cache', 'splice-0.11.0', 'localnet'));
     expect(project.settings.localnetDirExplicit).toBe(false);
-    expect(readProject(dir, { MODULES_DIR: '/m' }).settings.localnetDir).toBe('/m/localnet');
   });
 
   test('expands LOCALNET_DIR references using the cache default when unset', async () => {
     const dir = await tempProject(`QS_EXTRA_COMPOSE_FILES=${braced('LOCALNET_DIR')}/extra.yaml\n`);
     const project = readProject(dir, {});
-    expect(project.settings.extraComposeFiles).toEqual([
-      join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA, 'extra.yaml'),
-    ]);
+    expect(project.settings.extraComposeFiles).toEqual([join(localnetCache(dir), 'extra.yaml')]);
   });
 
   test('projectFromContext throws when SPLICE_VERSION is missing', async () => {

@@ -32,7 +32,7 @@ export type Settings = {
   dockerNetwork: string;
   /** Absolute `docker/modules` directory, or `MODULES_DIR` when that is set. */
   modulesDir: string;
-  /** Absolute LocalNet directory: explicit `LOCALNET_DIR`, or the pinned cache directory from `links.csv`. */
+  /** Absolute LocalNet directory: explicit `LOCALNET_DIR`, or the cache folder of `SPLICE_VERSION`. */
   localnetDir: string;
   /** True when `LOCALNET_DIR` was explicitly set in the environment or env files rather than defaulted. */
   localnetDirExplicit?: boolean;
@@ -46,7 +46,7 @@ export type Settings = {
    * Compose project for `qs localnet`: a non-empty `COMPOSE_PROJECT_NAME` from the environment,
    * otherwise `localnet`. `.env` and `.env.local` are ignored, as this stack does not pass them
    * to Compose; a name meant for the app stack would otherwise share its volumes.
-   * Fixed so it does not follow the cache folder, whose name is the pinned commit.
+   * Fixed, so it does not depend on the folder of the LocalNet files.
    */
   localnetProject: string;
   /** Extra Compose files from `QS_EXTRA_COMPOSE_FILES`, in listed order. */
@@ -151,13 +151,8 @@ export function readProject(
     if (name === 'LOCALNET_DIR') return defaultLocalnet();
     return '';
   };
-  /**
-   * Default `LOCALNET_DIR` when neither the environment nor the env files set it.
-   * Uses the commit-keyed cache path from `links.csv`, falling back to `<modules>/localnet`
-   * when `links.csv` is absent or has no `localnet` row.
-   */
-  const defaultLocalnet = (): string =>
-    localnetCacheDir(dir) ?? join(lookup('MODULES_DIR'), 'localnet');
+  /** Default `LOCALNET_DIR` when neither the environment nor the env files set it. */
+  const defaultLocalnet = (): string => localnetCacheDir(dir, lookup('SPLICE_VERSION'));
   /**
    * Environment value when it is non-empty, otherwise the file value.
    * References inside the chosen value are expanded. An unset key stays unset

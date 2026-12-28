@@ -1,12 +1,15 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { runLocalnet } from '../src/commands/localnet.ts';
-import { TEST_LOCALNET_REPO, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { localnetCache, tempProject } from './project-fixture.ts';
 import { type Call, fakeRunner, testContext } from './runner.ts';
+
+/** A version whose cache path, `.cache/splice-0.11.0/../../localnet`, is `<checkout>/localnet`. */
+const OUTSIDE_VERSION = '0.11.0/../..';
 
 /**
  * Checkout with `envLocal` as `.env.local` (none when omitted), a recording runner, and a context
@@ -28,7 +31,7 @@ function composeCalls(calls: Call[]): string[][] {
 describe('runLocalnet', () => {
   test('start runs LocalNet alone under the pinned project name, without .env.local', async () => {
     const { dir, fake, context } = await setup();
-    const cache = join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA);
+    const cache = localnetCache(dir);
     const overrides = join(dir, 'docker', 'modules', 'localnet-overrides');
     expect(await runLocalnet(context, 'start')).toBe(0);
     expect(composeCalls(fake.calls)).toEqual([
@@ -69,7 +72,7 @@ describe('runLocalnet', () => {
     '%s works by project name without fetching when the cache is missing',
     async (action, args) => {
       const { dir, fake, context } = await setup();
-      await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), {
+      await rm(localnetCache(dir), {
         recursive: true,
         force: true,
       });
@@ -92,27 +95,17 @@ describe('runLocalnet', () => {
     expect(cmd).toContain(`${join(dir, '..', 'my-modules')}/localnet-overrides/compose.yaml`);
   });
 
-  test('start refuses an invalid or missing localnet row before Compose runs, even when its directory exists', async () => {
-    const { dir, fake, context } = await setup();
-    await writeFile(
-      join(dir, 'links.csv'),
-      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
-    );
-    await mkdir(join(dir, '.cache', 'localnet', 'e214318'), { recursive: true });
-    await expect(runLocalnet(context, 'start')).rejects.toThrow("Vendor commit 'e214318'");
-    await rm(join(dir, 'links.csv'));
-    await expect(runLocalnet(context, 'start')).rejects.toThrow('links.csv has no localnet row.');
+  test('start refuses a SPLICE_VERSION that is not a tag before Compose runs, even when its path exists', async () => {
+    const { dir, fake, context } = await setup(undefined, { SPLICE_VERSION: OUTSIDE_VERSION });
+    await mkdir(join(dir, 'localnet'), { recursive: true });
+    await expect(runLocalnet(context, 'start')).rejects.toThrow('is not a Splice release tag');
     expect(composeCalls(fake.calls)).toEqual([]);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
   });
 
-  test('stop ignores the path from an invalid localnet row and works by project name', async () => {
-    const { dir, fake, context } = await setup();
-    await writeFile(
-      join(dir, 'links.csv'),
-      `${TEST_LOCALNET_REPO},e214318,cluster/compose/localnet,.cache\n`,
-    );
-    await mkdir(join(dir, '.cache', 'localnet', 'e214318'), { recursive: true });
+  test('stop ignores the path from a SPLICE_VERSION that is not a tag and works by project name', async () => {
+    const { dir, fake, context } = await setup(undefined, { SPLICE_VERSION: OUTSIDE_VERSION });
+    await mkdir(join(dir, 'localnet'), { recursive: true });
     expect(await runLocalnet(context, 'stop')).toBe(0);
     expect(composeCalls(fake.calls)).toEqual([['docker', 'compose', '-p', 'localnet', 'down']]);
   });
@@ -120,7 +113,7 @@ describe('runLocalnet', () => {
   test('a non-empty COMPOSE_PROJECT_NAME replaces the pinned project name, with or without files', async () => {
     const { dir, fake, context } = await setup(undefined, { COMPOSE_PROJECT_NAME: 'mine' });
     expect(await runLocalnet(context, 'start')).toBe(0);
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     expect(await runLocalnet(context, 'stop')).toBe(0);
     /** Both Compose commands, with files and then by name. */
     const [start, stop] = composeCalls(fake.calls);
@@ -130,7 +123,7 @@ describe('runLocalnet', () => {
 
   test('does not pass the caller GIT_DIR to the fetch', async () => {
     const { dir, fake, context } = await setup(undefined, { GIT_DIR: '/elsewhere/.git' });
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     await runLocalnet(context, 'start').catch(() => undefined);
     const git = fake.calls.filter((call) => call.cmd[0] === 'git');
     expect(git.length).toBeGreaterThan(0);

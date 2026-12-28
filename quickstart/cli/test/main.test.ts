@@ -25,7 +25,7 @@ describe('runCli', () => {
   test('--help lists the commands', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--help'], io.io)).toBe(0);
-    for (const name of ['setup', 'doctor', 'console', 'shell', 'demo', 'versions', 'vendor']) {
+    for (const name of ['setup', 'doctor', 'console', 'shell', 'demo', 'versions']) {
       expect(io.output()).toContain(name);
     }
     expect(io.output()).toContain('Configure auth, party hint, and test mode');

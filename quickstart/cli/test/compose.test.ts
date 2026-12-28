@@ -12,7 +12,7 @@ import {
   composeProjectName,
 } from '../src/lib/compose.ts';
 import { type Project, readProject, type Settings } from '../src/lib/project.ts';
-import { TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
+import { localnetCache, tempProject } from './project-fixture.ts';
 import { checkoutLocalnet, fakeRunner, testContext } from './runner.ts';
 
 /**
@@ -219,7 +219,7 @@ describe('composeFetched', () => {
   test('fetches LocalNet into the cache before running docker compose when missing', async () => {
     const dir = await tempProject('AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
     /** Expected commit-keyed cache directory, deleted to simulate a cold cache. */
-    const cacheDir = join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA);
+    const cacheDir = localnetCache(dir);
     await rm(cacheDir, { recursive: true, force: true });
     const { runner, calls } = fakeRunner([], checkoutLocalnet);
     const project = readProject(dir, {});
@@ -253,7 +253,7 @@ describe('composeFetched', () => {
 
   test('stops before docker compose when the LocalNet fetch fails', async () => {
     const dir = await tempProject('AUTH_MODE=shared-secret\n');
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     const { runner, calls } = fakeRunner([], (cmd) => (cmd.includes('fetch') ? 1 : 0));
     const project = readProject(dir, {});
     const context = testContext(dir, { runner });
@@ -274,9 +274,7 @@ describe('composeExisting', () => {
       0,
     );
     expect(calls.map(({ cmd }) => cmd[1])).toEqual(['info', 'compose']);
-    expect(calls.at(-1)?.cmd).toContain(
-      join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA, 'compose.yaml'),
-    );
+    expect(calls.at(-1)?.cmd).toContain(join(localnetCache(dir), 'compose.yaml'));
   });
 });
 

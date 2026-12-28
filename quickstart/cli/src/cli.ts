@@ -15,7 +15,6 @@ import { registerOpen } from './commands/open.ts';
 import { registerSetup } from './commands/setup.ts';
 import { registerStack } from './commands/stack.ts';
 import { registerTest } from './commands/testing.ts';
-import { registerVendor } from './commands/vendor.ts';
 import { registerVersions } from './commands/versions.ts';
 import type { CommandContext, FetchLike } from './lib/context.ts';
 import { dryRunRunner, type Runner, realRunner } from './lib/exec.ts';
@@ -133,7 +132,6 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
   registerTest(program, deps);
   registerDev(program, deps);
   registerVersions(program, deps);
-  registerVendor(program, deps);
 
   return program;
 
