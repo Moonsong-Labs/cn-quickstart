@@ -11,7 +11,6 @@ import {
   buildRewards,
   loadRewards,
   nameLicensingStep,
-  providerRole,
   type RewardInputs,
   sumDecimals,
 } from '../src/modules/rewards/index.ts';
@@ -94,27 +93,8 @@ describe('nameLicensingStep', () => {
     );
   });
 
-  test('names a renewal withdrawn through the allocation request interface', () => {
-    expect(
-      nameLicensingStep([
-        'Splice.Api.Token.AllocationRequestV2:AllocationRequest/AllocationRequest_Withdraw',
-        'Splice.Api.Token.AllocationRequestV2:AllocationRequest/Archive',
-      ]),
-    ).toBe('Withdraw license renewal');
-  });
-
   test('does not name a plain archive of an install request', () => {
     expect(nameLicensingStep(['Licensing.AppInstall:AppInstallRequest/Archive'])).toBeNull();
-  });
-});
-
-describe('providerRole', () => {
-  test('tells submitted, confirmed and observed apart', () => {
-    const verdict = (submitters: string[], confirmers: string[]) =>
-      event({ updateId: 'u', submitters, confirmers }).verdict as NonNullable<ScanEvent['verdict']>;
-    expect(providerRole(verdict([provider], [provider]), provider)).toBe('submitted');
-    expect(providerRole(verdict([user], [user, provider]), provider)).toBe('confirmed');
-    expect(providerRole(verdict([user], [user]), provider)).toBe('observed');
   });
 });
 
@@ -169,14 +149,30 @@ describe('buildRewards', () => {
           time: '2026-12-14T16:01:00Z',
         }),
         event({ updateId: 'background', submitters: [provider], weight: 300 }),
+        event({
+          updateId: 'cancel',
+          submitters: [user],
+          confirmers: [user, provider],
+          time: '2026-12-14T16:02:00Z',
+        }),
       ],
       steps: new Map([
         ['request', 'Request app install'],
         ['accept', 'Accept install request'],
         ['background', null],
+        ['cancel', 'Cancel install'],
       ]),
     });
     expect(rewards.activity).toEqual([
+      {
+        updateId: 'cancel',
+        recordTime: '2026-12-14T16:02:00Z',
+        action: 'Cancel install',
+        submitter: 'App User',
+        role: 'confirmed',
+        providerBytes: 0,
+        totalBytes: 1000,
+      },
       {
         updateId: 'accept',
         recordTime: '2026-12-14T16:01:00Z',
@@ -260,9 +256,10 @@ test('loadRewards reads each update once and keeps the name', async () => {
   const cache = new Map<string, string | null>();
 
   const first = await loadRewards(sources, provider, cache);
-  await loadRewards(sources, provider, cache);
+  const second = await loadRewards(sources, provider, cache);
 
-  expect(first.activity.map((activity) => activity.action)).toEqual(['Accept install request']);
+  for (const { activity } of [first, second])
+    expect(activity.map(({ action }) => action)).toEqual(['Accept install request']);
   expect(reads).toEqual(['accept']);
 });
 

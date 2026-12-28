@@ -58,7 +58,7 @@ export function nameLicensingStep(events: readonly string[]): string | null {
  * The App Provider's part in a transaction, from Scan's verdict: it submitted it, it confirmed it as a
  * signatory, or it only saw it.
  */
-export function providerRole(
+function providerRole(
   verdict: NonNullable<ScanEvent['verdict']>,
   provider: string,
 ): RewardActivity['role'] {
