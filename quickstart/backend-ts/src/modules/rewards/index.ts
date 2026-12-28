@@ -28,16 +28,9 @@ export interface RewardCoupon {
   archivedAt?: string;
 }
 
-/** A ledger event reduced to what names a licensing step: its template, and the choice when it is an exercise. */
-export interface LedgerEventSummary {
-  /** `Module:Entity`, without the package. */
-  template: string;
-  /** The exercised choice. Absent for a created contract. */
-  choice?: string;
-}
-
-/** Names for exercised licensing choices, keyed by `Module:Entity` and choice. */
-const CHOICE_NAMES: Record<string, string> = {
+/** Names of the licensing steps, keyed by the event that shows each one, as `summarizeEvents` writes it. */
+const STEP_NAMES: Record<string, string> = {
+  'Licensing.AppInstall:AppInstallRequest': 'Request app install',
   'Licensing.AppInstall:AppInstallRequest/AppInstallRequest_Accept': 'Accept install request',
   'Licensing.AppInstall:AppInstallRequest/AppInstallRequest_Reject': 'Reject install request',
   'Licensing.AppInstall:AppInstall/AppInstall_CreateLicense': 'Create license',
@@ -53,26 +46,12 @@ const CHOICE_NAMES: Record<string, string> = {
 };
 
 /**
- * Names the licensing step a transaction performed, from its events in order. The first exercise with a known
- * name wins. A transaction that creates an `AppInstallRequest` is the App User's install request. Any other
- * exercise on one, such as a plain archive, is not a step.
- * Returns null for anything else, such as the validator's own background transactions.
+ * Names the licensing step a transaction performed, from its events in order. The first event with a known
+ * name wins. Returns null when no event has one, such as for a plain archive of an install request or for the
+ * validator's own background transactions.
  */
-export function nameLicensingStep(events: readonly LedgerEventSummary[]): string | null {
-  for (const event of events) {
-    if (event.choice === undefined) continue;
-    /** The step's name, when this exercise is one the licensing flow performs. */
-    const name = CHOICE_NAMES[`${event.template}/${event.choice}`];
-    if (name) return name;
-  }
-  if (
-    events.some(
-      (event) =>
-        event.template === 'Licensing.AppInstall:AppInstallRequest' && event.choice === undefined,
-    )
-  )
-    return 'Request app install';
-  return null;
+export function nameLicensingStep(events: readonly string[]): string | null {
+  return events.map((event) => STEP_NAMES[event]).find(Boolean) ?? null;
 }
 
 /**
@@ -92,9 +71,9 @@ export function providerRole(
 
 /** Bytes that Scan counted for `provider` in one event. Zero when it counted none. */
 function providerWeight(event: ScanEvent, provider: string): number {
-  return (event.app_activity_records?.records ?? [])
-    .filter((record) => record.party === provider)
-    .reduce((sum, record) => sum + record.weight, 0);
+  return (
+    event.app_activity_records?.records.find((record) => record.party === provider)?.weight ?? 0
+  );
 }
 
 /**
@@ -112,12 +91,9 @@ export function sumDecimals(amounts: readonly string[]): string {
   return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 
-/** Everything `buildRewards` combines into the response. */
+/** Everything `buildRewards` combines into the activity and the rounds. */
 export interface RewardInputs {
   provider: string;
-  featured: boolean;
-  trafficBased: boolean;
-  roundSeconds: number;
   /** Rounds that still count traffic. */
   openRounds: ReadonlySet<number>;
   /** Scan events of the window, oldest first. */
@@ -130,13 +106,15 @@ export interface RewardInputs {
 }
 
 /**
- * Combines Scan's events, the App Provider's names for them and its coupons into the page's response.
+ * Combines Scan's events, the App Provider's names for them and its coupons into the page's activity and rounds.
  * Activity lists only licensing steps, newest first. Rounds list every round with traffic for the App Provider,
  * newest first. A coupon archived before it expired counts as minted. One archived later, or still active
  * after its expiry, expired. `mintedCc`
  * adds up the minted coupons of the listed rounds.
  */
-export function buildRewards(inputs: RewardInputs): AppRewards {
+export function buildRewards(
+  inputs: RewardInputs,
+): Omit<AppRewards, 'featured' | 'trafficBased' | 'roundSeconds'> {
   const { provider } = inputs;
   const activity: RewardActivity[] = [];
   /** Traffic per round: all of it, and the part from licensing steps. */
@@ -199,9 +177,6 @@ export function buildRewards(inputs: RewardInputs): AppRewards {
     });
 
   return {
-    featured: inputs.featured,
-    trafficBased: inputs.trafficBased,
-    roundSeconds: inputs.roundSeconds,
     windowMinutes: WINDOW_MINUTES,
     mintedCc: sumDecimals(minted),
     activity: activity.reverse(),
@@ -213,7 +188,7 @@ export function buildRewards(inputs: RewardInputs): AppRewards {
 export interface RewardSources {
   scan: ScanClient;
   /** The events of one update the App Provider saw. Null when its ledger has no such update. */
-  readUpdate: (updateId: string) => Promise<LedgerEventSummary[] | null>;
+  readUpdate: (updateId: string) => Promise<string[] | null>;
   /** The App Provider's coupons created since the given time, active or archived. */
   listCoupons: (since: Date) => Promise<RewardCoupon[]>;
 }
@@ -266,15 +241,9 @@ export async function loadRewards(
     }),
   );
 
-  return buildRewards({
-    provider,
+  return {
     featured,
-    trafficBased: config.trafficBased,
-    roundSeconds: config.roundSeconds,
-    openRounds,
-    events,
-    steps,
-    coupons,
-    now,
-  });
+    ...config,
+    ...buildRewards({ provider, openRounds, events, steps, coupons, now }),
+  };
 }

@@ -6,7 +6,6 @@ import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-typ
 import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { LedgerApiError } from '../../integrations/ledger/error.ts';
-import type { LedgerEventSummary } from './index.ts';
 
 /** `Module:Entity` of a template ID, without the package ID or name in front. */
 function templateName(templateId: string): string {
@@ -14,31 +13,20 @@ function templateName(templateId: string): string {
 }
 
 /**
- * Reduces a transaction's events to templates and choices, in node order. An exercise through an interface
- * keeps the interface's name, such as the token standard's `AllocationFactory`, not the implementing template.
+ * Reduces a transaction's events to strings, in node order: `Module:Entity` for a created contract, and
+ * `Module:Entity/Choice` for an exercise. An exercise through an interface keeps the interface's name, such as
+ * the token standard's `AllocationFactory`, not the implementing template.
  */
-export function summarizeEvents(
-  events: readonly LedgerCommonSchemas['Event'][],
-): LedgerEventSummary[] {
+export function summarizeEvents(events: readonly LedgerCommonSchemas['Event'][]): string[] {
   /** Each summary with its node ID, to sort by. */
-  const summaries: { nodeId: number; summary: LedgerEventSummary }[] = [];
+  const summaries: { nodeId: number; summary: string }[] = [];
   for (const event of events) {
     if ('ExercisedEvent' in event) {
-      const exercised = event.ExercisedEvent;
-      summaries.push({
-        nodeId: exercised.nodeId,
-        // An exercise through an interface names the interface, which is what the choice belongs to.
-        summary: {
-          template: templateName(exercised.interfaceId ?? exercised.templateId),
-          choice: exercised.choice,
-        },
-      });
+      const { nodeId, interfaceId, templateId, choice } = event.ExercisedEvent;
+      summaries.push({ nodeId, summary: `${templateName(interfaceId ?? templateId)}/${choice}` });
     } else if ('CreatedEvent' in event) {
-      const created = event.CreatedEvent;
-      summaries.push({
-        nodeId: created.nodeId,
-        summary: { template: templateName(created.templateId) },
-      });
+      const { nodeId, templateId } = event.CreatedEvent;
+      summaries.push({ nodeId, summary: templateName(templateId) });
     }
   }
   return summaries.sort((a, b) => a.nodeId - b.nodeId).map(({ summary }) => summary);
@@ -51,7 +39,7 @@ export function summarizeEvents(
  */
 export function createUpdateReader(ledger: LedgerConnection, party: string) {
   /** Reads `updateId`. A missing update gives null; any other failure rejects. */
-  return async (updateId: string): Promise<LedgerEventSummary[] | null> => {
+  return async (updateId: string): Promise<string[] | null> => {
     /** The ledger's answer, or null when it has no such update. */
     const response = await ledger.client
       .post(

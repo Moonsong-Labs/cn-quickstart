@@ -71,9 +71,6 @@ const quietScan: ScanClient = {
 /** Inputs with no activity, which each test extends. */
 const base: RewardInputs = {
   provider,
-  featured: true,
-  trafficBased: true,
-  roundSeconds: 60,
   openRounds: new Set(),
   events: [],
   steps: new Map(),
@@ -85,14 +82,14 @@ describe('nameLicensingStep', () => {
   test('names the first licensing exercise', () => {
     expect(
       nameLicensingStep([
-        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'AppInstallRequest_Accept' },
-        { template: 'Licensing.AppInstall:AppInstall' },
+        'Licensing.License:LicenseRenewalRequest/LicenseRenewalRequest_CompleteRenewal',
+        'Splice.Api.Token.AllocationInstructionV2:AllocationFactory/AllocationFactory_Allocate',
       ]),
-    ).toBe('Accept install request');
+    ).toBe('Complete license renewal');
   });
 
   test('names a lone install request as the App User request', () => {
-    expect(nameLicensingStep([{ template: 'Licensing.AppInstall:AppInstallRequest' }])).toBe(
+    expect(nameLicensingStep(['Licensing.AppInstall:AppInstallRequest'])).toBe(
       'Request app install',
     );
   });
@@ -100,21 +97,14 @@ describe('nameLicensingStep', () => {
   test('names a renewal withdrawn through the allocation request interface', () => {
     expect(
       nameLicensingStep([
-        {
-          template: 'Splice.Api.Token.AllocationRequestV2:AllocationRequest',
-          choice: 'AllocationRequest_Withdraw',
-        },
-        { template: 'Splice.Api.Token.AllocationRequestV2:AllocationRequest', choice: 'Archive' },
+        'Splice.Api.Token.AllocationRequestV2:AllocationRequest/AllocationRequest_Withdraw',
+        'Splice.Api.Token.AllocationRequestV2:AllocationRequest/Archive',
       ]),
     ).toBe('Withdraw license renewal');
   });
 
   test('does not name a plain archive of an install request', () => {
-    expect(
-      nameLicensingStep([
-        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'Archive' },
-      ]),
-    ).toBeNull();
+    expect(nameLicensingStep(['Licensing.AppInstall:AppInstallRequest/Archive'])).toBeNull();
   });
 });
 
@@ -159,12 +149,9 @@ test('summarizeEvents keeps creations and exercises in node order, naming interf
       },
     ] as never),
   ).toEqual([
-    { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'AppInstallRequest_Accept' },
-    { template: 'Licensing.AppInstall:AppInstall' },
-    {
-      template: 'Splice.Api.Token.AllocationInstructionV2:AllocationFactory',
-      choice: 'AllocationFactory_Allocate',
-    },
+    'Licensing.AppInstall:AppInstallRequest/AppInstallRequest_Accept',
+    'Licensing.AppInstall:AppInstall',
+    'Splice.Api.Token.AllocationInstructionV2:AllocationFactory/AllocationFactory_Allocate',
   ]);
 });
 
@@ -266,9 +253,7 @@ test('loadRewards reads each update once and keeps the name', async () => {
     },
     readUpdate: async (updateId: string) => {
       reads.push(updateId);
-      return [
-        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'AppInstallRequest_Accept' },
-      ];
+      return ['Licensing.AppInstall:AppInstallRequest/AppInstallRequest_Accept'];
     },
     listCoupons: async () => [],
   };
