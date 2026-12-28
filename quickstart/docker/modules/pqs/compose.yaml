@@ -2,18 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 ---
 x-vars:
-  app-provider-pqs-env: &app-provider-pqs-env
-    path: ${MODULES_DIR}/pqs/env/app-provider/${PQS_APP_PROVIDER_PROFILE}/${AUTH_MODE}.env
-    required: false
-
-  app-user-pqs-env: &app-user-pqs-env
-    path: ${MODULES_DIR}/pqs/env/app-user/${PQS_APP_USER_PROFILE}/${AUTH_MODE}.env
-    required: false
-
-  sv-pqs-env: &sv-pqs-env
-    path: ${MODULES_DIR}/pqs/env/sv/${PQS_SV_PROFILE}.env
-    required: false
-
   app-provider-pqs-onboarding-env: &app-provider-pqs-onboarding-env
     path: ${MODULES_DIR}/pqs/onboarding/app-provider/${PQS_APP_PROVIDER_PROFILE}/${AUTH_MODE}.env
     required: false
@@ -22,72 +10,54 @@ x-vars:
     path: ${MODULES_DIR}/pqs/onboarding/app-user/${PQS_APP_USER_PROFILE}/${AUTH_MODE}.env
     required: false
 
+  pqs: &pqs
+    image: ${PQS_IMAGE}:${PQS_VERSION}
+    volumes:
+      - onboarding:/onboarding
+    command:
+      - "pipeline"
+      - "ledger"
+      - "postgres-document"
+    depends_on:
+      canton:
+        condition: service_healthy
+      splice-onboarding:
+        condition: service_healthy
+    restart: on-failure:100
+
 volumes:
   onboarding:
 
 services:
   pqs-app-provider:
-    image: ${PQS_IMAGE}:${PQS_VERSION}
+    <<: *pqs
     container_name: pqs-app-provider
     env_file:
       - ${MODULES_DIR}/pqs/env/pqs.env
       - *app-provider-pqs-onboarding-env
-      - *app-provider-pqs-env
-    volumes:
-      - onboarding:/onboarding
-    command:
-      - "pipeline"
-      - "ledger"
-      - "postgres-document"
-    depends_on:
-      canton:
-        condition: service_healthy
-      splice-onboarding:
-        condition: service_healthy
-    restart: on-failure:100
+      - path: ${MODULES_DIR}/pqs/env/app-provider/${PQS_APP_PROVIDER_PROFILE}/${AUTH_MODE}.env
+        required: false
     profiles:
       - pqs-app-provider
 
   pqs-app-user:
-    image: ${PQS_IMAGE}:${PQS_VERSION}
+    <<: *pqs
     container_name: pqs-app-user
     env_file:
       - ${MODULES_DIR}/pqs/env/pqs.env
       - *app-user-pqs-onboarding-env
-      - *app-user-pqs-env
-    volumes:
-      - onboarding:/onboarding
-    command:
-      - "pipeline"
-      - "ledger"
-      - "postgres-document"
-    depends_on:
-      canton:
-        condition: service_healthy
-      splice-onboarding:
-        condition: service_healthy
-    restart: on-failure:100
+      - path: ${MODULES_DIR}/pqs/env/app-user/${PQS_APP_USER_PROFILE}/${AUTH_MODE}.env
+        required: false
     profiles:
       - pqs-app-user
 
   pqs-sv:
-    image: ${PQS_IMAGE}:${PQS_VERSION}
+    <<: *pqs
     container_name: pqs-sv
     env_file:
       - ${MODULES_DIR}/pqs/env/pqs.env
-      - *sv-pqs-env
-    volumes:
-      - onboarding:/onboarding
-    command:
-      - "pipeline"
-      - "ledger"
-      - "postgres-document"
-    depends_on:
-      canton:
-        condition: service_healthy
-      splice-onboarding:
-        condition: service_healthy
-    restart: on-failure:100
+      - path: ${MODULES_DIR}/pqs/env/sv/${PQS_SV_PROFILE}.env
+        required: false
     profiles:
       - pqs-sv
 
