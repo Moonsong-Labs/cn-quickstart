@@ -129,9 +129,13 @@ describe('runRestart', () => {
     expect(await runRestart(context, 'backend')).toBe(0);
     const compose = commands(fake.calls).filter((cmd) => cmd[1] === 'compose');
     expect(compose[0]?.slice(-2)).toEqual(['build', 'backend-service']);
-    expect(compose[1]).toEqual(
-      expect.arrayContaining(['rm', '-s', '-f', 'backend-service', 'register-app-user-tenant']),
-    );
+    expect(compose[1]?.slice(-5)).toEqual([
+      'rm',
+      '-s',
+      '-f',
+      'backend-service',
+      'register-app-user-tenant',
+    ]);
     expect(compose[2]).toEqual(expect.arrayContaining(['up', 'register-app-user-tenant']));
   });
 
