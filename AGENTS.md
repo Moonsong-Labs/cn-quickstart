@@ -25,9 +25,9 @@ pnpm qs localnet status
 pnpm qs localnet clean    # stop and remove data when done
 ```
 
-Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the Java backend, the React frontend and the Daml model.
+Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the TypeScript backend, the React frontend and the Daml model.
 
-**To study or extend the Quickstart application** (the licensing demo with a Java backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, JDK 21, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
+**To study or extend the Quickstart application** (the licensing demo with a TypeScript backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
 
 ## LocalNet facts
 
@@ -52,7 +52,7 @@ TZ=UTC lnav -n -I config/lnav -c ';SELECT * FROM qs_errors' logs
 TZ=UTC lnav -n -I config/lnav -c '|qs-trace <trace-id>' logs
 ```
 
-`qs_errors` lists every warning and error with its trace ID. `|qs-trace` prints one request across the backend, Canton and Splice. With `BACKEND=ts`, the backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, search the files in `logs/` for the trace ID.
+`qs_errors` lists every warning and error with its trace ID. `|qs-trace` prints one request across the backend, Canton and Splice. The backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, search the files in `logs/` for the trace ID.
 
 `pnpm qs start`, `stop` and `clean` also copy the logs. Each copy replaces the last one. For people, `pnpm qs logs --open` opens the viewer. See [Debugging and troubleshooting with lnav](sdk/docs/sharable/sdk/quickstart/operate/lnav-in-cn.rst).
 
@@ -68,6 +68,6 @@ The [Versions](README.md#versions) table in `README.md` lists each pinned versio
 
 ## Changing this repository
 
-- Build: `pnpm qs build`. Daml tests: `pnpm qs test daml`. Integration tests: `pnpm qs test integration`.
+- Build: `pnpm qs build`. Daml tests: `pnpm qs test daml` (requires a JDK). Integration tests: `pnpm qs test integration`.
 - Run `pnpm qs --help` for all commands.
 - New source files carry the header used in existing files, for example in `quickstart/cli/src/main.ts`.

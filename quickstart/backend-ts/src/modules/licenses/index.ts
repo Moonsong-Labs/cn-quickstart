@@ -5,7 +5,12 @@ import { Allocation } from '../../../build/generated-daml-bindings/splice-api-to
 import { License, type License_Expire, LicenseRenewalRequest } from '../../daml/licensing.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
 import { exerciseChoice } from '../../integrations/ledger/exercise.ts';
-import { type Contract, decodeContract, findActiveById } from '../../integrations/pqs/contracts.ts';
+import {
+  type Contract,
+  decodeContract,
+  findActiveById,
+  queryPqs,
+} from '../../integrations/pqs/contracts.ts';
 import type { createTokenRegistry } from '../../integrations/token-registry/client.ts';
 import { TokenRegistryError } from '../../integrations/token-registry/error.ts';
 import { type RenewalInput, renewalTimestamps, timestampMicros } from './renewal-input.ts';
@@ -54,9 +59,10 @@ export async function findActiveLicenses(
   pool: Pool,
   party: string,
 ): Promise<LicenseWithRenewalRequests[]> {
-  const { rows } = await pool
-    .query<LicenseRow>(
-      `
+  const rows = await queryPqs<LicenseRow>(
+    pool,
+    'list active licenses',
+    `
     SELECT license.contract_id AS license_contract_id,
            license.payload AS license_payload,
            renewal.contract_id AS renewal_contract_id,
@@ -73,17 +79,14 @@ export async function findActiveLicenses(
     WHERE license.payload->>'user' = $5 OR license.payload->>'provider' = $5
     ORDER BY license.contract_id, renewal.contract_id, allocation.contract_id
   `,
-      [
-        License.templateId.replace(/^#/, ''),
-        LicenseRenewalRequest.templateId.replace(/^#/, ''),
-        AllocationRequest.templateId.replace(/^#/, ''),
-        Allocation.templateId.replace(/^#/, ''),
-        party,
-      ],
-    )
-    .catch((cause: unknown) => {
-      throw new Error('Failed to list active licenses', { cause });
-    });
+    [
+      License.templateId.replace(/^#/, ''),
+      LicenseRenewalRequest.templateId.replace(/^#/, ''),
+      AllocationRequest.templateId.replace(/^#/, ''),
+      Allocation.templateId.replace(/^#/, ''),
+      party,
+    ],
+  );
 
   const licenses = new Map<string, LicenseWithRenewalRequests>();
   for (const row of rows) {
@@ -121,24 +124,25 @@ export async function findActiveRenewalAllocation(
   renewalId: ContractId<LicenseRenewalRequest>,
   allocationId: string,
 ) {
-  const { rows } = await pool
-    .query<{ contract_id: string; payload: unknown; matches_renewal: boolean }>(
-      `SELECT allocation.contract_id, allocation.payload,
+  const rows = await queryPqs<{
+    contract_id: string;
+    payload: unknown;
+    matches_renewal: boolean;
+  }>(
+    pool,
+    'find the funded renewal allocation',
+    `SELECT allocation.contract_id, allocation.payload,
               COALESCE((${renewalAllocationMatch}), false) AS matches_renewal
        FROM active($1) allocation
        LEFT JOIN active($2) request_view ON request_view.contract_id = $3
        WHERE allocation.contract_id = $4`,
-      [
-        Allocation.templateId.replace(/^#/, ''),
-        AllocationRequest.templateId.replace(/^#/, ''),
-        renewalId,
-        allocationId,
-      ],
-    )
-    .catch((cause: unknown) => {
-      throw new Error('Failed to find the funded renewal allocation', { cause });
-    });
-  if (rows.length > 1) throw new Error('Multiple active PQS contracts for the renewal allocation');
+    [
+      Allocation.templateId.replace(/^#/, ''),
+      AllocationRequest.templateId.replace(/^#/, ''),
+      renewalId,
+      allocationId,
+    ],
+  );
   const [allocation] = rows;
   if (!allocation) return undefined;
   return allocation.matches_renewal ? decodeContract(Allocation, allocation) : null;
@@ -152,12 +156,6 @@ function licenseNumber(value: string) {
 }
 
 function renewalFeeAmount(value: string) {
-  if (
-    !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) ||
-    !Number.isFinite(Number(value))
-  ) {
-    throw new Error('Invalid renewal fee amount');
-  }
   // Node 24 supports raw JSON numbers, but the ES2024 typings do not expose rawJSON.
   return (JSON as JSON & { rawJSON(value: string): object }).rawJSON(value);
 }
@@ -239,7 +237,6 @@ export async function expireLicense(
     argument: { actor: providerParty, meta: { values } },
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return 'expired';
 }
@@ -265,7 +262,6 @@ export async function withdrawLicenseRenewalRequest(
     },
     commandId,
     actAs: [provider],
-    readAs: [provider],
   });
   return 'withdrawn';
 }
@@ -304,7 +300,6 @@ export async function requestLicenseRenewal(
     },
     commandId,
     actAs: [providerParty],
-    readAs: [providerParty],
   });
   return 'created';
 }

@@ -12,7 +12,7 @@ Debugging and troubleshooting with lnav
 `lnav <https://lnav.org>`__ is a log viewer that runs in the terminal.
 Quickstart uses it to show the logs of every container as one timeline: the backend, Canton, Splice, PQS, nginx, Keycloak, and PostgreSQL.
 
-With the TypeScript backend, all the work that one request causes has the same trace ID.
+All the work that one request causes has the same trace ID.
 This guide takes the trace ID from an error message in the UI and follows it to the cause in Canton.
 
 Install lnav
@@ -30,9 +30,7 @@ Quickstart includes it in ``quickstart/config/lnav``, with its own views and scr
 Open the logs
 =============
 
-Trace IDs that start in the UI need the TypeScript backend.
-If the application already runs with the Java backend, stop it with ``pnpm qs stop``.
-Add ``BACKEND=ts`` to ``quickstart/.env.local``, then start the application and open the logs:
+Start the application and open the logs:
 
 ::
 
@@ -199,7 +197,7 @@ The install request was accepted once, by the first command. Nothing is broken, 
 Trace your own API call
 =======================
 
-You can choose the trace ID of a call to the JSON Ledger API or to the TypeScript backend.
+You can choose the trace ID of a call to the JSON Ledger API or to the backend.
 Send it in a `traceparent <https://www.w3.org/TR/trace-context/#traceparent-header>`__ header.
 This example creates a party with the token from the :ref:`JSON API tutorial <quickstart-json-api-get-a-token>`:
 
@@ -218,7 +216,7 @@ Paste the last line of the output into lnav.
 Canton starts a new trace for some later work, such as when each node stores the new party.
 To find those lines, use ``|qs-view`` and filter by a name or an ID instead: ``:filter-in Bob``.
 
-Every response of the TypeScript backend has the trace ID in its ``x-trace-id`` header, so you can also read it in the network tab of your browser.
+Every response of the backend has the trace ID in its ``x-trace-id`` header, so you can also read it in the network tab of your browser.
 
 Find other problems
 ===================
@@ -235,11 +233,11 @@ Queries
    * - ``;SELECT * FROM qs_errors``
      - Every warning and error, with its trace ID.
    * - ``;SELECT * FROM qs_requests``
-     - Every HTTP request that the TypeScript backend answered, with its status and duration.
+     - Every HTTP request that the backend answered, with its status and duration.
    * - ``;SELECT * FROM qs_requests WHERE status >= 400``
      - Only the requests that failed.
    * - ``;SELECT * FROM qs_commands``
-     - Every ledger command that the TypeScript backend sent, and how it ended.
+     - Every ledger command that the backend sent, and how it ended.
    * - ``;SELECT * FROM qs_commands ORDER BY ms DESC``
      - The slowest commands first.
 
@@ -329,23 +327,13 @@ To share the logs, run this from ``quickstart/``:
 
 The logs contain party names, and can contain contract data. Share them only with people who may see that data.
 
-When an integration test fails in this repository's CI, the workflow run has the same files in the artifact ``container-logs-java`` or ``container-logs-ts``.
+When an integration test fails in this repository's CI, the workflow run has the same files in the artifact ``container-logs``.
 
 To open logs from CI or from another person, unpack them and run this from ``quickstart/``:
 
 ::
 
    TZ=UTC lnav -I config/lnav -c '|qs-view' path/to/logs
-
-If you run the Java backend
-===========================
-
-Quickstart runs the Java backend unless you set ``BACKEND=ts``.
-lnav reads its logs, but they have no trace ID.
-The UI shows none in its error messages, and ``qs_requests`` and ``qs_commands`` are empty.
-
-The other steps still work. The backend and Canton both log the command ID and the contract ID.
-Filter by one of them to find a Canton line, then use the trace ID of that line with ``|qs-trace``.
 
 Troubleshooting
 ===============

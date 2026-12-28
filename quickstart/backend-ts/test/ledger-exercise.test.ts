@@ -2,7 +2,7 @@ import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-typ
 import { ContractId } from '@daml/types';
 import { afterEach, expect, test, vi } from 'vitest';
 import { LEDGER_REQUEST_TIMEOUT_MS } from '../src/config/ledger.ts';
-import { AppInstall, AppInstallRequest } from '../src/daml/licensing.ts';
+import { AppInstallRequest } from '../src/daml/licensing.ts';
 import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { LedgerApiError } from '../src/integrations/ledger/error.ts';
 import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
@@ -107,7 +107,6 @@ test('Encodes the generated choice, authenticates and returns its decoded contra
           userId: 'provider-service',
           commandId: options.commandId,
           actAs: options.actAs,
-          readAs: [],
           commands: [
             {
               ExerciseCommand: {
@@ -126,24 +125,6 @@ test('Encodes the generated choice, authenticates and returns its decoded contra
       },
     },
   ]);
-});
-
-test('Forwards disclosed contracts and readAs parties using the SDK request schema', async () => {
-  const { connection, state } = await setup();
-  const disclosedContracts = [
-    {
-      templateId: AppInstall.templateId,
-      contractId: 'disclosed-contract',
-      createdEventBlob: 'blob',
-    },
-  ];
-  await exerciseChoice(connection, { ...options, readAs: ['reader::test'], disclosedContracts });
-  expect(state.requests[0].body).toMatchObject({
-    commands: { readAs: ['reader::test'], disclosedContracts },
-    transactionFormat: {
-      eventFormat: { filtersByParty: { 'provider::test': {}, 'reader::test': {} } },
-    },
-  });
 });
 
 test('Selects the requested root exercise despite unrelated events and recursive descendants', async () => {
@@ -199,18 +180,12 @@ test('Preserves ledger rejection without retrying the exercise', async () => {
   expect(state.requests).toHaveLength(1);
 });
 
-test('Rejects invalid identifiers, parties and arguments before submitting', async () => {
+test('Rejects an invalid argument before submitting', async () => {
   const { connection, state } = await setup();
-  for (const invalid of [
-    { ...options, commandId: ' ' },
-    { ...options, contractId: ContractId(AppInstallRequest).decoder.runWithException(' ') },
-    { ...options, actAs: [] },
-    { ...options, actAs: [' '] },
-    { ...options, readAs: [' '] },
-    { ...options, argument: { ...options.argument, meta: undefined } },
-  ]) {
-    await expect(exerciseChoice(connection, invalid as typeof options)).rejects.toThrow();
-  }
+  const argument = { ...options.argument, meta: { values: { note: 42 } } };
+  await expect(
+    exerciseChoice(connection, { ...options, argument } as unknown as typeof options),
+  ).rejects.toThrow();
   expect(state.requests).toHaveLength(0);
 });
 
@@ -281,30 +256,40 @@ test('Logs a committed command with its update ID', async () => {
   ]);
 });
 
-test.each([
-  [
-    'a ledger rejection by its code',
-    {
-      code: 'CONTRACT_NOT_FOUND',
-      cause: 'private ledger details',
-      context: {},
-      errorCategory: 11,
-      grpcCodeValue: 5,
-    },
-    { errorCode: 'CONTRACT_NOT_FOUND' },
-  ],
-  ['a transport failure by its name', new TypeError('private host'), { errorName: 'TypeError' }],
-])('Logs %s without its details', async (_case, failure, expected) => {
-  const { connection } = await setup();
-  vi.spyOn(connection.client, 'post').mockRejectedValueOnce(failure);
-  const logs = captureLogs();
-  await expect(exerciseChoice(connection, options)).rejects.toBeInstanceOf(LedgerApiError);
-  expect(logs('WARN')).toEqual([
-    expect.objectContaining({
-      message: `${accept.choiceName} failed`,
-      commandId: options.commandId,
-      ...expected,
-    }),
-  ]);
-  expect(JSON.stringify(logs())).not.toContain('private');
+/** Builds a ledger error whose details must stay out of the log. */
+const ledgerError = (code: string, errorCategory: number) => ({
+  code,
+  cause: 'private ledger details',
+  context: {},
+  errorCategory,
+  grpcCodeValue: 5,
 });
+
+test.each([
+  ['CONTRACT_NOT_FOUND', ledgerError('CONTRACT_NOT_FOUND', 11), 'failed'],
+  ['DUPLICATE_COMMAND', ledgerError('DUPLICATE_COMMAND', 10), 'failed'],
+  [
+    'SUBMISSION_ALREADY_IN_FLIGHT',
+    ledgerError('SUBMISSION_ALREADY_IN_FLIGHT', 2),
+    'submission outcome unknown',
+  ],
+  ['REQUEST_TIME_OUT', ledgerError('REQUEST_TIME_OUT', 3), 'submission outcome unknown'],
+  ['TypeError', new TypeError('private host'), 'submission outcome unknown'],
+  ['TimeoutError', new DOMException('private host', 'TimeoutError'), 'submission outcome unknown'],
+])(
+  'Logs %s without its details and says if the outcome is known',
+  async (name, failure, outcome) => {
+    const { connection } = await setup();
+    vi.spyOn(connection.client, 'post').mockRejectedValueOnce(failure);
+    const logs = captureLogs();
+    await expect(exerciseChoice(connection, options)).rejects.toBeInstanceOf(LedgerApiError);
+    expect(logs('WARN')).toEqual([
+      expect.objectContaining({
+        message: `${accept.choiceName} ${outcome}`,
+        commandId: options.commandId,
+        [failure instanceof Error ? 'errorName' : 'errorCode']: name,
+      }),
+    ]);
+    expect(JSON.stringify(logs())).not.toContain('private');
+  },
+);

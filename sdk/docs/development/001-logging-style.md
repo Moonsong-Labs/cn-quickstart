@@ -4,7 +4,7 @@ Quickstart has no log server. Every container writes to stdout, and [lnav](../sh
 
 ## The format
 
-The TypeScript backend and PQS write one JSON object per line, with the field names that Canton and Splice use. One lnav format then reads all four.
+The backend and PQS write one JSON object per line, with the field names that Canton and Splice use. One lnav format then reads all four.
 
 ```json
 {"@timestamp":"2026-01-01T12:00:00.000Z","level":"INFO","logger_name":"backend.ledger","message":"License_Renew committed","trace-id":"4bf9…4736","span-id":"00f0…02b7","span-name":"POST /licenses/{id}:renew","commandId":"renew-1","updateId":"1220…","durationMs":412}
@@ -67,19 +67,3 @@ The TypeScript logger has no `DEBUG`. Canton and Splice write it, and lnav hides
 - Query strings, because an OIDC callback has its authorization code there.
 - Error text from another service, unless you know that it can't contain any of these. Log `errorCode` and `errorName` instead.
 - Personal data.
-
-## The Java backend
-
-The Java backend writes JSON through Logback, with the same names for the time, level, logger, and message. Its lines have no trace ID.
-
-Pass values with `addKeyValue`, and the exception with `setCause`:
-
-```java
-logger.atError()
-      .addKeyValue("commandId", commandId)
-      .addKeyValue("contractId", contractId)
-      .setCause(ex)
-      .log("acceptAppInstallRequest failed");
-```
-
-`TracingUtils` logs the start of a service call with its fields, and whether it succeeded. It also writes to an OpenTelemetry span, but nothing collects those spans.

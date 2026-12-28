@@ -44,9 +44,6 @@ reviews:
     - "!**/*.png"
     - "!**/*.svg"
     - "!**/*.drawio"
-    - "!quickstart/gradle/wrapper/**"
-    - "!quickstart/gradlew"
-    - "!quickstart/gradlew.bat"
 
   auto_review:
     enabled: true

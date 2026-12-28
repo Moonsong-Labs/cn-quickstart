@@ -19,9 +19,13 @@ SELECT log_time, "span-name" AS request, status, durationMs AS ms, commandId AS 
 FROM canton_logstash_json
 WHERE logger_name = 'backend.http' AND status IS NOT NULL;
 
--- One row per ledger command that committed or failed. A command still running is not listed.
+-- One row per ledger command that has ended. The outcome is unknown when the ledger did not answer in
+-- time, because the command may still commit. A command still running is not listed.
 CREATE TEMP VIEW IF NOT EXISTS qs_commands AS
-SELECT log_time, choiceName AS choice, iif(log_level = 'info', 'committed', 'failed') AS outcome,
+SELECT log_time, choiceName AS choice, 
+       CASE WHEN log_level = 'info' THEN 'committed'
+            WHEN log_body LIKE '%outcome unknown%' THEN 'unknown'
+            ELSE 'failed' END AS outcome,
        coalesce(errorCode, errorName) AS error, durationMs AS ms, commandId AS command_id,
        updateId AS update_id, "trace-id" AS trace_id
 FROM canton_logstash_json

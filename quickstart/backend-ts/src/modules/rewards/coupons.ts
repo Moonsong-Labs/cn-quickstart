@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import type { Pool } from 'pg';
-import { PqsContractError } from '../../integrations/pqs/contracts.ts';
+import { queryPqs } from '../../integrations/pqs/contracts.ts';
 import type { RewardCoupon } from './index.ts';
 
 /** The coupon template, in PQS's package-name form. */
@@ -22,19 +22,13 @@ export function createCouponReader(pqs: Pool, provider: string) {
   /** Lists the coupons created at or after `since`. */
   return async (since: Date): Promise<RewardCoupon[]> => {
     /** One row per coupon contract, archived or not. */
-    const { rows } = await pqs
-      .query<CouponRow>(
-        `SELECT payload, archived_effective_at FROM creates($1)
+    const rows = await queryPqs<CouponRow>(
+      pqs,
+      `list PQS contracts for ${COUPON_TEMPLATE}`,
+      `SELECT payload, archived_effective_at FROM creates($1)
          WHERE payload->>'provider' = $2 AND created_effective_at >= $3`,
-        [COUPON_TEMPLATE, provider, since],
-      )
-      .catch((cause: unknown) => {
-        throw new PqsContractError(
-          'query',
-          `Failed to list PQS contracts for ${COUPON_TEMPLATE}`,
-          cause,
-        );
-      });
+      [COUPON_TEMPLATE, provider, since],
+    );
     return rows.map(({ payload, archived_effective_at }) => ({
       round: Number(payload.round.number),
       amount: payload.amount,

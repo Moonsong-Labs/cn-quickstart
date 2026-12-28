@@ -10,6 +10,15 @@ export function isPositiveDuration(duration: string): boolean {
   return parsed !== undefined && Number.isFinite(parsed.value) && parsed.value > 0;
 }
 
+const UNIT_NAME: Record<string, string> = { s: 'second', m: 'minute', h: 'hour', d: 'day' };
+
+/** Writes a duration in words, as in `20 minutes`. Returns any other text as it is. */
+export function formatDuration(duration: string): string {
+  const parsed = parseDuration(duration);
+  if (!parsed) return duration;
+  return `${parsed.value} ${UNIT_NAME[parsed.unit]}${parsed.value === 1 ? '' : 's'}`;
+}
+
 export function toISO_8601(duration: string): string {
   const parsed = parseDuration(duration);
   if (!parsed) throw new Error(`Invalid duration format: ${duration}`);

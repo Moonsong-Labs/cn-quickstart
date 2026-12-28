@@ -115,7 +115,6 @@ test('Accepts a request as AppProvider and returns the installation from the led
       userId: appDependencies.ledger.ledgerUserId,
       commandId,
       actAs: [providerParty],
-      readAs: [providerParty],
       commands: [
         {
           ExerciseCommand: {
@@ -385,7 +384,6 @@ test('Rejects a request as AppProvider and returns an empty response', async () 
     commands: {
       commandId,
       actAs: [providerParty],
-      readAs: [providerParty],
       commands: [
         {
           ExerciseCommand: {
