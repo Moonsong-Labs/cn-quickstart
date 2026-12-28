@@ -16,7 +16,6 @@ function templateName(templateId: string): string {
 /**
  * Reduces a transaction's events to templates and choices, in node order. An exercise through an interface
  * keeps the interface's name, such as the token standard's `AllocationFactory`, not the implementing template.
- * Archived events add nothing that names a step, so they are left out.
  */
 export function summarizeEvents(
   events: readonly LedgerCommonSchemas['Event'][],

@@ -39,7 +39,7 @@ const roundResponse = t.Object({
 });
 
 /** Runtime and API schema of `GET /rewards`. */
-const rewardsResponse = t.Object({
+export const rewardsResponse = t.Object({
   featured: t.Boolean(),
   trafficBased: t.Boolean(),
   roundSeconds: t.Integer(),

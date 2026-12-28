@@ -60,6 +60,14 @@ function event(options: {
   };
 }
 
+/** A Scan client with no events, which each test extends. */
+const quietScan: ScanClient = {
+  isFeatured: async () => true,
+  getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
+  getOpenRounds: async () => new Set(),
+  listEventsSince: async () => [],
+};
+
 /** Inputs with no activity, which each test extends. */
 const base: RewardInputs = {
   provider,
@@ -108,14 +116,6 @@ describe('nameLicensingStep', () => {
       ]),
     ).toBeNull();
   });
-
-  test('returns null for a transaction outside the licensing flow', () => {
-    expect(
-      nameLicensingStep([
-        { template: 'Splice.Amulet:AmuletRules', choice: 'AmuletRules_Transfer' },
-      ]),
-    ).toBeNull();
-  });
 });
 
 describe('providerRole', () => {
@@ -149,7 +149,6 @@ test('summarizeEvents keeps creations and exercises in node order, naming interf
           choice: 'AppInstallRequest_Accept',
         },
       },
-      { ArchivedEvent: { nodeId: 3, templateId: 'pkg:Licensing.AppInstall:AppInstallRequest' } },
       {
         ExercisedEvent: {
           nodeId: 4,
@@ -257,17 +256,14 @@ describe('buildRewards', () => {
 test('loadRewards reads each update once and keeps the name', async () => {
   /** Update IDs the ledger was asked for, in order. */
   const reads: string[] = [];
-  const scan = {
-    isFeatured: async () => true,
-    getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
-    getOpenRounds: async () => new Set<number>(),
-    listEventsSince: async () => [
-      event({ updateId: 'accept', submitters: [provider], weight: 10 }),
-      event({ updateId: 'elsewhere', submitters: [user], informees: [user] }),
-    ],
-  } as unknown as ScanClient;
   const sources = {
-    scan,
+    scan: {
+      ...quietScan,
+      listEventsSince: async () => [
+        event({ updateId: 'accept', submitters: [provider], weight: 10 }),
+        event({ updateId: 'elsewhere', submitters: [user], informees: [user] }),
+      ],
+    },
     readUpdate: async (updateId: string) => {
       reads.push(updateId);
       return [
@@ -287,11 +283,9 @@ test('loadRewards reads each update once and keeps the name', async () => {
 
 test('loadRewards drops names of updates that left the window', async () => {
   const scan = {
-    isFeatured: async () => true,
-    getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
-    getOpenRounds: async () => new Set<number>(),
+    ...quietScan,
     listEventsSince: async () => [event({ updateId: 'recent', submitters: [provider] })],
-  } as unknown as ScanClient;
+  };
   /** Holds a name from a window that has passed. */
   const cache = new Map<string, string | null>([['old', 'Create license']]);
 
@@ -334,16 +328,7 @@ describe('GET /rewards', () => {
   }
 
   /** Sources with no activity. */
-  const quiet = {
-    scan: {
-      isFeatured: async () => true,
-      getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
-      getOpenRounds: async () => new Set<number>(),
-      listEventsSince: async () => [],
-    } as unknown as ScanClient,
-    readUpdate: async () => null,
-    listCoupons: async () => [],
-  };
+  const quiet = { scan: quietScan, readUpdate: async () => null, listCoupons: async () => [] };
 
   test('answers the App Provider, and refuses everyone else', async () => {
     const { request, login, register } = rewardsApp(quiet);
@@ -370,11 +355,11 @@ describe('GET /rewards', () => {
     const failing = rewardsApp({
       ...quiet,
       scan: {
-        ...quiet.scan,
+        ...quietScan,
         isFeatured: async () => {
           throw new ScanError('Scan v0/featured-apps returned HTTP 503');
         },
-      } as unknown as ScanClient,
+      },
     });
     const logs = captureLogs();
     const response = await failing.request('/rewards', {

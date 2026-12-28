@@ -1,49 +1,21 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import type { Static } from 'elysia';
+import type { rewardsResponse } from '../../http/routes/rewards.ts';
 import type { ScanClient, ScanEvent } from '../../integrations/scan/client.ts';
 
 /** How far back the page looks for activity and rounds, in minutes. */
 export const WINDOW_MINUTES = 30;
 
-/** How the App Provider took part in a transaction, which decides what it earns. */
-export type RewardRole = 'submitted' | 'confirmed' | 'observed';
+/** The response of `GET /rewards`. */
+type AppRewards = Static<typeof rewardsResponse>;
 
 /** One licensing transaction and the traffic it counted for the App Provider. */
-export interface RewardActivity {
-  updateId: string;
-  recordTime: string;
-  action: string;
-  submitter: 'App Provider' | 'App User';
-  role: RewardRole;
-  providerBytes: number;
-  totalBytes: number;
-  round?: number;
-}
-
-/** Where a round stands for the App Provider. */
-export type RoundStatus = 'open' | 'closed' | 'coupon' | 'minted' | 'expired';
+type RewardActivity = AppRewards['activity'][number];
 
 /** One round in which the App Provider had traffic, and its coupon once there is one. */
-export interface RewardRound {
-  round: number;
-  status: RoundStatus;
-  providerBytes: number;
-  licensingBytes: number;
-  amountCc?: string;
-  expiresAt?: string;
-}
-
-/** The response of `GET /rewards`. */
-export interface AppRewards {
-  featured: boolean;
-  trafficBased: boolean;
-  roundSeconds: number;
-  windowMinutes: number;
-  mintedCc: string;
-  activity: RewardActivity[];
-  rounds: RewardRound[];
-}
+type RewardRound = AppRewards['rounds'][number];
 
 /**
  * One of the App Provider's reward coupons, active or archived.
@@ -110,7 +82,7 @@ export function nameLicensingStep(events: readonly LedgerEventSummary[]): string
 export function providerRole(
   verdict: NonNullable<ScanEvent['verdict']>,
   provider: string,
-): RewardRole {
+): RewardActivity['role'] {
   if (verdict.submitting_parties.includes(provider)) return 'submitted';
   const confirms = verdict.transaction_views.views.some((view) =>
     view.confirming_parties.some((group) => group.parties.includes(provider)),
