@@ -353,9 +353,9 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
 }
 
 /**
- * Remove the shell and console containers, then `docker compose down -v`
+ * Save the container logs to `logs/`, remove the shell and console containers, then `docker compose down -v`
  * for the app stack and the install-request stack. Never fetches LocalNet.
- * The app stack's container logs are saved to `logs/` first. `docker rm` errors are ignored.
+ * `docker rm` errors are ignored.
  * The install-request project has its own volume, which the app stack's `down -v` does not see.
  */
 async function cleanDocker(ctx: CommandContext): Promise<number> {
@@ -365,6 +365,9 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
     'Removing containers and volumes',
     'Containers and volumes removed',
     async () => {
+      const docker = await ensureDocker(ctx);
+      if (docker !== 0) return docker;
+      await saveLogs(ctx, project);
       await loggedRun(
         ctx.io,
         ctx.runner,
@@ -374,9 +377,6 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: definedEnv(ctx.env),
         },
       );
-      const docker = await ensureDocker(ctx);
-      if (docker !== 0) return docker;
-      await saveLogs(ctx, project);
       const app = await composeExisting(ctx, project, ['down', '-v', '--remove-orphans']);
       if (app !== 0) return app;
       /** Constraint files belong to the app stack only. */
