@@ -7,6 +7,7 @@ import { createLedgerClient } from '../src/integrations/ledger/client.ts';
 import { LedgerApiError } from '../src/integrations/ledger/error.ts';
 import { exerciseChoice } from '../src/integrations/ledger/exercise.ts';
 import { createStaticTokenProvider } from '../src/integrations/ledger/token-provider.ts';
+import { captureLogs } from './fixtures/logs.ts';
 import { startServer, type TestServer } from './fixtures/server.ts';
 
 // Real SDK and generated bindings, with simulated participant HTTP responses.
@@ -230,3 +231,65 @@ test('Cancels a choice request on HTTP timeout without resubmitting', async () =
     release.resolve();
   }
 });
+
+test('Logs a committed command with its update ID', async () => {
+  const { connection } = await setup();
+  const logs = captureLogs();
+  await exerciseChoice(connection, options);
+  const command = {
+    level: 'INFO',
+    logger_name: 'backend.ledger',
+    commandId: options.commandId,
+    choiceName: accept.choiceName,
+    templateId: AppInstallRequest.templateId,
+    contractId: options.contractId,
+    actAs: options.actAs,
+  };
+  expect(logs()).toEqual([
+    expect.objectContaining({ ...command, message: `Submitting ${accept.choiceName}` }),
+    expect.objectContaining({
+      ...command,
+      message: `${accept.choiceName} committed`,
+      updateId: 'accept-update',
+      durationMs: expect.any(Number),
+    }),
+  ]);
+});
+
+/** Builds a ledger error whose details must stay out of the log. */
+const ledgerError = (code: string, errorCategory: number) => ({
+  code,
+  cause: 'private ledger details',
+  context: {},
+  errorCategory,
+  grpcCodeValue: 5,
+});
+
+test.each([
+  ['CONTRACT_NOT_FOUND', ledgerError('CONTRACT_NOT_FOUND', 11), 'failed'],
+  ['DUPLICATE_COMMAND', ledgerError('DUPLICATE_COMMAND', 10), 'failed'],
+  [
+    'SUBMISSION_ALREADY_IN_FLIGHT',
+    ledgerError('SUBMISSION_ALREADY_IN_FLIGHT', 2),
+    'submission outcome unknown',
+  ],
+  ['REQUEST_TIME_OUT', ledgerError('REQUEST_TIME_OUT', 3), 'submission outcome unknown'],
+  ['TypeError', new TypeError('private host'), 'submission outcome unknown'],
+  ['TimeoutError', new DOMException('private host', 'TimeoutError'), 'submission outcome unknown'],
+])(
+  'Logs %s without its details and says if the outcome is known',
+  async (name, failure, outcome) => {
+    const { connection } = await setup();
+    vi.spyOn(connection.client, 'post').mockRejectedValueOnce(failure);
+    const logs = captureLogs();
+    await expect(exerciseChoice(connection, options)).rejects.toBeInstanceOf(LedgerApiError);
+    expect(logs('WARN')).toEqual([
+      expect.objectContaining({
+        message: `${accept.choiceName} ${outcome}`,
+        commandId: options.commandId,
+        [failure instanceof Error ? 'errorName' : 'errorCode']: name,
+      }),
+    ]);
+    expect(JSON.stringify(logs())).not.toContain('private');
+  },
+);
