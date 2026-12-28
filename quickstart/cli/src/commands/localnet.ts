@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: 0BSD
 
 import { Argument, type Command } from 'commander';
-import { type ComposeCall, composeExisting, composeFetched } from '../lib/compose.ts';
+import { composeExisting, composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
-import { ensureDocker } from '../lib/docker.ts';
 import { projectFromContext } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 
@@ -19,8 +18,6 @@ const ACTIONS: Record<LocalnetAction, string[]> = {
   status: ['ps'],
 };
 
-const LOCALNET: ComposeCall = { stack: 'localnet' };
-
 /**
  * Run `action` on Splice LocalNet alone, without the Quickstart application.
  * Settings such as `LOCALNET_DIR` and `MODULES_DIR` come from the environment, `.env` and
@@ -31,10 +28,8 @@ const LOCALNET: ComposeCall = { stack: 'localnet' };
  */
 export async function runLocalnet(ctx: CommandContext, action: LocalnetAction): Promise<number> {
   const project = projectFromContext(ctx);
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
-  if (action === 'start') return composeFetched(ctx, project, ACTIONS.start, LOCALNET);
-  return composeExisting(ctx, project, ACTIONS[action], LOCALNET);
+  if (action === 'start') return composeFetched(ctx, project, ACTIONS.start, 'localnet');
+  return composeExisting(ctx, project, ACTIONS[action], 'localnet');
 }
 
 /** Register `qs localnet <action>`. */

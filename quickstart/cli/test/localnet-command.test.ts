@@ -3,19 +3,13 @@
 
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runLocalnet } from '../src/commands/localnet.ts';
-import type { CommandContext } from '../src/lib/context.ts';
-import { scriptedIo } from './io.ts';
-import { localnetCache, projectCleaner, tempProject } from './project-fixture.ts';
-import { type Call, fakeRunner } from './runner.ts';
-
-const cleaner = projectCleaner();
+import { localnetCache, tempProject } from './project-fixture.ts';
+import { type Call, fakeRunner, testContext } from './runner.ts';
 
 /** A version whose cache path, `.cache/splice-0.11.0/../../localnet`, is `<checkout>/localnet`. */
 const OUTSIDE_VERSION = '0.11.0/../..';
-
-afterEach(() => cleaner.cleanup());
 
 /**
  * Checkout with `envLocal` as `.env.local` (none when omitted), a recording runner, and a context
@@ -23,17 +17,9 @@ afterEach(() => cleaner.cleanup());
  */
 async function setup(envLocal?: string, env: Record<string, string> = {}) {
   /** Checkout with a warm LocalNet cache. */
-  const dir = await tempProject(cleaner.dirs, envLocal);
+  const dir = await tempProject(envLocal);
   const fake = fakeRunner();
-  const context: CommandContext = {
-    io: scriptedIo([]).io,
-    env,
-    cwd: dir,
-    cliDir: dir,
-    dryRun: false,
-    project: dir,
-    runner: fake.runner,
-  };
+  const context = testContext(dir, { env, runner: fake.runner });
   return { dir, fake, context };
 }
 
@@ -100,9 +86,8 @@ describe('runLocalnet', () => {
     const { dir, fake, context } = await setup(
       'LOCALNET_DIR=../offline-localnet\nMODULES_DIR=../my-modules\n',
     );
-    /** Offline LocalNet copy. `.env.local` paths are relative to the checkout, so it sits beside it. */
+    /** `.env.local` paths are relative to the checkout. The directory is absent, so a cache check would fetch. */
     const localnet = join(dir, '..', 'offline-localnet');
-    await mkdir(localnet, { recursive: true });
     expect(await runLocalnet(context, 'start')).toBe(0);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
     const cmd = composeCalls(fake.calls)[0] ?? [];

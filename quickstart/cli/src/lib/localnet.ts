@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, loggedRun } from './exec.ts';
+import { loggedRun } from './exec.ts';
 import { isMissing } from './fs.ts';
 import type { Project } from './project.ts';
 
@@ -60,8 +60,8 @@ const REPO_GIT_VARS = [
  * directory they are given, never on the caller's repository. Other variables, such as proxy
  * and SSH settings, pass through.
  */
-function gitEnv(env: Record<string, string | undefined>): Record<string, string> {
-  const child = definedEnv(env);
+function gitEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const child = { ...env };
   for (const name of REPO_GIT_VARS) delete child[name];
   return child;
 }

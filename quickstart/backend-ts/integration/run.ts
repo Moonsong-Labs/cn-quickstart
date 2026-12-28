@@ -269,7 +269,7 @@ export async function runIntegration(
     const localnet = readProject(quickstart, renderEnv, join(backend, 'integration/localnet.env'));
     // Each git step goes through `run`, so a signal or the timeout stops it, and a failure throws.
     const fetchRunner: Runner = {
-      ...realRunner(),
+      ...realRunner,
       run: (cmd, opts) => run(cmd, { cwd: opts.cwd, env: opts.env }).then(() => EXIT_CODE_SUCCESS),
     };
     await ensureLocalnet(

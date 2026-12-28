@@ -3,21 +3,12 @@
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { Runner } from '../src/lib/exec.ts';
 import { ensureLocalnet } from '../src/lib/localnet.ts';
 import { readProject } from '../src/lib/project.ts';
 import { scriptedIo } from './io.ts';
-import {
-  localnetCache,
-  projectCleaner,
-  TEST_SPLICE_VERSION,
-  tempProject,
-} from './project-fixture.ts';
-
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
+import { localnetCache, TEST_SPLICE_VERSION, tempProject } from './project-fixture.ts';
 
 /** Runner whose `run` calls `run`. The fetch uses no other method. */
 function runnerWith(run: (cmd: string[]) => Promise<number>): Runner {
@@ -76,7 +67,7 @@ async function writePatches(dir: string, files: Record<string, string>): Promise
 
 describe('ensureLocalnet', () => {
   test('dry-run prints the tag and the cache folder, and does not fetch', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await rm(localnetCache(dir), { recursive: true, force: true });
     const calls: string[][] = [];
     const { status, noted } = await fetchWith(
@@ -93,7 +84,7 @@ describe('ensureLocalnet', () => {
   });
 
   test('a failed fetch removes the temporary checkout', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     await rm(localnetCache(dir), { recursive: true, force: true });
     const fake = checkoutRunner((cmd) => cmd.includes('fetch'));
     expect((await fetchWith(dir, fake.runner)).status).toBe(1);
@@ -102,7 +93,7 @@ describe('ensureLocalnet', () => {
   });
 
   test('fetches the tag, replaces the cache folder and applies the patches in order', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const dest = localnetCache(dir);
     await writeFile(join(dest, 'old.txt'), 'old');
     const patchesDir = await writePatches(dir, {
@@ -153,7 +144,7 @@ describe('ensureLocalnet', () => {
   });
 
   test('fails loudly and keeps the existing cache when a patch fails to apply', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const dest = localnetCache(dir);
     await writeFile(join(dest, 'keep.txt'), 'original');
     await writePatches(dir, { '01-broken.patch': 'bad patch\n' });
@@ -166,7 +157,7 @@ describe('ensureLocalnet', () => {
   });
 
   test('leaves the cache folder when the checkout has no LocalNet folder', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const dest = localnetCache(dir);
     await writeFile(join(dest, 'old.txt'), 'old');
     /** A patch makes the existing cache stale, so the fetch runs. */

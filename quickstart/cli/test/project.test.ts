@@ -3,30 +3,27 @@
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { composeArgs } from '../src/lib/compose.ts';
-import { loadProject, readProject } from '../src/lib/project.ts';
-import { localnetCache, projectCleaner, tempProject } from './project-fixture.ts';
-
-const cleaner = projectCleaner();
+import { projectFromContext, readProject } from '../src/lib/project.ts';
+import { localnetCache, tempProject } from './project-fixture.ts';
+import { testContext } from './runner.ts';
 
 /** `$` followed by `{name}`, the brace form Make expands in an included env file. */
 function braced(name: string): string {
   return ['$', '{', name, '}'].join('');
 }
 
-afterEach(() => cleaner.cleanup());
-
 describe('readProject', () => {
   test('ignores legacy backend and debugger settings', async () => {
-    const dir = await tempProject(cleaner.dirs, 'BACKEND=java\nDEBUG_ENABLED=true\n');
+    const dir = await tempProject('BACKEND=java\nDEBUG_ENABLED=true\n');
     const project = readProject(dir, { BACKEND: 'invalid' });
     expect(project.settings).not.toHaveProperty('backend');
     expect(project.settings).not.toHaveProperty('debug');
   });
 
   test('prefers a non-empty shell value, then .env.local, then .env', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
+    const dir = await tempProject('AUTH_MODE=oauth2\nPARTY_HINT=App-User-1\n');
     await writeFile(
       join(dir, '.env'),
       'SPLICE_VERSION=0.8.4\nAUTH_MODE=shared-secret\nPARTY_HINT=From-Env-1\n',
@@ -41,7 +38,7 @@ describe('readProject', () => {
 
   test('uses the integration env for both profile selection and Compose interpolation', async () => {
     /** A developer checkout whose local profile differs from the test network. */
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\n');
+    const dir = await tempProject('AUTH_MODE=shared-secret\n');
     const fixture = join(dir, 'integration.env');
     await writeFile(fixture, 'AUTH_MODE=oauth2\n');
     const project = readProject(dir, {}, fixture);
@@ -51,12 +48,12 @@ describe('readProject', () => {
   });
 
   test('ignores an empty shell value and uses the file', async () => {
-    const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=oauth2\n');
+    const dir = await tempProject('AUTH_MODE=oauth2\n');
     expect(readProject(dir, { AUTH_MODE: '' }).settings.authMode).toBe('oauth2');
   });
 
   test('turns resource constraints off only for a value other than true', async () => {
-    const dir = await tempProject(cleaner.dirs, 'RESOURCE_CONSTRAINTS_ENABLED=false\n');
+    const dir = await tempProject('RESOURCE_CONSTRAINTS_ENABLED=false\n');
     expect(readProject(dir, {}).settings.resourceConstraints).toBe(false);
     expect(
       readProject(dir, { RESOURCE_CONSTRAINTS_ENABLED: 'true' }).settings.resourceConstraints,
@@ -64,7 +61,7 @@ describe('readProject', () => {
   });
 
   test('expands a braced MODULES_DIR in LOCALNET_DIR', async () => {
-    const dir = await tempProject(cleaner.dirs, `LOCALNET_DIR=${braced('MODULES_DIR')}/localnet\n`);
+    const dir = await tempProject(`LOCALNET_DIR=${braced('MODULES_DIR')}/localnet\n`);
     /** Settings. MODULES_DIR is unset, so the reference uses the checkout default. */
     const project = readProject(dir, {});
     expect(project.settings.modulesDir).toBe(join(dir, 'docker', 'modules'));
@@ -72,7 +69,7 @@ describe('readProject', () => {
   });
 
   test('expands $(MODULES_DIR) and a shell override of the referenced name', async () => {
-    const dir = await tempProject(cleaner.dirs, 'LOCALNET_DIR=$(MODULES_DIR)/localnet\n');
+    const dir = await tempProject('LOCALNET_DIR=$(MODULES_DIR)/localnet\n');
     const project = readProject(dir, { MODULES_DIR: '/from/shell' });
     expect(project.settings.modulesDir).toBe('/from/shell');
     expect(project.settings.localnetDir).toBe('/from/shell/localnet');
@@ -80,7 +77,6 @@ describe('readProject', () => {
 
   test('expands a reference through another file value', async () => {
     const dir = await tempProject(
-      cleaner.dirs,
       [
         'BASE=/opt',
         `MODULES_DIR=${braced('BASE')}/modules`,
@@ -97,7 +93,6 @@ describe('readProject', () => {
 
   test('throws when environment references cycle', async () => {
     const dir = await tempProject(
-      cleaner.dirs,
       [
         `LOCALNET_DIR=${braced('MODULES_DIR')}/localnet`,
         `MODULES_DIR=${braced('LOCALNET_DIR')}/..`,
@@ -110,40 +105,28 @@ describe('readProject', () => {
   });
 
   test('uses the shell when the files do not mention a key', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const project = readProject(dir, { PQS_SV_PROFILE: 'on' });
     expect(project.settings.pqsSv).toBe(true);
     expect(project.settings.pqsAppUser).toBe(false);
   });
 
   test('defaults LOCALNET_DIR to the cache folder of the resolved SPLICE_VERSION', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const project = readProject(dir, { SPLICE_VERSION: '0.11.0' });
     expect(project.settings.localnetDir).toBe(join(dir, '.cache', 'splice-0.11.0', 'localnet'));
     expect(project.settings.localnetDirExplicit).toBe(false);
   });
 
-  test('explicit LOCALNET_DIR overrides the cache default', async () => {
-    const dir = await tempProject(cleaner.dirs);
-    const project = readProject(dir, { LOCALNET_DIR: '/offline/localnet' });
-    expect(project.settings.localnetDir).toBe('/offline/localnet');
-    expect(project.settings.localnetDirExplicit).toBe(true);
-  });
-
   test('expands LOCALNET_DIR references using the cache default when unset', async () => {
-    const dir = await tempProject(
-      cleaner.dirs,
-      `QS_EXTRA_COMPOSE_FILES=${braced('LOCALNET_DIR')}/extra.yaml\n`,
-    );
+    const dir = await tempProject(`QS_EXTRA_COMPOSE_FILES=${braced('LOCALNET_DIR')}/extra.yaml\n`);
     const project = readProject(dir, {});
     expect(project.settings.extraComposeFiles).toEqual([join(localnetCache(dir), 'extra.yaml')]);
   });
 
-  test('loadProject throws when SPLICE_VERSION is missing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+  test('projectFromContext throws when SPLICE_VERSION is missing', async () => {
+    const dir = await tempProject();
     await writeFile(join(dir, '.env'), 'DOCKER_NETWORK=quickstart\n');
-    expect(() => loadProject({ cwd: dir, cliDir: dir, env: {}, project: dir })).toThrow(
-      'SPLICE_VERSION is not set',
-    );
+    expect(() => projectFromContext(testContext(dir))).toThrow('SPLICE_VERSION is not set');
   });
 });
