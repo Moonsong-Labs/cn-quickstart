@@ -22,7 +22,7 @@ WHERE logger_name = 'backend.http' AND status IS NOT NULL;
 -- One row per ledger command that has ended. The outcome is unknown when the ledger did not answer in
 -- time, because the command may still commit. A command still running is not listed.
 CREATE TEMP VIEW IF NOT EXISTS qs_commands AS
-SELECT log_time, choiceName AS choice, 
+SELECT log_time, choiceName AS choice,
        CASE WHEN log_level = 'info' THEN 'committed'
             WHEN log_body LIKE '%outcome unknown%' THEN 'unknown'
             ELSE 'failed' END AS outcome,
