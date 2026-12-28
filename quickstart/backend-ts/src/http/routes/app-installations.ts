@@ -3,6 +3,7 @@ import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { createLogger } from '../../logging/logger.ts';
 import {
   acceptAppInstallRequest,
   cancelAppInstall,
@@ -22,6 +23,8 @@ import {
 } from '../plugins/errors.ts';
 import { requireAdmin } from '../require-admin.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
+
+const log = createLogger('http');
 
 /** Paths shared by the HTTP routes and their OpenAPI operations. */
 export const appInstallRequestsPath = '/app-install-requests';
@@ -221,7 +224,7 @@ export function appInstallationRoutes(
         }
         return await list(pqs, caller.party);
       } catch (error) {
-        console.error(failureMessage, {
+        log.error(failureMessage, {
           errorName: error instanceof Error ? error.name : 'unknown error',
           ...pqsErrorFields(error),
         });

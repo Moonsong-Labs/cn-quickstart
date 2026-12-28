@@ -4,9 +4,12 @@ import { createAdminBearerVerifier } from '../../auth/admin-bearer.ts';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import { Sessions } from '../../auth/sessions.ts';
 import type { ApplicationConfig } from '../../config/application.ts';
+import { createLogger } from '../../logging/logger.ts';
 
 import { redirectTo } from '../redirect.ts';
 import { initialRegistrations, type OidcRegistration, oidcTenantRoutes } from './oidc-tenants.ts';
+
+const log = createLogger('oidc');
 
 const loginLifetimeSeconds = 300;
 
@@ -219,10 +222,9 @@ export function createOidcAuth(
           });
           return redirectTo(url.href);
         } catch (error) {
-          console.error(
-            'OIDC authorization could not start',
-            error instanceof Error ? error.name : 'unknown error',
-          );
+          log.error('OIDC authorization could not start', {
+            errorName: error instanceof Error ? error.name : 'unknown error',
+          });
           return status(500, { message: 'Internal Server Error' });
         }
       },
@@ -297,14 +299,14 @@ export function createOidcAuth(
               : error instanceof Error && error.cause instanceof Response
                 ? error.cause.status
                 : undefined;
-          console.error('OIDC callback failed', {
-            code:
+          log.error('OIDC callback failed', {
+            errorCode:
               error instanceof oidc.ClientError
                 ? error.code
                 : error instanceof Error
                   ? error.name
                   : 'unknown',
-            upstream,
+            upstreamStatus: upstream,
           });
           return status(500, { message: 'Internal Server Error' });
         }

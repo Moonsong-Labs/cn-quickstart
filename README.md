@@ -37,7 +37,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
+Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix and direnv install. This repository no longer ships a Nix flake, so use the host install below.
 
