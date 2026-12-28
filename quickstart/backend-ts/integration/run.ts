@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { composeArgs, composeEnv } from '../../cli/src/lib/compose.ts';
-import { realRunner } from '../../cli/src/lib/exec.ts';
+import { type Runner, realRunner } from '../../cli/src/lib/exec.ts';
 import { ensureLocalnet } from '../../cli/src/lib/localnet.ts';
 import { readProject } from '../../cli/src/lib/project.ts';
 import { createStdioPrompt } from '../../cli/src/lib/prompts.ts';
@@ -267,11 +267,15 @@ export async function runIntegration(
     const renderEnv = { ...hostEnv, DOCKER_NETWORK: project };
     /** Uses the same files and profiles as the CLI with the integration fixture as its overlay. */
     const localnet = readProject(quickstart, renderEnv, join(backend, 'integration/localnet.env'));
-    const fetched = await ensureLocalnet(
-      { io: createStdioPrompt(), env: hostEnv, dryRun: false, runner: realRunner() },
+    // Each git step goes through `run`, so a signal or the timeout stops it, and a failure throws.
+    const fetchRunner: Runner = {
+      ...realRunner(),
+      run: (cmd, opts) => run(cmd, { cwd: opts.cwd, env: opts.env }).then(() => EXIT_CODE_SUCCESS),
+    };
+    await ensureLocalnet(
+      { io: createStdioPrompt(), env: hostEnv, dryRun: false, runner: fetchRunner },
       localnet,
     );
-    if (fetched !== 0) throw new CommandError(fetched, 'git');
     const configuration = JSON.parse(
       await run(
         ['docker', 'compose', ...composeArgs(localnet.settings), 'config', '--format', 'json'],
