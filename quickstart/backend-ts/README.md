@@ -86,7 +86,7 @@ Quickstart defaults to `https://canton.network.global` and
 
 ## Logs
 
-The backend writes one JSON object per line to stdout. The field names are those of Canton and Splice, so one log viewer format reads all three.
+After startup, the backend writes one JSON object per line to stdout. While it loads, `@daml/types` also prints a few plain `Registered template` lines. The field names are those of Canton and Splice, so one log viewer format reads all three.
 
 ```json
 {"@timestamp":"2026-01-01T12:00:00.000Z","level":"INFO","logger_name":"backend.ledger","message":"License_Renew committed","trace-id":"4bf9…4736","span-id":"00f0…02b7","span-name":"POST /licenses/{id}:renew","commandId":"renew-1","updateId":"1220…","durationMs":412}
