@@ -52,7 +52,7 @@ TZ=UTC lnav -n -I config/lnav -c ';SELECT * FROM qs_errors' logs
 TZ=UTC lnav -n -I config/lnav -c '|qs-trace <trace-id>' logs
 ```
 
-`qs_errors` lists every warning and error with its trace ID. `|qs-trace` prints one request across the backend, Canton and Splice. The backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, search the files in `logs/` for the trace ID.
+`qs_errors` lists every warning and error of the backend, Canton, Splice and PQS, with its trace ID. `|qs-trace` prints one request across the backend, Canton and Splice. The backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, or for the other containers, search the files in `logs/`.
 
 `pnpm qs start`, `stop` and `clean` also copy the logs. Each copy replaces the last one. For people, `pnpm qs logs --open` opens the viewer. See [Debugging and troubleshooting with lnav](sdk/docs/sharable/sdk/quickstart/operate/lnav-in-cn.rst).
 

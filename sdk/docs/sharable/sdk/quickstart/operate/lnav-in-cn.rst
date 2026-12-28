@@ -41,7 +41,7 @@ lnav follows the logs until you press ``q``. All times are in UTC.
 
 The view starts with ``INFO`` and above.
 It leaves out the ``INFO`` lines that Canton and Splice repeat every few seconds, and never leaves out their warnings and errors.
-To see everything, type ``:set-min-log-level debug`` and press Enter.
+To see every line, type ``:reset-session`` and press Enter.
 To return to the first view, type ``|qs-view`` and press Enter.
 
 Read a line
@@ -166,10 +166,12 @@ The `Canton error codes <https://docs.canton.network/global-synchronizer/referen
 3. Find the other command
 -------------------------
 
-Type ``;`` and a query, then press Enter:
+The view still shows only the failed trace, and queries read only the lines that the view shows.
+Return to the first view, then type ``;`` and a query. Press Enter after each one:
 
 .. code-block:: text
 
+   |qs-view
    ;SELECT * FROM qs_commands
 
 The result has one row for each command that the backend sent. Some columns are left out here:
@@ -231,13 +233,13 @@ Queries
    * - Query
      - Result
    * - ``;SELECT * FROM qs_errors``
-     - Every warning and error, with its trace ID.
+     - Every warning and error of the backend, Canton, Splice, and PQS, with its trace ID. The other containers don't log in the same format, so use ``:set-min-log-level warning`` for them.
    * - ``;SELECT * FROM qs_requests``
      - Every HTTP request that the backend answered, with its status and duration.
    * - ``;SELECT * FROM qs_requests WHERE status >= 400``
      - Only the requests that failed.
    * - ``;SELECT * FROM qs_commands``
-     - Every ledger command that the backend sent, and how it ended.
+     - Every ledger command that the backend sent, and how it ended. The outcome is ``unknown`` when the ledger didn't answer in time, because the command may still commit.
    * - ``;SELECT * FROM qs_commands ORDER BY ms DESC``
      - The slowest commands first.
 

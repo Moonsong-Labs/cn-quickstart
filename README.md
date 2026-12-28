@@ -557,10 +557,10 @@ This shows the logs of every container as one timeline, and follows them until y
 
 | Command | Shows |
 | --- | --- |
-| `:set-min-log-level debug` | Everything, including `DEBUG`. |
+| `:reset-session` | Every line, including `DEBUG`. |
 | `\|qs-trace <trace-id>` | One request across the backend, Canton and Splice. The UI shows the trace ID in its error messages. |
 | `;SELECT * FROM qs_commands` | The ledger commands that the backend sent, and how each one ended. |
-| `;SELECT * FROM qs_errors` | Every warning and error, with its trace ID. |
+| `;SELECT * FROM qs_errors` | Every warning and error of the backend, Canton, Splice and PQS, with its trace ID. |
 | `\|qs-view` | The view that you started with. |
 
 `pnpm qs logs --capture` copies the same logs to `quickstart/logs` without opening them. `qs start` does this too, and so do `qs stop` and `qs clean` before they delete the containers. You can then read the logs of a stack that no longer exists.
