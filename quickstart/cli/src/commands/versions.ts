@@ -1,16 +1,14 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { randomUUID } from 'node:crypto';
-import { access, cp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { compareVersions } from '../lib/docker.ts';
 import { damlYamlFiles, readSdkLine } from '../lib/dpm.ts';
-import { parseDotEnv, upsertEnvFile } from '../lib/env.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
-import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
+import { upsertEnvFile } from '../lib/env.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { projectFromContext } from '../lib/project.ts';
 import { askYesNo, EndOfInputError } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
@@ -61,12 +59,8 @@ function spliceTagMessage(version: string): string {
 
 /**
  * Point the checkout at the Splice version published for `network`.
- * `SPLICE_VERSION` in `.env` is written with no prompt. The SDK version from that Splice
- * release's `daml.yaml` is fetched and printed. `sdk-version` is rewritten only in manifests
- * whose pin differs, and only after a yes. A manifest that already matches is left untouched,
- * including its comments. An empty answer, `n`, or end of input skips that SDK rewrite.
- * `SPLICE_VERSION` is still written, and a Splice bump still updates the localnet commit in
- * `links.csv`. When every pin already matches, this does not ask and does not rewrite.
+ * `SPLICE_VERSION` in `.env` is written with no prompt. The SDK version from that Splice release's
+ * `daml.yaml` is fetched and printed, and `rewriteManifests` writes it only after a yes.
  * `--dry-run` fetches, prints the pins that differ without asking, and writes nothing.
  * An existing tag without `--force`, and a missing sibling checkout for `--copy`, are refused
  * before any of those writes.
@@ -79,16 +73,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
   requireVersion('SDK version', sdk);
   ctx.io.note(`Splice ${published.version} (migration ${published.migration})\n`);
   ctx.io.note(`SDK ${sdk}\n`);
-  /** Persisted Splice pin in `.env`, so an environment override cannot hide a bump. */
-  const previousSplice = parseDotEnv(await readFile(join(project.dir, '.env'), 'utf8')).get(
-    'SPLICE_VERSION',
-  );
-  const localnetRow = previousSplice !== published.version ? readLocalnetRow(project.dir) : null;
-  /** New Splice tag commit SHA for `links.csv`, resolved before any file is written. */
-  const nextLocalnetSha =
-    localnetRow !== null
-      ? await publishedSpliceCommit(ctx, project.dir, localnetRow.repo, published.version)
-      : undefined;
   /** Checked before any write, and only on a real run. */
   let tagExists = false;
   if (options.tag && !ctx.dryRun) {
@@ -101,9 +85,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
   }
   if (options.copy && !ctx.dryRun) await assertSiblingSplice(project.dir);
   await rewriteManifests(ctx, project.dir, sdk);
-  if (localnetRow !== null && nextLocalnetSha !== undefined) {
-    await rewriteLocalnetPin(ctx, project.dir, localnetRow.sha, nextLocalnetSha);
-  }
   await rewriteSpliceVersion(ctx, project.dir, published.version);
   if (options.copy) {
     /** Copy status. The sibling was checked above, before the manifests were written. */
@@ -156,7 +137,7 @@ async function publishedVersion(ctx: CommandContext, network: string): Promise<P
  * Throws when the file cannot be fetched or has no such line.
  */
 async function publishedSdk(ctx: CommandContext, version: string): Promise<string> {
-  /** Raw manifest for that release line. `canton-network/splice` is the repository `links.csv` uses. */
+  /** Raw manifest for that release line in the Splice repository. */
   const url = `https://raw.githubusercontent.com/canton-network/splice/refs/heads/release-line-${version}/daml.yaml`;
   const response = await (ctx.fetch ?? fetch)(url);
   if (!response.ok) throw new Error(`Could not read the SDK version for Splice ${version}.`);
@@ -167,47 +148,11 @@ async function publishedSdk(ctx: CommandContext, version: string): Promise<strin
   return sdk;
 }
 
-/**
- * A `daml.yaml` under `daml/` and the SDK pin read from it.
- * `current` is undefined when the file has no `sdk-version` line.
- */
-type ManifestPin = {
-  /** Absolute path of the manifest. */
-  file: string;
-  /** Original text, including its newline style, so a rewrite can preserve it. */
-  text: string;
-  /** Value of `sdk-version`, or undefined when that key is absent. */
-  current: string | undefined;
-};
-
-/**
- * Read each `daml.yaml` under `projectDir/daml` without changing it.
- * Directories named `.daml` or `node_modules` are skipped. A missing `daml/` returns an empty list.
- */
-async function readManifestPins(projectDir: string): Promise<ManifestPin[]> {
-  /** Manifests in walk order. */
-  const files = await damlYamlFiles(join(projectDir, 'daml'));
-  /** Pins in that same order, so a later rewrite stays stable. */
-  const pins: ManifestPin[] = [];
-  for (const file of files) {
-    /** Current text, including its line ending style. */
-    const text = await readFile(file, 'utf8');
-    pins.push({ file, text, current: readSdkLine(text) });
-  }
-  return pins;
-}
-
-/**
- * Ask whether to write `sdk` into each `daml.yaml` whose pin differs.
- * An empty answer and `n` return false. End of input returns false as well, instead of
- * throwing `EndOfInputError`, so a closed stdin leaves the pins unchanged and the command
- * can still exit 0.
- */
+/** Ask before `rewriteManifests` writes. End of input is a no, so the command can still exit 0. */
 async function askToUpdateSdk(ctx: CommandContext, sdk: string): Promise<boolean> {
   try {
     return await askYesNo(ctx.io, `Change sdk-version to ${sdk} in daml.yaml`, false);
   } catch (error) {
-    /** Closed stdin takes the default answer, which is no. Any other failure still propagates. */
     if (error instanceof EndOfInputError) return false;
     throw error;
   }
@@ -227,7 +172,13 @@ async function rewriteManifests(
   projectDir: string,
   sdk: string,
 ): Promise<void> {
-  const manifests = await readManifestPins(projectDir);
+  const files = await damlYamlFiles(join(projectDir, 'daml'));
+  const manifests = await Promise.all(
+    files.map(async (file) => {
+      const text = await readFile(file, 'utf8');
+      return { file, text, current: readSdkLine(text) };
+    }),
+  );
   /** Manifests whose pin is not already `sdk`. Matching files stay out of the preview and the write. */
   const outdated = manifests.filter((manifest) => manifest.current !== sdk);
   if (outdated.length === 0) return;
@@ -253,77 +204,6 @@ async function rewriteManifests(
 }
 
 /**
- * Resolve the commit SHA for Splice release tag `version` in `repo` via `git ls-remote`.
- * Prefers the dereferenced `^{}` commit object when `version` is an annotated tag.
- * Throws when `repo` is unsafe, `git ls-remote` fails, or the tag is not found.
- */
-async function publishedSpliceCommit(
-  ctx: CommandContext,
-  projectDir: string,
-  repo: string,
-  version: string,
-): Promise<string> {
-  if (repo.startsWith('-')) {
-    throw new Error(`Vendor repo '${repo}' must not be a git option.`);
-  }
-  const tagRef = `refs/tags/${version}`;
-  /** Dereferenced tag ref, returned alongside `tagRef` for annotated tags. */
-  const peeledRef = `${tagRef}^{}`;
-  /** Remote ref lookup. Runs even under `--dry-run` because `capture` is read-only. */
-  const result = await ctx.runner.capture(['git', 'ls-remote', '--tags', repo, tagRef, peeledRef], {
-    cwd: projectDir,
-    env: definedEnv(ctx.env),
-  });
-  if (result.code !== 0) {
-    throw new Error(`Could not resolve Splice tag '${version}' from ${repo}.`);
-  }
-  let sha: string | undefined;
-  for (const raw of result.stdout.split(/\r?\n/)) {
-    /** Two tab-separated fields: `<oid>\t<ref>`. */
-    const [oid, ref] = raw.trim().split(/\s+/);
-    if (!oid || !ref) continue;
-    if (ref === peeledRef) {
-      sha = oid;
-      break;
-    }
-    if (ref === tagRef) sha = oid;
-  }
-  if (sha === undefined) {
-    throw new Error(`Could not find Splice tag '${version}' in ${repo}.`);
-  }
-  assertSha(sha);
-  return sha;
-}
-
-/**
- * Update the `localnet` commit SHA in `links.csv`, keeping comments and other rows unchanged.
- * Writes to a sibling temporary file and atomically renames it over `links.csv` so an
- * interrupted write never leaves a truncated pin file. `--dry-run` prints the change only.
- */
-async function rewriteLocalnetPin(
-  ctx: CommandContext,
-  projectDir: string,
-  currentSha: string,
-  nextSha: string,
-): Promise<void> {
-  const path = join(projectDir, 'links.csv');
-  const text = await readFile(path, 'utf8');
-  const updated = rewriteLinksSha(text, 'localnet', nextSha);
-  ctx.io.note(`links.csv: localnet ${currentSha} -> ${nextSha}\n`);
-  if (!ctx.dryRun) {
-    /** Temporary file on the same filesystem so `rename` replaces `links.csv` atomically. */
-    const temp = join(projectDir, `.links.csv.${randomUUID()}.tmp`);
-    try {
-      await writeFile(temp, updated);
-      await rename(temp, path);
-    } catch (error) {
-      await rm(temp, { force: true });
-      throw error;
-    }
-  }
-}
-
-/**
  * Set `SPLICE_VERSION` in `.env`, keeping every other line.
  * `--dry-run` prints the change and does not write.
  */
@@ -341,7 +221,7 @@ async function rewriteSpliceVersion(
   }
 }
 
-/** Sibling Splice checkout, two directories above `quickstart/`. The path `sync-network.sh` used. */
+/** Sibling Splice checkout, two directories above `quickstart/`. */
 function siblingSpliceDir(projectDir: string): string {
   return join(projectDir, '..', '..', 'splice');
 }
@@ -374,7 +254,7 @@ async function tagExistsAt(
 ): Promise<boolean> {
   const existing = await ctx.runner.capture(
     ['git', 'rev-parse', '--verify', '--quiet', `refs/tags/${spliceTag(version)}`],
-    { cwd: projectDir, env: definedEnv(ctx.env) },
+    { cwd: projectDir, env: ctx.env },
   );
   return existing.code === 0;
 }
@@ -386,7 +266,7 @@ async function tagExistsAt(
 async function workingTreeDirty(ctx: CommandContext, projectDir: string): Promise<boolean> {
   const result = await ctx.runner.capture(['git', 'status', '--porcelain'], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (result.code !== 0) throw new Error('Could not read git status before tagging.');
   return result.stdout.trim().length > 0;
@@ -418,13 +298,13 @@ async function tagSplice(
   if (exists) {
     const removed = await loggedRun(ctx.io, ctx.runner, ['git', 'tag', '-d', tag], {
       cwd: projectDir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     });
     if (removed !== 0) return removed;
   }
   return loggedRun(ctx.io, ctx.runner, ['git', 'tag', tag, '-m', spliceTagMessage(version)], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 

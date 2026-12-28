@@ -37,7 +37,7 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image. This host install is the only supported setup.
+Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image.
 
 The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix and direnv install. This repository no longer ships a Nix flake, so use the host install below.
 
@@ -142,7 +142,7 @@ If you only need a running network, for example to deploy and test your own Daml
 This needs Docker, `git`, and [Node.js and pnpm](#setup): no `pnpm qs setup`, no `pnpm qs build`, and no JDK or dpm.
 `qs localnet start|stop|clean|status` reads `LOCALNET_DIR` and `MODULES_DIR` from the shell, `.env` and `.env.local` like every other `qs` command.
 Compose settings such as `COMPOSE_PROJECT_NAME`, `HOST_BIND_IP` and `DB_PORT` come only from the shell, because this stack does not load `.env` or `.env.local`.
-`qs localnet start` fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
+`qs localnet start` fetches the Splice LocalNet tree at the tag `SPLICE_VERSION` into `quickstart/.cache/splice-<version>/localnet/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
 The other actions never fetch, so you can stop or clean LocalNet offline.
 
 ```bash
@@ -173,7 +173,7 @@ This project builds and runs with these versions:
 
 | Component | Version | Pinned in |
 |---|---|---|
-| Splice (the LocalNet images and files) | `0.11.0` | `SPLICE_VERSION` in `quickstart/.env` and the matching commit in `quickstart/links.csv` |
+| Splice (the LocalNet images and files) | `0.11.0` | `SPLICE_VERSION` in `quickstart/.env` |
 | Daml SDK | `3.7.6` | `sdk-version` in each `daml.yaml` and `.github/actions/setup/install-dpm/install-dpm.sh` |
 | PQS | `3.8.0` | `PQS_VERSION` in `quickstart/.env` and `quickstart/docker/modules/devnet/compose.env` |
 | daml-shell | `3.7.1` | `SHELL_VERSION` in `quickstart/docker/modules/daml-shell/compose.env` |
@@ -404,7 +404,7 @@ Quickstart uses a port suffix scheme for participant/validator services:
 # Docker Compose-based development for LocalNet
 Quickstart leverages Docker Compose for modular development. 
 Instead of relying on a single extensive docker-compose.yaml file, this approach orchestrates multiple compose files and corresponding environment files for each Quickstart module. 
-Splice LocalNet is fetched from the commit pinned in `quickstart/links.csv` into the git-ignored cache `quickstart/.cache/localnet/<sha>/`, with QuickStart-specific overrides layered from `docker/modules/localnet-overrides/`.
+Splice LocalNet is fetched at the tag `SPLICE_VERSION` into the git-ignored cache `quickstart/.cache/splice-<version>/localnet/`, with QuickStart-specific overrides layered from `docker/modules/localnet-overrides/`.
 `qs` assembles the Docker Compose commands from Splice LocalNet, Quickstart modules, and Quickstart-specific compose and environment files, arranged in an order that respects the interdependencies of the various components.
 
 Some modules (e.g., Keycloak) are optional and can be toggled on or off based on your selections made during `pnpm qs setup`. 
@@ -446,7 +446,7 @@ This approach enhances security and clearly separates services in line with ente
 The Quickstart repository includes modular components that can be reused in developer projects outside of Quickstart. 
 These modules are located in the `docker/modules` directory by default, however, they can be sourced from any directory by setting the `MODULES_DIR` environment variable accordingly.
 
-Splice LocalNet is a special module fetched on demand from the [Splice repository](https://github.com/canton-network/splice/tree/main/cluster/compose/localnet) at the commit pinned in `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/`. QuickStart-specific customizations belong in `docker/modules/localnet-overrides/` (`compose.yaml`, `localnet.env`, and optional `patches/*.patch`). When `MODULES_DIR` is set, `qs` reads them from `$MODULES_DIR/localnet-overrides/` instead. You can also point `LOCALNET_DIR` at an existing local copy.
+Splice LocalNet is a special module fetched on demand from the [Splice repository](https://github.com/canton-network/splice/tree/main/cluster/compose/localnet) at the tag `SPLICE_VERSION` into `quickstart/.cache/splice-<version>/localnet/`. QuickStart-specific customizations belong in `docker/modules/localnet-overrides/` (`compose.yaml`, `localnet.env`, and optional `patches/*.patch`). When `MODULES_DIR` is set, `qs` reads them from `$MODULES_DIR/localnet-overrides/` instead. You can also point `LOCALNET_DIR` at an existing local copy.
 
 Each module provides specific functionality and may depend on other modules. The currently supported modules are:
 

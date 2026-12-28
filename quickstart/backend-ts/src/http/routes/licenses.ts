@@ -3,6 +3,7 @@ import type { OpenAPIV3 } from 'openapi-types';
 import type { Pool } from 'pg';
 import type { ResolveCaller } from '../../auth/route-authorization.ts';
 import type { LedgerConnection } from '../../integrations/ledger/connect.ts';
+import { createLogger } from '../../logging/logger.ts';
 import { completeLicenseRenewal } from '../../modules/licenses/complete-renewal.ts';
 import {
   expireLicense,
@@ -23,6 +24,8 @@ import {
 import { requireAdmin } from '../require-admin.ts';
 import { choiceMetadata, commandIdQuery, hasMetadataShape, isJsonObject } from '../schemas.ts';
 import { licenseRenewalRequestRoutes } from './license-renewal-requests.ts';
+
+const log = createLogger('http');
 
 export const licensesPath = '/licenses';
 const expireSuffix = ':expire';
@@ -187,7 +190,7 @@ export function licenseRoutes(
           if (caller.kind !== 'party') return actionProblem(401, 'Unauthorized');
           return Response.json(await listLicenses(pqs, caller.party));
         } catch (error) {
-          console.error('Listing licenses failed', {
+          log.error('Listing licenses failed', {
             errorName: error instanceof Error ? error.name : 'unknown error',
             ...pqsErrorFields(error),
           });

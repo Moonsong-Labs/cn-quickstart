@@ -7,7 +7,7 @@
  * because the command has already explained the failure on stderr.
  */
 export class ExitError extends Error {
-  /** Process status. 1 is a failed command. 2 is a usage error. */
+  /** Process status of the failed command, which can be the status of its child. */
   readonly status: number;
 
   constructor(status: number, message = '') {

@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { readApplicationConfig } from '../src/config/application.ts';
 import { rewardRoutes } from '../src/http/routes/rewards.ts';
@@ -17,6 +17,7 @@ import {
 } from '../src/modules/rewards/index.ts';
 import { summarizeEvents } from '../src/modules/rewards/ledger.ts';
 import { appDependencies } from './fixtures/dependencies.ts';
+import { captureLogs } from './fixtures/logs.ts';
 
 const provider = 'provider::ns';
 const user = 'user::ns';
@@ -375,33 +376,31 @@ describe('GET /rewards', () => {
         },
       } as unknown as ScanClient,
     });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      const response = await failing.request('/rewards', {
-        headers: { cookie: await failing.login('app-provider') },
-      });
-      expect(response.status).toBe(500);
-      expect(error).toHaveBeenCalledWith('Loading rewards failed', {
+    const logs = captureLogs();
+    const response = await failing.request('/rewards', {
+      headers: { cookie: await failing.login('app-provider') },
+    });
+    expect(response.status).toBe(500);
+    expect(logs('ERROR')).toEqual([
+      expect.objectContaining({
+        message: 'Loading rewards failed',
         errorName: 'ScanError',
-        message: 'Scan v0/featured-apps returned HTTP 503',
-      });
-    } finally {
-      error.mockRestore();
-    }
+        errorMessage: 'Scan v0/featured-apps returned HTTP 503',
+      }),
+    ]);
   });
 
   test('a failed login check answers 500 without its error text', async () => {
     const routes = rewardRoutes(provider, quiet, async () => {
       throw new Error('Keycloak discovery failed at http://keycloak.internal');
     });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      const response = await routes.handle(new Request('http://localhost/rewards'));
-      expect(response.status).toBe(500);
-      expect(await response.text()).not.toContain('keycloak');
-      expect(error).toHaveBeenCalledWith('Loading rewards failed', { errorName: 'Error' });
-    } finally {
-      error.mockRestore();
-    }
+    const logs = captureLogs();
+    const response = await routes.handle(new Request('http://localhost/rewards'));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('keycloak');
+    expect(logs('ERROR')).toEqual([
+      expect.objectContaining({ message: 'Loading rewards failed', errorName: 'Error' }),
+    ]);
+    expect(JSON.stringify(logs())).not.toContain('keycloak');
   });
 });
