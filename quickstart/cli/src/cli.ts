@@ -150,10 +150,11 @@ function createProgram(io: PromptIo, options?: RunOptions): Command {
 
   /**
    * Context for one action. `--dry-run` and `--project` are read from both sides of the command name.
-   * A `--project` before the name wins.
+   * A `--project` after the name wins.
    */
   function commandContext(command: Command): CommandContext {
-    const flags = command.optsWithGlobals<SharedFlags>();
+    /** `optsWithGlobals` alone lets the root value win. */
+    const flags = { ...command.optsWithGlobals<SharedFlags>(), ...command.opts<SharedFlags>() };
     const dryRun = flags.dryRun === true;
     return {
       io,

@@ -210,6 +210,16 @@ describe('runCli', () => {
     expect(io.noted()).toContain('container');
   });
 
+  test('a --project after the command name wins over one before it', async () => {
+    const before = await tempProject('AUTH_MODE=oauth2\n');
+    const after = await tempProject('AUTH_MODE=oauth2\n');
+    const fake = fakeRunner();
+    const args = ['--project', before, 'status', '--project', after];
+    const options = { cwd: before, env: {}, runner: fake.runner };
+    expect(await runCli(args, scriptedIo([]).io, options)).toBe(0);
+    expect(fake.calls.at(-1)?.cwd).toBe(after);
+  });
+
   test('--dry-run does not spawn the commands it prints', async () => {
     const dir = await tempProject();
     const io = scriptedIo([]);
