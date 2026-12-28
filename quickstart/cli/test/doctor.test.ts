@@ -59,7 +59,7 @@ async function ctx(script: Parameters<typeof fakeRunner>[0]): Promise<{
 }
 
 describe('runDoctor', () => {
-  test('passes when Docker, Compose, Node.js, pnpm, dpm, and the JDK are in range', async () => {
+  test('passes when Docker, Compose, Node.js, pnpm, and dpm are in range', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
@@ -68,7 +68,6 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain('✓ Docker');
@@ -79,7 +78,6 @@ describe('runDoctor', () => {
     expect(noted()).toContain('✓ dpm CLI');
     expect(noted()).toContain('1.0.21');
     expect(noted()).not.toContain('pinned');
-    expect(noted()).toContain('✓ JDK');
     expect(noted()).toContain(`✓ LocalNet      ${TEST_SPLICE_VERSION} cached`);
   });
 
@@ -92,7 +90,6 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\nbuild: abc\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** A path, not a tag: its cache folder would be outside `.cache`. */
     context.env = { SPLICE_VERSION: '0.10.2/../..' };
@@ -101,7 +98,7 @@ describe('runDoctor', () => {
       "✗ LocalNet      SPLICE_VERSION '0.10.2/../..' is not a Splice release tag.",
     );
     expect(noted()).toContain('set LOCALNET_DIR');
-    expect(noted()).toContain('✓ JDK');
+    expect(noted()).toContain('✓ dpm CLI');
   });
 
   test('accepts an explicit LOCALNET_DIR whatever SPLICE_VERSION says', async () => {
@@ -120,7 +117,6 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     context.env = { DPM_PATH: '/opt/dpm' };
     expect(dpmExecutable({ DPM_PATH: '/opt/dpm' })).toBe('/opt/dpm');
@@ -142,7 +138,6 @@ describe('runDoctor', () => {
       { code: 127 },
       { code: 127 },
       { code: 127 },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     expect(await runDoctor(context)).toBe(1);
     expect(noted()).toContain('CLI not found');
@@ -171,7 +166,7 @@ describe('runDoctor', () => {
     expect(noted()).toContain(stderr);
   });
 
-  test('reports why an installed dpm or JDK failed instead of calling it missing', async () => {
+  test('reports why an installed dpm failed instead of calling it missing', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
@@ -180,15 +175,13 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
       { code: 2, stderr: 'dpm: corrupt install\n' },
-      { code: 1, stderr: 'Error: could not find libjvm.so\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain('! dpm CLI       dpm: corrupt install');
-    expect(noted()).toContain('! JDK           could not find libjvm.so');
     expect(noted()).not.toContain('not found on PATH');
   });
 
-  test('warns for JDK 27 and off-pin Node.js and pnpm, and still succeeds', async () => {
+  test('warns for off-pin Node.js and pnpm, and still succeeds', async () => {
     const { context, noted } = await ctx([
       { code: 0 },
       { stdout: '29.8.2\n' },
@@ -197,10 +190,8 @@ describe('runDoctor', () => {
       { stdout: '11.0.0\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "27.0.1"\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
-    expect(noted()).toContain('outside 21–22');
     expect(noted()).toContain('v240.1.0 (pinned 24 in .nvmrc)');
     expect(noted()).toContain('11.0.0 (pinned 12.25.1 in package.json)');
   });
@@ -214,13 +205,11 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       { stdout: '[{"version":"3.7.1","active":true}]\n' },
       { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain('! Daml SDK');
     expect(noted()).toContain('3.7.1 is not installed. Run dpm install 3.7.1');
     expect(noted()).not.toContain('not found on PATH');
-    expect(noted()).toContain('✓ JDK');
   });
 
   test('reports a pnpm error instead of a missing binary', async () => {
@@ -243,7 +232,6 @@ describe('runDoctor', () => {
       { code: 1, stderr: crash },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain(
@@ -259,7 +247,6 @@ describe('runDoctor', () => {
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
       { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** Listing spawn. A non-ENOENT startup error is what `capture` rethrows. */
     const runner: Runner = {
@@ -274,7 +261,6 @@ describe('runDoctor', () => {
     expect(await runDoctor({ ...context, runner })).toBe(0);
     expect(noted()).toContain('! Daml SDK      could not run dpm (EACCES)');
     expect(noted()).toContain('✓ Docker');
-    expect(noted()).toContain('✓ JDK');
     expect(noted()).toContain('✓ dpm CLI');
   });
 
@@ -284,7 +270,6 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     const runner: Runner = {
       ...context.runner,
@@ -298,7 +283,6 @@ describe('runDoctor', () => {
     };
     expect(await runDoctor({ ...context, runner })).toBe(1);
     expect(noted()).toContain('✗ Docker        docker timed out after 10s');
-    expect(noted()).toContain('✓ JDK');
   });
 
   test('warns when the SDK listing fails or has no active SDK', async () => {
@@ -317,13 +301,11 @@ describe('runDoctor', () => {
         { stdout: '12.25.1\n' },
         listing,
         { stdout: 'version: 1.0.21\n' },
-        { stderr: 'openjdk version "21.0.2"\n' },
       ]);
       expect(await runDoctor(context)).toBe(0);
       expect(noted()).toContain('! Daml SDK');
       expect(noted()).toMatch(/! Daml SDK {6}could not list SDKs \(exit [01]\)/);
       expect(noted()).not.toContain('not found on PATH');
-      expect(noted()).toContain('✓ JDK');
     }
   });
 
@@ -341,7 +323,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** Live spawn for dpm only, so the test sees the real EACCES. */
     const real = realRunner();
@@ -368,7 +349,6 @@ describe('runDoctor', () => {
     expect(io.noted()).toContain(`could not run ${dpmPath} (EACCES)`);
     expect(io.noted()).not.toContain('not found on PATH');
     expect(io.noted()).toContain('✓ Docker');
-    expect(io.noted()).toContain('✓ JDK');
   });
 
   test('warns when starting dpm throws without a code and still prints the other checks', async () => {
@@ -378,7 +358,6 @@ describe('runDoctor', () => {
       { stdout: '5.5.0\n' },
       { stdout: 'v24.23.0\n' },
       { stdout: '12.25.1\n' },
-      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     /** Spawn that rejects before a status exists. Both dpm probes hit it. */
     const runner: Runner = {
@@ -393,6 +372,5 @@ describe('runDoctor', () => {
     expect(noted()).not.toContain('not found on PATH');
     expect(noted()).toContain('! Daml SDK');
     expect(noted()).toContain('! dpm CLI');
-    expect(noted()).toContain('✓ JDK');
   });
 });

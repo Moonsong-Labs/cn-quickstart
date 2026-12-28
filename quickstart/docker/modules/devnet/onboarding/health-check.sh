@@ -13,8 +13,8 @@ wait_for_participant() {
   echo "Waiting for external participant at ${PARTICIPANT_HOST}:${PARTICIPANT_PORT}..." >&2
   
   while [ $retry -lt $max_retries ]; do
-    if curl -sf "http://${PARTICIPANT_HOST}:${PARTICIPANT_PORT}/v2/version" \
-         -H "Host: json-ledger-api.localhost" > /dev/null 2>&1; then
+    if curl -sf "http://${PARTICIPANT_HOST}:${PARTICIPANT_PORT}/readyz" > /dev/null 2>&1 &&
+       curl -sf "http://${VALIDATOR_HOST}:${VALIDATOR_PORT}/api/validator/readyz" > /dev/null 2>&1; then
       echo "External participant is reachable" >&2
       return 0
     fi

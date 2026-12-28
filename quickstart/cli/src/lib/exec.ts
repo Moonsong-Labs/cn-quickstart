@@ -34,7 +34,7 @@ export type Captured = {
   /** Exit status. 127 means the executable could not be found. */
   code: number;
   stdout: string;
-  /** Decoded standard error. `java -version` writes its version here. */
+  /** Decoded standard error. */
   stderr: string;
 };
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runInstallRequest } from '../src/commands/demo.ts';
-import { existingBackend, runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
+import { runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
@@ -65,32 +65,7 @@ describe('runBuild', () => {
     expect(await runBuild(context)).toBe(0);
     expect(io.output()).toBe('');
     expect(io.noted()).toContain('No party hint yet');
-    expect(fake.calls.map((call) => call.cmd[0])).toEqual([
-      'pnpm',
-      'pnpm',
-      'dpm',
-      'docker',
-      'docker',
-    ]);
-  });
-
-  test('builds frontend, Daml, the Java backend without a second Daml compile, then images', async () => {
-    const fake = fakeRunner([{ code: 0 }]);
-    const { context } = await ctx(fake.runner);
-    context.env.BACKEND = 'java';
-    expect(await runBuild(context)).toBe(0);
-    expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual([
-      'pnpm',
-      'pnpm',
-      'dpm',
-      './gradlew',
-      'docker',
-      'docker',
-    ]);
-    expect(fake.calls[2]?.cmd).toEqual(['dpm', 'build', '--all']);
-    expect(fake.calls[2]?.cwd.endsWith('/daml')).toBe(true);
-    expect(fake.calls[3]?.cmd).toEqual(['./gradlew', ':backend:build', '-x', ':daml:compileDaml']);
-    expect(fake.calls.at(-1)?.cmd.at(-1)).toBe('build');
+    expect(fake.calls.map((call) => call.cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker']);
   });
 
   test('stops after the first failing step', async () => {
@@ -116,25 +91,17 @@ describe('runBuild', () => {
     expect(calls).toHaveLength(1);
   });
 
-  test('a Java backend-only build lets Gradle compile Daml', async () => {
-    const fake = fakeRunner();
-    const { context } = await ctx(fake.runner);
-    context.env.BACKEND = 'java';
-    expect(await runBuild(context, 'backend')).toBe(0);
-    expect(fake.calls[0]?.cmd).toEqual(['./gradlew', ':backend:build']);
-  });
-
-  test('builds the TypeScript backend image by default', async () => {
+  test('builds the backend image', async () => {
     /** Docker info succeeds; nothing else is scripted. */
     const fake = fakeRunner([{ code: 0 }]);
     const { context } = await ctx(fake.runner);
     expect(await runBuild(context, 'backend')).toBe(0);
     expect(commands(fake.calls).some((cmd) => cmd[0] === 'pnpm')).toBe(false);
     expect(fake.calls.at(-1)?.cmd.slice(-2)).toEqual(['build', 'backend-service']);
-    expect(fake.calls.at(-1)?.cmd).toContain('./docker/backend-service/compose.ts.yaml');
+    expect(fake.calls.at(-1)?.cmd).toContain('./docker/backend-service/compose.yaml');
   });
 
-  test('a TypeScript backend build requires .env.local', async () => {
+  test('a backend build requires .env.local', async () => {
     const dir = await tempProject(cleaner.dirs);
     const fake = fakeRunner();
     const io = scriptedIo([]);
@@ -152,83 +119,53 @@ describe('runBuild', () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  test('a full default build compiles Daml once on the host, then builds the TypeScript images', async () => {
+  test('a full build compiles Daml once on the host, then builds all images once', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context } = await ctx(fake.runner);
     expect(await runBuild(context)).toBe(0);
     const steps = commands(fake.calls).filter((cmd) => cmd[1] !== 'info');
-    expect(steps.map((cmd) => cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker', 'docker']);
+    expect(steps.map((cmd) => cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker']);
     expect(steps[2]).toEqual(['dpm', 'build', '--all']);
-    expect(steps[3]?.slice(-2)).toEqual(['build', 'backend-service']);
-    expect(steps[4]?.at(-1)).toBe('build');
-  });
-});
-
-describe('existingBackend', () => {
-  test.each([
-    ['ts|example/quickstart-ts:dev', 'ts'],
-    ['java|example/custom:1', 'java'],
-    ['|quickstart-backend-ts:local', 'ts'],
-    ['|eclipse-temurin:21-jdk', 'java'],
-    ['', undefined],
-  ])('reads %j as %s', (inspected, expected) => {
-    expect(existingBackend(`${inspected}\n`)).toBe(expected);
+    expect(steps[3]?.at(-1)).toBe('build');
   });
 });
 
 describe('runStart', () => {
-  test.each([false, true])(
-    'rejects an invalid BACKEND before launching tools (no-build=%s)',
-    async (noBuild) => {
-      /** Any recorded process would mean validation happened too late. */
-      const fake = fakeRunner();
-      const { context } = await ctx(fake.runner);
-      context.env.BACKEND = 'typescript';
-      await expect(runStart(context, noBuild)).rejects.toThrow('BACKEND must be java or ts.');
-      expect(fake.calls).toHaveLength(0);
-    },
-  );
-
   test('--no-build only starts the containers', async () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, noted } = await ctx(fake.runner);
     expect(await runStart(context, true)).toBe(0);
     expect(fake.calls.map((call) => call.cmd[0])).toEqual(['docker', 'docker', 'docker']);
     expect(fake.calls[2]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
-    expect(fake.calls[2]?.cmd).toContain('./docker/backend-service/compose.ts.yaml');
+    expect(fake.calls[2]?.cmd).toContain('./docker/backend-service/compose.yaml');
     expect(noted()).toContain('http://app-provider.localhost:3000');
   });
 
   test.each([
-    [undefined, 'java|eclipse-temurin:21-jdk', 'The Java backend container exists'],
-    ['ts', 'java|eclipse-temurin:21-jdk', 'The Java backend container exists'],
-    ['java', 'ts|quickstart-backend-ts:local', 'The TypeScript backend container exists'],
-  ])(
-    'refuses BACKEND=%s while the other backend container exists',
-    async (backend, image, message) => {
-      const fake = fakeRunner([{ stdout: `${image}\n` }]);
-      const { context, noted } = await ctx(fake.runner);
-      context.env.BACKEND = backend;
-      expect(await runStart(context, false)).toBe(1);
-      expect(fake.calls).toHaveLength(1);
-      expect(noted()).toContain(message);
-      expect(noted()).toContain('qs stop');
-    },
-  );
-
-  test('starts when the label matches, even with a custom image', async () => {
-    const fake = fakeRunner([{ stdout: 'ts|example/quickstart-ts:dev\n' }]);
-    const { context } = await ctx(fake.runner);
-    context.env.BACKEND = 'ts';
-    expect(await runStart(context, true)).toBe(0);
-    expect(fake.calls.at(-1)?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
+    'java|eclipse-temurin:21-jdk',
+    '|eclipse-temurin:21-jdk',
+    'ts|quickstart-backend-ts:local|"/bin/bash /app/start-ts.sh"',
+    'ts|custom\njava|old',
+  ])('refuses an incompatible existing container %s', async (image) => {
+    const fake = fakeRunner([{ stdout: `${image}\n` }]);
+    const { context, noted } = await ctx(fake.runner);
+    expect(await runStart(context, false)).toBe(1);
+    expect(fake.calls).toHaveLength(1);
+    expect(noted()).toContain('qs stop');
   });
 
-  test('prints the default TypeScript backend', async () => {
-    const fake = fakeRunner();
-    const { context, noted } = await ctx(fake.runner);
+  test.each([
+    'ts|example/quickstart-ts:dev|"/bin/bash /app/start.sh"',
+    '|quickstart-backend-ts:local|"/bin/bash /app/start.sh"',
+  ])('reuses an existing TypeScript container %s', async (image) => {
+    const fake = fakeRunner([{ stdout: `${image}\n` }]);
+    const { context } = await ctx(fake.runner);
+    context.env.COMPOSE_PROJECT_NAME = 'custom-project';
     expect(await runStart(context, true)).toBe(0);
-    expect(noted()).toContain('Backend    TypeScript (BACKEND=ts)');
+    expect(fake.calls[0]?.cmd).toContain('--all');
+    expect(fake.calls[0]?.cmd).toContain('label=com.docker.compose.project=custom-project');
+    expect(fake.calls[0]?.cmd).toContain('label=com.docker.compose.service=backend-service');
+    expect(fake.calls.at(-1)?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
   });
 });
 
@@ -244,7 +181,7 @@ describe('runRestart', () => {
     expect(subcommands).toContain('register-app-user-tenant');
   });
 
-  test('rebuilds the default TypeScript image before recreating the backend', async () => {
+  test('rebuilds the image before recreating the backend', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     expect(await runRestart(context, 'backend')).toBe(0);
@@ -276,12 +213,13 @@ describe('runRestart', () => {
 });
 
 /**
- * Write the build outputs `clean build` removes outside Gradle.
+ * Write the build outputs `clean build` removes.
  * Returns the files a dry run must leave in place.
  */
 async function plantBuildOutput(dir: string): Promise<string[]> {
-  /** Frontend bundle and two Daml package outputs, including a nested external package. */
+  /** Generated bindings, frontend bundle, and two Daml package outputs. */
   const files = [
+    join(dir, 'backend-ts', 'build', 'generated-daml-bindings', 'pkg', 'index.js'),
     join(dir, 'frontend', 'dist', 'index.html'),
     join(dir, 'daml', 'licensing', '.daml', 'dist', 'x.dar'),
     join(dir, 'daml', 'external-test-sources', 'pkg', '.daml', 'dist', 'y.dar'),
@@ -295,12 +233,12 @@ async function plantBuildOutput(dir: string): Promise<string[]> {
 }
 
 describe('runClean', () => {
-  test('clean build removes frontend and Daml output', async () => {
+  test('clean build removes backend bindings, frontend and Daml output', async () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
-    /** Files Gradle does not remove. A successful clean must delete each one. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
+    expect(fake.calls).toHaveLength(0);
     for (const file of files) await expect(readFile(file, 'utf8')).rejects.toThrow();
   });
 
@@ -320,6 +258,7 @@ describe('runClean', () => {
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
+    expect(noted()).toContain('rm -rf backend-ts/build/generated-daml-bindings');
     expect(noted()).toContain('rm -rf frontend/dist');
     expect(noted()).toContain('rm -rf daml/licensing/.daml/dist');
     expect(noted()).toContain('rm -rf daml/external-test-sources/pkg/.daml/dist');
@@ -339,7 +278,7 @@ describe('runClean', () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
     context.dryRun = true;
-    /** Files that `clean all` would remove after Gradle. Docker is only printed. */
+    /** Files that `clean all` would remove. Docker is only printed. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'all', true)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');

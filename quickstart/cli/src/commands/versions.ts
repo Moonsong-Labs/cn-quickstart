@@ -64,7 +64,6 @@ function spliceTagMessage(version: string): string {
  * whose pin differs, and only after a yes. A manifest that already matches is left untouched,
  * including its comments. An empty answer, `n`, or end of input skips that SDK rewrite.
  * `SPLICE_VERSION` is still written. When every pin already matches, this does not ask and does not rewrite.
- * `DAML_RUNTIME_VERSION` is left as it is, because it is the ledger API proto version.
  * `--dry-run` fetches, prints the pins that differ without asking, and writes nothing.
  * An existing tag without `--force`, and a missing sibling checkout for `--copy`, are refused
  * before any of those writes.
@@ -90,9 +89,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
   if (options.copy && !ctx.dryRun) await assertSiblingSplice(project.dir);
   await rewriteManifests(ctx, project.dir, sdk);
   await rewriteSpliceVersion(ctx, project.dir, published.version);
-  /** Proto pin. Reported so a person can decide whether it should move too. */
-  const runtime = project.fileEnv.get('DAML_RUNTIME_VERSION');
-  if (runtime !== undefined) ctx.io.note(`DAML_RUNTIME_VERSION stays ${runtime}\n`);
   if (options.copy) {
     /** Copy status. The sibling was checked above, before the manifests were written. */
     const copied = await copyFromSplice(ctx, project.dir);
