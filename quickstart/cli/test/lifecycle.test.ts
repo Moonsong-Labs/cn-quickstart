@@ -420,7 +420,6 @@ describe('runInstallRequest', () => {
     context.env = {
       TEST_UNIQUE_REQUEST_TAG: 'tag-1',
       TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME: 'alice',
-      TEST_AUTH_APP_USER_WALLET_ADMIN_USER_ID: 'id-1',
       TEST_APP_USER_PARTY: 'party-1',
     };
     const io = scriptedIo([]);

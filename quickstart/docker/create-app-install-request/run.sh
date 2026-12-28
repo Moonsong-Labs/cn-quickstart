@@ -12,7 +12,6 @@ source /app/utils.sh
 
 if [ "$TEST_MODE" == "on" ] && [ -n "$TEST_UNIQUE_REQUEST_TAG" ]; then
   AUTH_APP_USER_WALLET_ADMIN_USER_NAME=$TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME
-  AUTH_APP_USER_WALLET_ADMIN_USER_ID=$TEST_AUTH_APP_USER_WALLET_ADMIN_USER_ID
   APP_USER_PARTY=$TEST_APP_USER_PARTY
 fi
 
@@ -20,9 +19,8 @@ create_app_install_request() {
   local token=$1
   local appUserParty=$2
   local appProviderParty=$3
-  local participantUserId=$4
-  local participant=$5
-  local uniqueTestTag=$6
+  local participant=$4
+  local uniqueTestTag=$5
 
   local uniqueRequestIdentifier="$(date +%s%N)"
   local metadata="{}"
@@ -50,21 +48,11 @@ create_app_install_request() {
           }
         ],
         "workflowId": "create-app-install-request",
-        "applicationId": "$participantUserId",
         "commandId": "create-app-install-request-$uniqueRequestIdentifier",
-        "deduplicationPeriod": {
-          "Empty": {}
-        },
         "actAs": [
           "$appUserParty"
         ],
-        "readAs": [
-          "$appUserParty"
-        ],
-        "submissionId": "create-app-install-request",
-        "disclosedContracts": [],
-        "domainId": "",
-        "packageIdSelectionPreference": []
+        "submissionId": "create-app-install-request"
       }
 EOF
 )
@@ -74,12 +62,8 @@ EOF
 }
 
 if [ "$AUTH_MODE" == "oauth2" ]; then
-  # generate APP_USER_PARTICIPANT_ADMIN_TOKEN on every run
   APP_USER_WALLET_ADMIN_TOKEN=$(get_user_token $AUTH_APP_USER_WALLET_ADMIN_USER_NAME $AUTH_APP_USER_WALLET_ADMIN_USER_PASSWORD $AUTH_APP_USER_AUTO_CONFIG_CLIENT_ID $AUTH_APP_USER_TOKEN_URL)
-  create_app_install_request "$APP_USER_WALLET_ADMIN_TOKEN" $APP_USER_PARTY $APP_PROVIDER_PARTY $AUTH_APP_USER_WALLET_ADMIN_USER_ID "$CANTON_HOST:2${PARTICIPANT_JSON_API_PORT_SUFFIX}" ${TEST_UNIQUE_REQUEST_TAG}
-
-else
-  # static APP_USER_WALLET_ADMIN_TOKEN
-  create_app_install_request "$APP_USER_WALLET_ADMIN_TOKEN" $APP_USER_PARTY $APP_PROVIDER_PARTY $AUTH_APP_USER_WALLET_ADMIN_USER_NAME "$CANTON_HOST:2${PARTICIPANT_JSON_API_PORT_SUFFIX}" "${TEST_UNIQUE_REQUEST_TAG}"
 fi
+
+create_app_install_request "$APP_USER_WALLET_ADMIN_TOKEN" $APP_USER_PARTY $APP_PROVIDER_PARTY "$CANTON_HOST:2${PARTICIPANT_JSON_API_PORT_SUFFIX}" "${TEST_UNIQUE_REQUEST_TAG}"
 

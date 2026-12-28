@@ -25,6 +25,6 @@ elif [ "$1" == "--exit-on-error" ]; then
 elif [ "$1" == "--exit-on-finish" ]; then
   while [ ! -f /tmp/all-done ]; do sleep 1; done
 else
-  echo "Invalid argument. Use '--init', '--run-forever', or '--exit-on-finish'."
+  echo "Invalid argument. Use '--init', '--run-forever', '--exit-on-error', or '--exit-on-finish'."
   exit 1
 fi
