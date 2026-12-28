@@ -1,8 +1,11 @@
-import type { LedgerClient } from '@canton-network/core-ledger-client';
+import { isJsCantonError, type LedgerClient } from '@canton-network/core-ledger-client';
 import type { LedgerCommonSchemas } from '@canton-network/core-ledger-client-types';
 import type { Choice, ContractId } from '@daml/types';
 import { LEDGER_REQUEST_TIMEOUT_MS } from '../../config/ledger.ts';
+import { createLogger } from '../../logging/logger.ts';
 import { LedgerApiError } from './error.ts';
+
+const log = createLogger('ledger');
 
 /** Couples a generated choice and typed arguments with its contract, parties, and disclosures. */
 interface ExerciseOptions<T extends object, C, R, K> {
@@ -15,11 +18,23 @@ interface ExerciseOptions<T extends object, C, R, K> {
 }
 
 /**
+ * True when a failed submission doesn't show whether its command took effect: no answer from the ledger,
+ * such as a timeout, a ledger timeout (error category 3), or an earlier submission of the command still
+ * running. False for every other ledger error, including a duplicate of an accepted command.
+ */
+function isOutcomeUnknown(cause: unknown) {
+  if (!isJsCantonError(cause)) return true;
+  return cause.errorCategory === 3 || cause.code === 'SUBMISSION_ALREADY_IN_FLIGHT';
+}
+
+/**
  * Validates generated arguments before submitting one exercise with
  * TRANSACTION_SHAPE_LEDGER_EFFECTS. Selects the matching root ExercisedEvent and
  * decodes its result with the generated binding. LedgerApiError carries commandId for
  * submission or response failures, plus updateId when the confirmed response supplied it.
  * HTTP timeout cancels the request; the submitted command may still commit.
+ * Logs the submission and its outcome with the same command ID. A failure is logged with the
+ * ledger's error code only, because the participant logs the details under the same command ID.
  */
 export async function exerciseChoice<T extends object, C, R, K>(
   connection: { client: LedgerClient; ledgerUserId: string },
@@ -27,6 +42,12 @@ export async function exerciseChoice<T extends object, C, R, K>(
 ): Promise<R> {
   const { contractId, choice, argument, commandId, actAs, disclosedContracts } = options;
   const payload = choice.argumentDecoder.runWithException(argument);
+  const { choiceName } = choice;
+  const { templateId } = choice.template();
+  /** Fields that every log line about this command carries. */
+  const command = { commandId, choiceName, templateId, contractId, actAs };
+  const startedAt = performance.now();
+  log.info(`Submitting ${choiceName}`, command);
   const response = await connection.client
     .post(
       '/v2/commands/submit-and-wait-for-transaction',
@@ -39,9 +60,9 @@ export async function exerciseChoice<T extends object, C, R, K>(
           commands: [
             {
               ExerciseCommand: {
-                templateId: choice.template().templateId,
+                templateId,
                 contractId,
-                choice: choice.choiceName,
+                choice: choiceName,
                 choiceArgument: choice.argumentEncode(payload),
               },
             },
@@ -60,6 +81,14 @@ export async function exerciseChoice<T extends object, C, R, K>(
       { signal: AbortSignal.timeout(LEDGER_REQUEST_TIMEOUT_MS) },
     )
     .catch((cause: unknown) => {
+      const outcome = isOutcomeUnknown(cause) ? 'submission outcome unknown' : 'failed';
+      log.warn(`${choiceName} ${outcome}`, {
+        ...command,
+        durationMs: Math.round(performance.now() - startedAt),
+        ...(isJsCantonError(cause)
+          ? { errorCode: cause.code }
+          : { errorName: cause instanceof Error ? cause.name : 'unknown error' }),
+      });
       throw new LedgerApiError('Ledger API command failed', { cause, commandId });
     });
 
@@ -67,11 +96,16 @@ export async function exerciseChoice<T extends object, C, R, K>(
   try {
     const { transaction } = response;
     updateId = transaction?.updateId;
+    log.info(`${choiceName} committed`, {
+      ...command,
+      durationMs: Math.round(performance.now() - startedAt),
+      updateId,
+    });
     let exercised: LedgerCommonSchemas['ExercisedEvent'] | undefined;
     for (const event of transaction.events) {
       if (!('ExercisedEvent' in event)) continue;
       const candidate = event.ExercisedEvent;
-      if (candidate.contractId !== contractId || candidate.choice !== choice.choiceName) continue;
+      if (candidate.contractId !== contractId || candidate.choice !== choiceName) continue;
       // Descendants have larger node IDs, including recursive exercises of the same choice.
       if (!exercised || candidate.nodeId < exercised.nodeId) exercised = candidate;
     }

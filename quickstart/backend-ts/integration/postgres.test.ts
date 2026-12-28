@@ -47,7 +47,7 @@ test('Exits on database authentication failure without exposing the password', a
     expect(error).toMatchObject({ code: 1 });
     const output = error as { stdout: string; stderr: string };
     expect(output.stdout).not.toContain('Backend listening');
-    expect(output.stderr).toContain('Failed to verify PQS database');
+    expect(output.stdout).toContain('Failed to verify PQS database');
     expect(output.stdout + output.stderr).not.toContain(password);
   }
 });
@@ -82,11 +82,12 @@ test.each(['SIGTERM', 'SIGINT'] as const)(
     const port = reservation.port;
     await reservation.stop();
     // Pause at the readiness message to expose signals sent before handlers are registered.
-    const script = `const info = console.info.bind(console);
-      console.info = (...args) => {
-        info(...args);
-        if (String(args[0]).startsWith('Backend listening'))
+    const script = `const write = process.stdout.write.bind(process.stdout);
+      process.stdout.write = (...args) => {
+        const written = write(...args);
+        if (String(args[0]).includes('Backend listening'))
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+        return written;
       };
       await import('./src/server.ts');`;
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
