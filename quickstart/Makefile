@@ -218,7 +218,11 @@ check-docker: docker-available ## Check Docker and Docker Compose versions
    	}
 
 .PHONY: test
-test: test-daml ## Run unit tests
+test: test-frontend test-daml ## Run unit tests
+
+.PHONY: test-frontend
+test-frontend: ## Run frontend unit tests
+	cd frontend && pnpm install && pnpm run test
 
 .PHONY: test-daml
 test-daml: ## Run daml tests
