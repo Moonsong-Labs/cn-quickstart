@@ -124,10 +124,11 @@ describe('pr-description workflow', () => {
     );
   });
 
-  test('keeps integration-test in the needs of ci-ok', () => {
+  test('leaves ci-ok aggregating the other jobs only', () => {
     /** The `needs` list of the `ci-ok` job, brackets included. */
     const needs = / {2}ci-ok:[\s\S]*?\n {4}needs:\s*\[([\s\S]*?)\]/.exec(CI);
     assert.ok(needs !== null);
+    assert.doesNotMatch(needs[1], /pr-description|pr-title/);
     assert.ok(needs[1].includes('integration-test'));
   });
 });
