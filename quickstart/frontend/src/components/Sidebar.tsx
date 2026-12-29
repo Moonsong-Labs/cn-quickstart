@@ -26,7 +26,7 @@ const Sidebar: React.FC = () => {
   useEffect(() => retryUntilSuccess(fetchUser), [fetchUser]);
 
   return (
-    <aside className="sticky top-0 flex h-screen w-20 shrink-0 flex-col overflow-y-auto border-r border-border bg-sidebar px-2 py-4 lg:w-64 lg:px-4 lg:py-7">
+    <aside className="sticky top-0 flex h-screen w-24 shrink-0 flex-col overflow-y-auto border-r border-border bg-sidebar px-2 py-4 lg:w-64 lg:px-4 lg:py-7">
       <Link
         to="/"
         className="px-3 text-center text-2xl font-extrabold tracking-tight lg:text-left"
@@ -49,7 +49,7 @@ const Sidebar: React.FC = () => {
             className={navLinkClass}
           >
             <LayersIcon />
-            App Installs
+            {user.isAdmin ? 'Installations' : 'Applications'}
           </NavLink>
           <NavLink
             to="/licenses"

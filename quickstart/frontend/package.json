@@ -8,6 +8,7 @@
     "dev": "vite",
     "typecheck": "pnpm run gen:openapi && tsc -b --noEmit",
     "build": "pnpm run typecheck && vite build",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -26,6 +27,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
-    "vite": "^6.4.5"
+    "vite": "^6.4.5",
+    "vitest": "^5.1.2"
   }
 }

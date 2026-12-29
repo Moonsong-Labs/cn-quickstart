@@ -53,6 +53,6 @@ The [Versions](README.md#versions) table in `README.md` lists each pinned versio
 
 ## Changing this repository
 
-- Build: `make build`. Daml tests: `make test`. Integration tests: `make integration-test`.
+- Build: `make build`. Unit tests: `make test` (frontend and Daml). Integration tests: `make integration-test`.
 - Run `make help` for all targets.
 - New source files carry the header used in existing files, for example in `quickstart/Makefile`.
