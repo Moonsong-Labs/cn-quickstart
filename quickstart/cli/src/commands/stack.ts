@@ -45,8 +45,8 @@ async function composeCapture(
   });
 }
 
-/** Identify the TypeScript image for containers created before backend labels existed. */
-const TS_BACKEND_IMAGE = 'quickstart-backend-ts:local';
+/** Value of the `quickstart.backend` label in `compose.yaml`. A container with any other value, or none, runs an older backend. */
+const BACKEND_LABEL = 'offer';
 
 /** Refuse to reuse an old backend container, including stopped containers. */
 async function checkExistingBackend(ctx: CommandContext, project: Project): Promise<number> {
@@ -56,25 +56,18 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
       'container',
       'ls',
       '--all',
-      '--no-trunc',
       '--filter',
       `label=com.docker.compose.project=${composeProjectName(project)}`,
       '--filter',
       'label=com.docker.compose.service=backend-service',
       '--format',
-      '{{.Label "quickstart.backend"}}|{{.Image}}|{{.Command}}',
+      '{{.ID}}|{{.Label "quickstart.backend"}}',
     ],
     { cwd: project.dir, env: ctx.env },
   );
   if (inspected.code !== 0) return 0;
   const containers = inspected.stdout.trim().split(/\r?\n/).filter(Boolean);
-  const incompatible = containers.some((line) => {
-    const [label, image] = line.split('|');
-    // Containers created with the previous startup script need a fresh bind mount.
-    if (line.includes('/app/start-ts.sh')) return true;
-    return label ? label !== 'ts' : image !== TS_BACKEND_IMAGE;
-  });
-  if (!incompatible) return 0;
+  if (containers.every((line) => line.split('|')[1] === BACKEND_LABEL)) return 0;
   ctx.io.note(`${bad('The existing backend container must be replaced.')}\n`);
   ctx.io.note(`${aside('Run pnpm qs stop first. It keeps the LocalNet volumes.')}\n`);
   return 1;
@@ -167,17 +160,11 @@ export async function runRestart(ctx: CommandContext, target?: string): Promise<
   return restartService(ctx, target);
 }
 
-/** Rebuild the backend, then recreate it and the tenant registration container. */
+/** Rebuild the backend image and recreate its container. */
 async function restartBackend(ctx: CommandContext): Promise<number> {
-  /** Backend build. Includes the Daml compile, because this path did not just run `dpm`. */
   const built = await runBuild(ctx, 'backend');
   if (built !== 0) return built;
-  const project = composeProject(ctx);
-  /** `up` starts both again, because the tenant registration depends on the backend. */
-  const services = ['backend-service', 'register-app-user-tenant'];
-  const removed = await composeFetched(ctx, project, ['rm', '-s', '-f', ...services]);
-  if (removed !== 0) return removed;
-  return composeFetched(ctx, project, ['up', '-d', '--no-recreate', 'register-app-user-tenant']);
+  return restartService(ctx, 'backend-service');
 }
 
 /** Rebuild the frontend and restart nginx, which serves `frontend/dist`. */
@@ -275,7 +262,7 @@ export async function runClean(
 }
 
 /**
- * Remove generated backend bindings, frontend output, and each Daml package's `.daml/dist`.
+ * Remove frontend output and each Daml package's `.daml/dist`.
  * Missing directories are ignored. `--dry-run` prints those paths and deletes nothing.
  */
 async function cleanBuild(ctx: CommandContext): Promise<number> {
@@ -284,7 +271,6 @@ async function cleanBuild(ctx: CommandContext): Promise<number> {
   return step(ctx.io, 'Removing build output', 'Build output removed', async () => {
     const packages = await damlYamlFiles(join(project.dir, 'daml'));
     const extra = [
-      join(project.dir, 'backend-ts', 'build', 'generated-daml-bindings'),
       join(project.dir, 'frontend', 'dist'),
       ...packages.map((file) => join(dirname(file), '.daml', 'dist')),
     ];
@@ -320,9 +306,8 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
 
 /**
  * Save the container logs to `logs/`, remove the shell and console containers, then `docker compose down -v`
- * for the app stack and the install-request stack. Never fetches LocalNet.
+ * for the app stack. Never fetches LocalNet.
  * `docker rm` errors are ignored.
- * The install-request project has its own volume, which the app stack's `down -v` does not see.
  */
 async function cleanDocker(ctx: CommandContext): Promise<number> {
   const project = composeProject(ctx);
@@ -343,9 +328,7 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
           env: ctx.env,
         },
       );
-      const app = await composeExisting(ctx, project, ['down', '-v', '--remove-orphans']);
-      if (app !== 0) return app;
-      return composeExisting(ctx, project, ['down', '-v'], 'install-request');
+      return composeExisting(ctx, project, ['down', '-v', '--remove-orphans']);
     },
   );
 }
@@ -387,7 +370,6 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
       remove: ['docker', 'network', 'rm'],
     },
     projectVolumes(composeProjectName(project)),
-    projectVolumes(composeProjectName(project, 'install-request')),
   ];
   const options = { cwd: project.dir, env: ctx.env };
   if (ctx.dryRun) {
@@ -527,15 +509,9 @@ export function registerStack(program: Command, deps: CommandDeps): void {
         `${paint('yellow', name.padEnd(8))}${aside(detail)}`;
       return [
         '',
-        row('build', 'Generated backend bindings, frontend/dist, and each package .daml/dist'),
-        row(
-          'docker',
-          'App and install-request containers and volumes, plus the shell and console containers',
-        ),
-        row(
-          'sweep',
-          'Containers on the project network, that network, and the volumes of the app and install-request projects',
-        ),
+        row('build', 'frontend/dist, and each package .daml/dist'),
+        row('docker', 'App containers and volumes, plus the shell and console containers'),
+        row('sweep', 'Containers on the project network, that network, and the project volumes'),
         row('all', 'build, then docker, then sweep. Asks first unless --yes'),
         row('console', 'The canton-console container, leaving the stack running'),
         row('shell', 'The quickstart-daml-shell container, leaving the stack running'),

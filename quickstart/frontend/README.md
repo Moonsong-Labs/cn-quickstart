@@ -1,6 +1,8 @@
 # Canton Network Quickstart Frontend
 
-This frontend enables interaction with the backend components of the Canton Network Quickstart.
+The page that sells the license. It gets the offer from the [backend](../backend-ts/README.md) and the payment data from the public token registry. It does the rest through the user's wallet, which must implement [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md). The wallet reads the user's contracts, asks the user to approve each payment, and submits it to the user's node.
+
+The user's node must have the `quickstart-licensing` package.
 
 ## Development Server Setup
 

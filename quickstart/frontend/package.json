@@ -4,20 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "gen:openapi": "pnpm dlx openapicmd@2.9.2 typegen --client ../common/openapi.yaml >| src/openapi.d.ts",
     "dev": "vite",
-    "typecheck": "pnpm run gen:openapi && tsc -b --noEmit",
+    "typecheck": "tsc -b --noEmit",
     "build": "pnpm run typecheck && vite build",
     "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@modyfi/vite-plugin-yaml": "^1.1.1",
-    "axios": "^1.20.0",
-    "openapi-client-axios": "^7.9.0",
+    "@canton-network/dapp-sdk": "1.11.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -84,6 +84,7 @@ describe('runDoctor', () => {
       { stdout: '12.25.1\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
       lnav,
     ]);
     expect(await runDoctor(context)).toBe(0);
@@ -198,6 +199,7 @@ describe('runDoctor', () => {
       { stdout: '11.0.0\n' },
       installedJson('3.7.1'),
       { stdout: 'version: 1.0.21\n' },
+      { stderr: 'openjdk version "21.0.2"\n' },
     ]);
     expect(await runDoctor(context)).toBe(0);
     expect(noted()).toContain('v240.1.0 (pinned 24 in .nvmrc)');

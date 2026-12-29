@@ -145,6 +145,8 @@ async function collectChecks(ctx: CommandContext): Promise<number> {
   checks.push(await toolVersion(ctx, 'pnpm', ['pnpm', '--version'], pinnedPnpm(dir)));
   checks.push(await dpmSdkCheck(ctx, dir));
   checks.push(await dpmCliCheck(ctx));
+  /** `dpm test` runs Daml Script on this JDK. */
+  checks.push(await toolVersion(ctx, 'JDK', ['java', '-version'], null));
   checks.push(await lnavCheck(ctx));
 
   for (const check of checks) report(ctx, check);

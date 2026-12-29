@@ -1,6 +1,6 @@
 # Featured App Rewards
 
-The Canton Network pays apps in Canton Coin (CC) for the traffic they bring. Quickstart enables this by default. The network calculates rewards from licensing traffic, and the backend displays them. It uses Traffic-Based App Rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)).
+The Canton Network pays apps in Canton Coin (CC) for the traffic they bring. Quickstart has this on by default, and its Daml contains no code for it. It uses Traffic-Based App Rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)).
 
 ## What makes it work
 
@@ -29,27 +29,15 @@ In the licensing workflow:
 
 | Step | Submitted by | App Provider earns? |
 |---|---|---|
-| Request an install | App User | No. The provider only observes the request |
-| Accept, create a license, renew | App Provider | Yes |
-| Pay for a renewal | App User | No. The provider doesn't confirm the payment |
-| Complete a renewal | App Provider | Yes |
-| Expire a license | App User | Yes. The provider signed the license |
+| Create the license offer | App Provider | Yes |
+| Buy or renew a license | App User | Yes. The provider signed the offer |
+| Expire a license | Either party | Yes. The provider signed the license |
 
 ## See it working
 
 Start Quickstart and wait about 5 minutes. A new network pays nothing for its first three rounds (0, 1 and 2).
 
-Log in to the app as `app-provider` and open **Rewards**. The page shows:
-
-- whether the App Provider is featured, and how long a round lasts;
-- each licensing transaction of the last 30 minutes that the backend recognizes (the Quickstart licensing choices), with the App Provider's part in it (submitted, confirmed or observed) and the traffic it counted;
-- each round with traffic, and its coupon: waiting, issued, minted or expired.
-
-The page reads at most 5,000 Scan events. On a busy network that covers only the oldest part of the 30 minutes, and later transactions and rounds are left out.
-
-Your transactions are private, so Scan sees their traffic but not their contents. The backend matches Scan's records to the App Provider's own ledger to name each step, and reads the coupons from PQS. See [`modules/rewards`](../../../quickstart/backend-ts/src/modules/rewards/index.ts).
-
-To check featured status and recent traffic from a terminal, first confirm that the App Provider is featured:
+Check that the App Provider is featured:
 
 ```bash
 curl -s http://scan.localhost:4000/api/scan/v0/featured-apps | jq -r '.featured_apps[].payload.provider'
@@ -64,7 +52,7 @@ curl -s http://scan.localhost:4000/api/scan/v0/events -H 'Content-Type: applicat
     | .round_number as $round | .records[] | "\($time)  round \($round)  \(.weight) bytes  \(.party | split("::")[0])"'
 ```
 
-About two minutes after a round's last transaction, the provider gets its coupon. The CC then appears in the [provider's wallet](http://wallet.localhost:3000) within about 8 minutes of that.
+Your transactions are private, so Scan shows their traffic but not their contents. About two minutes after a round's last transaction, the provider gets its coupon. The CC then appears in the [provider's wallet](http://wallet.localhost:3000) within about 8 minutes of that.
 
 ### If nothing shows up
 

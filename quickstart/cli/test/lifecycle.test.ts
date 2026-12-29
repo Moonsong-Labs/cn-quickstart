@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
-import { runInstallRequest } from '../src/commands/demo.ts';
 import { runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
@@ -59,7 +58,6 @@ describe('runBuild', () => {
     expect(await runBuild(context, 'backend')).toBe(0);
     expect(commands(fake.calls).some((cmd) => cmd[0] === 'pnpm')).toBe(false);
     expect(fake.calls.at(-1)?.cmd.slice(-2)).toEqual(['build', 'backend-service']);
-    expect(fake.calls.at(-1)?.cmd).toContain('./docker/backend-service/compose.yaml');
   });
 
   test('a backend build requires .env.local', async () => {
@@ -90,28 +88,22 @@ describe('runStart', () => {
     expect(await runStart(context, true)).toBe(0);
     expect(fake.calls.map((call) => call.cmd[1])).toEqual(['container', 'info', 'compose', 'ps']);
     expect(fake.calls[2]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
-    expect(fake.calls[2]?.cmd).toContain('./docker/backend-service/compose.yaml');
     expect(noted()).toContain('http://app-provider.localhost:3000');
   });
 
-  test.each([
-    'java|eclipse-temurin:21-jdk',
-    '|eclipse-temurin:21-jdk',
-    'ts|quickstart-backend-ts:local|"/bin/bash /app/start-ts.sh"',
-    'ts|custom\njava|old',
-  ])('refuses an incompatible existing container %s', async (image) => {
-    const fake = fakeRunner([{ stdout: `${image}\n` }]);
-    const { context, noted } = await ctx(fake.runner);
-    expect(await runStart(context, false)).toBe(1);
-    expect(fake.calls).toHaveLength(1);
-    expect(noted()).toContain('qs stop');
-  });
+  test.each(['1a|ts', '1a|', '1a|offer\n2b|ts'])(
+    'refuses a container of an older backend: %j',
+    async (containers) => {
+      const fake = fakeRunner([{ stdout: `${containers}\n` }]);
+      const { context, noted } = await ctx(fake.runner);
+      expect(await runStart(context, false)).toBe(1);
+      expect(fake.calls).toHaveLength(1);
+      expect(noted()).toContain('qs stop');
+    },
+  );
 
-  test.each([
-    'ts|example/quickstart-ts:dev|"/bin/bash /app/start.sh"',
-    '|quickstart-backend-ts:local|"/bin/bash /app/start.sh"',
-  ])('reuses an existing TypeScript container %s', async (image) => {
-    const fake = fakeRunner([{ stdout: `${image}\n` }]);
+  test('reuses its own container', async () => {
+    const fake = fakeRunner([{ stdout: '1a|offer\n' }]);
     const { context } = await ctx(fake.runner);
     context.env.COMPOSE_PROJECT_NAME = 'custom-project';
     expect(await runStart(context, true)).toBe(0);
@@ -127,20 +119,14 @@ describe('runStart', () => {
 });
 
 describe('runRestart', () => {
-  test('rebuilds the image, then recreates the backend and tenant containers', async () => {
-    const fake = fakeRunner();
+  test('recreates the backend container after a backend build', async () => {
+    const fake = fakeRunner([{ code: 0 }, { code: 0 }, { stdout: 'nginx\nbackend-service\n' }]);
     const { context } = await ctx(fake.runner);
     expect(await runRestart(context, 'backend')).toBe(0);
-    const compose = commands(fake.calls).filter((cmd) => cmd[1] === 'compose');
-    expect(compose[0]?.slice(-2)).toEqual(['build', 'backend-service']);
-    expect(compose[1]?.slice(-5)).toEqual([
-      'rm',
-      '-s',
-      '-f',
-      'backend-service',
-      'register-app-user-tenant',
-    ]);
-    expect(compose[2]).toEqual(expect.arrayContaining(['up', 'register-app-user-tenant']));
+    const steps = commands(fake.calls)
+      .filter((cmd) => cmd.at(-1) === 'backend-service')
+      .map((cmd) => cmd.find((arg) => ['build', 'rm', 'up'].includes(arg)));
+    expect(steps).toEqual(['build', 'rm', 'up']);
   });
 
   test('rejects an unknown service and lists the known ones', async () => {
@@ -170,9 +156,8 @@ describe('runRestart', () => {
  * Returns the files a dry run must leave in place.
  */
 async function plantBuildOutput(dir: string): Promise<string[]> {
-  /** Generated bindings, frontend bundle, and two Daml package outputs. */
+  /** Frontend bundle, and two Daml package outputs. */
   const files = [
-    join(dir, 'backend-ts', 'build', 'generated-daml-bindings', 'pkg', 'index.js'),
     join(dir, 'frontend', 'dist', 'index.html'),
     join(dir, 'daml', 'licensing', '.daml', 'dist', 'x.dar'),
     join(dir, 'daml', 'external-test-sources', 'pkg', '.daml', 'dist', 'y.dar'),
@@ -186,7 +171,7 @@ async function plantBuildOutput(dir: string): Promise<string[]> {
 }
 
 describe('runClean', () => {
-  test('clean build removes backend bindings, frontend and Daml output', async () => {
+  test('clean build removes frontend and Daml output', async () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
     const files = await plantBuildOutput(dir);
@@ -211,7 +196,6 @@ describe('runClean', () => {
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
-    expect(noted()).toContain('rm -rf backend-ts/build/generated-daml-bindings');
     expect(noted()).toContain('rm -rf frontend/dist');
     expect(noted()).toContain('rm -rf daml/licensing/.daml/dist');
     expect(noted()).toContain('rm -rf daml/external-test-sources/pkg/.daml/dist');
@@ -230,13 +214,11 @@ describe('runClean', () => {
   test('--yes sweeps containers, the network, and volumes', async () => {
     /**
      * Captures in order: docker info and no containers when saving the logs, docker info before
-     * each `down`, the same first two for the sweep, then container, network, and project volume
-     * ids. The install-request list is empty.
+     * `down`, the same first two for the sweep, then container, network, and project volume ids.
      */
     const fake = fakeRunner([
       { code: 0 },
       { stdout: '' },
-      { code: 0 },
       { code: 0 },
       { code: 0 },
       { stdout: '' },
@@ -251,23 +233,7 @@ describe('runClean', () => {
     expect(args).toContain('network=quickstart');
     expect(args).toContain('name=^quickstart$');
     expect(args).toContain('label=com.docker.compose.project=quickstart');
-    expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
-    expect(args).toContain('docker/create-app-install-request/compose.yaml');
     expect(args).toContain('abc');
-  });
-
-  test('clean docker removes the install-request stack volumes', async () => {
-    /** Docker info succeeds. Both `down` commands are runs and succeed. */
-    const fake = fakeRunner([{ code: 0 }]);
-    const { context } = await ctx(fake.runner);
-    expect(await runClean(context, 'docker', false)).toBe(0);
-    /** Both `down -v` commands. `docker rm` and the info probes are the other calls. */
-    const downs = fake.calls.filter((call) => call.cmd.includes('down'));
-    expect(downs).toHaveLength(2);
-    expect(downs[0]?.cmd.slice(-3)).toEqual(['down', '-v', '--remove-orphans']);
-    expect(downs[0]?.cmd).not.toContain('docker/create-app-install-request/compose.yaml');
-    expect(downs[1]?.cmd).toContain('docker/create-app-install-request/compose.yaml');
-    expect(downs[1]?.cmd.slice(-2)).toEqual(['down', '-v']);
   });
 
   test('stop and clean docker work by project name without fetching when the LocalNet cache is missing', async () => {
@@ -279,63 +245,15 @@ describe('runClean', () => {
     expect(await runStop(context)).toBe(0);
     expect(await runClean(context, 'docker', false)).toBe(0);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
-    /** Every Compose `down`, in order: stop, then the two stacks of `clean docker`. */
+    /** Every Compose `down`, in order: stop, then `clean docker`. */
     const downs = fake.calls.filter((call) => call.cmd.includes('down')).map((call) => call.cmd);
     expect(downs).toEqual([
       ['docker', 'compose', '-p', 'quickstart', 'down', '--remove-orphans'],
       ['docker', 'compose', '-p', 'quickstart', 'down', '-v', '--remove-orphans'],
-      ['docker', 'compose', '-p', 'create-app-install-request', 'down', '-v'],
     ]);
   });
 
-  test('clean docker stops when the app stack down fails', async () => {
-    const { runner, calls } = fakeRunner([], (cmd) => (cmd.includes('down') ? 1 : 0));
-    const { context } = await ctx(runner);
-    expect(await runClean(context, 'docker', false)).toBe(1);
-    expect(calls.filter(({ cmd }) => cmd.includes('down'))).toHaveLength(1);
-    expect(
-      calls.some(({ cmd }) => cmd.includes('docker/create-app-install-request/compose.yaml')),
-    ).toBe(false);
-  });
-
-  test('clean docker returns the install-request down status', async () => {
-    /** Both stacks are torn down, and the second `down` fails. */
-    const { runner, calls } = fakeRunner([], (cmd) =>
-      cmd.includes('docker/create-app-install-request/compose.yaml') ? 1 : 0,
-    );
-    const { context, noted } = await ctx(runner);
-    expect(await runClean(context, 'docker', false)).toBe(1);
-    expect(calls.filter(({ cmd }) => cmd.includes('down'))).toHaveLength(2);
-    expect(noted()).not.toContain('Containers and volumes removed');
-    expect(noted()).toContain('Removing containers and volumes failed (exit 1)');
-  });
-
-  test('sweep removes install-request volumes when the project volumes are absent', async () => {
-    /**
-     * Captures: docker info, no logs to save, no containers, no network, no project volumes,
-     * then the leftover install-request volume.
-     */
-    const fake = fakeRunner([
-      { code: 0 },
-      { stdout: '' },
-      { stdout: '' },
-      { stdout: '' },
-      { stdout: '' },
-      { stdout: 'create-app-install-request_onboarding\n' },
-    ]);
-    const { context, noted } = await ctx(fake.runner);
-    expect(await runClean(context, 'sweep', false)).toBe(0);
-    expect(commands(fake.calls).at(-1)).toEqual([
-      'docker',
-      'volume',
-      'rm',
-      'create-app-install-request_onboarding',
-    ]);
-    expect(noted()).toContain('Removing volumes of project create-app-install-request');
-    expect(noted()).toContain('(none)');
-  });
-
-  test('sweep --dry-run lists install-request volumes and deletes nothing', async () => {
+  test('sweep --dry-run lists what it would remove and deletes nothing', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     context.dryRun = true;
@@ -344,7 +262,6 @@ describe('runClean', () => {
     const args = fake.calls.flatMap((call) => call.cmd);
     expect(args).toContain('network=my-net');
     expect(args).toContain('label=com.docker.compose.project=quickstart');
-    expect(args).toContain('label=com.docker.compose.project=create-app-install-request');
     expect(args).not.toContain('rm');
   });
 
@@ -403,38 +320,5 @@ describe('console and shell', () => {
     expect(cmd).toContain(`${dir}/docker/modules/daml-shell/compose.env`);
     expect(cmd.slice(-5)).toEqual(['run', '--rm', '--name', 'quickstart-daml-shell', 'daml-shell']);
     expect(cmd).not.toContain('--profile');
-  });
-});
-
-describe('runInstallRequest', () => {
-  test('keeps the Playwright identity variables and hints when the network is missing', async () => {
-    const fake = fakeRunner([
-      { code: 0 },
-      {
-        code: 1,
-        stdout: 'submitting\n',
-        stderr: 'network quickstart declared as external, but could not be found\n',
-      },
-    ]);
-    const { context, noted } = await ctx(fake.runner);
-    context.env = {
-      TEST_UNIQUE_REQUEST_TAG: 'tag-1',
-      TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME: 'alice',
-      TEST_AUTH_APP_USER_WALLET_ADMIN_USER_ID: 'id-1',
-      TEST_APP_USER_PARTY: 'party-1',
-    };
-    const io = scriptedIo([]);
-    context.io = io.io;
-    expect(await runInstallRequest(context)).toBe(1);
-    /** Compose capture. The first call is `docker info`. */
-    const compose = fake.calls[1];
-    expect(compose?.cmd).toContain('docker/create-app-install-request/compose.yaml');
-    expect(compose?.cmd.slice(-2)).toEqual(['--rm', 'container']);
-    expect(compose?.env?.TEST_UNIQUE_REQUEST_TAG).toBe('tag-1');
-    expect(compose?.env?.TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME).toBe('alice');
-    expect(compose?.env?.TEST_APP_USER_PARTY).toBe('party-1');
-    expect(io.output()).toBe('submitting\n');
-    expect(io.noted()).toContain('Start Quickstart first: pnpm qs start.');
-    expect(noted()).toBe('');
   });
 });

@@ -48,9 +48,6 @@ jobs:
       ts: ${{ steps.resolve.outputs.ts }}
       daml: ${{ steps.resolve.outputs.daml }}
       stack: ${{ steps.resolve.outputs.stack }}
-      ledger: ${{ steps.resolve.outputs.ledger }}
-      # Daml inputs of the generated bindings the backend compiles against.
-      bindings: ${{ steps.resolve.outputs.bindings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -70,7 +67,6 @@ jobs:
               - '.nvmrc'
               - 'biome.json'
               - 'tsconfig.base.json'
-              - 'quickstart/common/openapi.yaml'
               - '.github/actions/setup/pnpm/**'
               - '.github/actions/typescript/**'
               - '.github/actions/check/**'
@@ -86,59 +82,24 @@ jobs:
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
               - '.github/workflows/ci.yml'
-            ledger:
-              - 'quickstart/backend-ts/**'
-              - 'quickstart/daml/**'
-              - 'quickstart/docker/**'
-              - 'quickstart/config/**'
-              - 'quickstart/compose.yaml'
-              - 'quickstart/.env'
-              # The runner imports cli/src/lib.
-              - 'quickstart/cli/src/lib/**'
-              - 'quickstart/cli/package.json'
-              - 'quickstart/frontend/package.json'
-              - 'quickstart/integration-test/package.json'
-              - 'tsconfig.base.json'
-              - '.dockerignore'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - '.nvmrc'
-              - '.github/actions/setup/pnpm/**'
-              - '.github/actions/setup/install-dpm/**'
-              - '.github/actions/typescript/backend-integration/**'
-              - '.github/workflows/ci.yml'
-            # Licensing, its DAR dependencies, and the DPM install that
-            # generates the JS bindings. Typecheck and the backend build
-            # consume those bindings, so they run on these changes too.
-            bindings:
-              - 'quickstart/daml/licensing/**'
-              - 'quickstart/daml/dars/**'
-              - '.github/actions/setup/install-dpm/**'
       - id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           TS: ${{ steps.filter.outputs.ts }}
           DAML: ${{ steps.filter.outputs.daml }}
           STACK: ${{ steps.filter.outputs.stack }}
-          LEDGER: ${{ steps.filter.outputs.ledger }}
-          BINDINGS: ${{ steps.filter.outputs.bindings }}
         run: |
           if [ "${EVENT_NAME}" != "pull_request" ]; then
             {
               echo "ts=true"
               echo "daml=true"
               echo "stack=true"
-              echo "ledger=true"
-              echo "bindings=true"
             } >> "${GITHUB_OUTPUT}"
           else
             {
               echo "ts=${TS}"
               echo "daml=${DAML}"
               echo "stack=${STACK}"
-              echo "ledger=${LEDGER}"
-              echo "bindings=${BINDINGS}"
             } >> "${GITHUB_OUTPUT}"
           fi
 
@@ -155,9 +116,7 @@ jobs:
   typecheck:
     name: Typecheck
     needs: [changes]
-    # Also runs for a bindings-only change, which regenerates the Daml
-    # modules the backend typechecks against.
-    if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.bindings == 'true'
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -185,9 +144,9 @@ jobs:
       - uses: ./.github/actions/typescript/frontend-build
 
   backend:
-    name: Backend build and test
+    name: Backend tests
     needs: [changes]
-    if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.bindings == 'true'
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -229,26 +188,6 @@ jobs:
         with:
           is-fork-pr: ${{ env.IS_FORK_PR }}
 
-  backend-integration:
-    name: Backend LocalNet integration test
-    # Pull requests run this only when the ledger client, the licensing
-    # DAR, or the LocalNet files it boots have changed. A push or a manual
-    # run always runs it. A skip counts as success for ci-ok.
-    needs: [changes]
-    if: needs.changes.outputs.ledger == 'true'
-    runs-on: ${{ vars.INTEGRATION_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
-    env:
-      COMPOSE_ANSI: never
-      COMPOSE_PROGRESS: plain
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: quickstart/.cache
-          key: localnet-${{ hashFiles('quickstart/.env', 'quickstart/docker/modules/localnet-overrides/patches/*.patch') }}
-      - uses: ./.github/actions/typescript/backend-integration
-
   ci-ok:
     name: All checks
     needs:
@@ -261,7 +200,6 @@ jobs:
         backend,
         daml,
         integration-test,
-        backend-integration,
       ]
     if: always()
     runs-on: ubuntu-latest

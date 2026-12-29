@@ -10,10 +10,10 @@ import type { Project, Settings } from './project.ts';
 
 /**
  * Which Compose project a command runs.
- * `app` is the Quickstart stack. `daml-shell` and `install-request` are the two one-shot projects.
+ * `app` is the Quickstart stack. `daml-shell` is a one-shot project.
  * `localnet` is Splice LocalNet on its own, without the application, for `qs localnet`.
  */
-export type ComposeStack = 'app' | 'daml-shell' | 'install-request' | 'localnet';
+export type ComposeStack = 'app' | 'daml-shell' | 'localnet';
 
 /**
  * Env files shared by every stack, in the order Compose merges them.
@@ -78,7 +78,7 @@ function localnetArgs(settings: Settings): string[] {
 /**
  * Arguments between `docker compose` and the subcommand.
  * `app` passes files, env files, profiles, then constraint files.
- * `daml-shell` and `install-request` use their own first file and no profiles or constraint files.
+ * `daml-shell` uses its own first file and no profiles or constraint files.
  * `localnet` is described at `localnetArgs`.
  * Extra files from `QS_EXTRA_*` are appended to their own list. Extra Compose files apply to `app` only.
  */
@@ -91,14 +91,6 @@ export function composeArgs(settings: Settings, stack: ComposeStack = 'app'): st
       ...baseEnvFiles(settings),
       '--env-file',
       `${settings.modulesDir}/daml-shell/compose.env`,
-      ...extraEnvArgs(settings),
-    ];
-  }
-  if (stack === 'install-request') {
-    return [
-      '-f',
-      'docker/create-app-install-request/compose.yaml',
-      ...baseEnvFiles(settings),
       ...extraEnvArgs(settings),
     ];
   }
@@ -120,7 +112,6 @@ export function composeArgs(settings: Settings, stack: ComposeStack = 'app'): st
     '-f',
     `${settings.modulesDir}/pqs/compose.yaml`,
   );
-  files.push('-f', './docker/backend-service/compose.yaml');
   for (const extra of settings.extraComposeFiles) files.push('-f', extra);
 
   const envFiles = [...baseEnvFiles(settings), ...extraEnvArgs(settings)];
@@ -144,8 +135,6 @@ export function composeArgs(settings: Settings, stack: ComposeStack = 'app'): st
       `${settings.modulesDir}/splice-onboarding/resource-constraints.yaml`,
       '-f',
       `${settings.modulesDir}/pqs/resource-constraints.yaml`,
-      '-f',
-      './docker/backend-service/resource-constraints.yaml',
     );
   }
   return args;

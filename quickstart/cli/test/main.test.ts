@@ -25,7 +25,7 @@ describe('runCli', () => {
   test('--help lists the commands', async () => {
     const io = scriptedIo([]);
     expect(await runCli(['--help'], io.io)).toBe(0);
-    for (const name of ['setup', 'doctor', 'console', 'shell', 'demo', 'versions']) {
+    for (const name of ['setup', 'doctor', 'console', 'shell', 'versions']) {
       expect(io.output()).toContain(name);
     }
     expect(io.output()).toContain('Configure auth, party hint, and test mode');
@@ -203,14 +203,14 @@ describe('runCli', () => {
     const dir = await tempProject('AUTH_MODE=oauth2\n');
     const fake = fakeRunner();
     const io = scriptedIo([]);
-    const code = await runCli(['--dry-run', '--project', dir, 'demo', 'install-request'], io.io, {
+    const code = await runCli(['--dry-run', '--project', dir, 'localnet', 'stop'], io.io, {
       cwd: dir,
       runner: fake.runner,
     });
     expect(code).toBe(0);
-    expect(fake.calls).toEqual([]);
+    /** Only a dry run skips the Docker preflight. */
+    expect(fake.calls.map((call) => call.cmd)).not.toContainEqual(['docker', 'info']);
     expect(io.noted()).toContain('docker compose');
-    expect(io.noted()).toContain('container');
   });
 
   test('a --project after the command name wins over one before it', async () => {

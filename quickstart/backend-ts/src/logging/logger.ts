@@ -4,7 +4,7 @@
 import { currentTrace } from './trace.ts';
 
 /**
- * Structured values written after the message, such as `commandId`. An undefined value is left out.
+ * Structured values written after the message, such as `status`. An undefined value is left out.
  * `message` and `level` are refused, because they would replace the line's own.
  * Never pass credentials, or error text from an upstream service that may contain them.
  */

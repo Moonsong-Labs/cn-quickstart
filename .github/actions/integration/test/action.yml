@@ -3,7 +3,7 @@
 
 name: Integration test
 description: >-
-  Boots LocalNet and runs the Playwright licensing suite. Uploads the
+  Boots LocalNet and runs the Playwright licensing test. Uploads the
   Playwright report on every run, and the container logs when a step fails.
   The JUnit check run is skipped for fork pull requests, because that
   token cannot write checks. There is no registry login.

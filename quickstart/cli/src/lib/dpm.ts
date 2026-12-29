@@ -23,7 +23,7 @@ export function readSdkLine(text: string): string | undefined {
 
 /**
  * `sdk-version` from `daml/licensing/daml.yaml`.
- * Matches `VersionFiles.kt`: comments are stripped, and the first `sdk-version:` line wins.
+ * Comments are stripped, and the first `sdk-version:` line wins.
  * Throws when the file or the key is missing.
  */
 function damlSdkVersion(projectDir: string): string {

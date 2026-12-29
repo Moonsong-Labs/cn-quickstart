@@ -25,9 +25,9 @@ pnpm qs localnet status
 pnpm qs localnet clean    # stop and remove data when done
 ```
 
-Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the TypeScript backend, the React frontend and the Daml model.
+Don't run `pnpm qs setup`, `pnpm qs build` or `pnpm qs start` for this. `pnpm qs start` always builds first: the React frontend, the Daml model and the backend image.
 
-**To study or extend the Quickstart application** (the licensing demo with a TypeScript backend and React frontend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, and dpm). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
+**To study or extend the Quickstart application** (a page that sells a license, and a small read-only backend), install the host toolchain in [README Setup](README.md#setup) (Node.js, pnpm, and dpm; JDK 21 for the Daml tests). Then run `pnpm qs setup`, `pnpm qs build`, `pnpm qs start`.
 
 ## LocalNet facts
 
@@ -52,9 +52,9 @@ TZ=UTC lnav -n -I config/lnav -c ';SELECT * FROM qs_errors' logs
 TZ=UTC lnav -n -I config/lnav -c '|qs-trace <trace-id>' logs
 ```
 
-`qs_errors` lists every warning and error of the backend, Canton, Splice and PQS, with its trace ID. `|qs-trace` prints one request across the backend, Canton and Splice. The backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, or for the other containers, search the files in `logs/`.
+`qs_errors` lists every warning and error of the backend, Canton, Splice and PQS, with its trace ID. `|qs-trace` prints one trace across every service. The backend continues the `traceparent` header of a request and returns its trace ID in `x-trace-id`; Canton's JSON Ledger API continues `traceparent` too. Without lnav, or for the other containers, search the files in `logs/`.
 
-`pnpm qs start`, `stop` and `clean` also copy the logs. Each copy replaces the last one. For people, `pnpm qs logs --open` opens the viewer. See [Debugging and troubleshooting with lnav](sdk/docs/sharable/sdk/quickstart/operate/lnav-in-cn.rst).
+`pnpm qs start`, `stop` and `clean` also copy the logs. Each copy replaces the last one. For people, `pnpm qs logs --open` opens the viewer.
 
 ## Common Daml and Ledger API pitfalls
 

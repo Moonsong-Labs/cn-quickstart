@@ -12,7 +12,7 @@ export interface Trace {
   spanId: string;
   /** The caller's span. Absent when the trace starts here. */
   parentSpanId?: string;
-  /** What this part does, for example `POST /licenses/{id}:renew`. */
+  /** What this part does, for example `GET /offer`. */
   spanName: string;
 }
 
@@ -39,11 +39,6 @@ export function startTrace(traceparent: string | null, spanName: string): Trace 
     ...(parentSpanId !== undefined && { parentSpanId }),
     spanName,
   };
-}
-
-/** The W3C header value that makes the receiver continue `trace`. It is always marked as sampled. */
-export function traceparent(trace: Trace): string {
-  return `00-${trace.traceId}-${trace.spanId}-01`;
 }
 
 /** Runs `work` with `trace` as the current one, including everything `work` awaits. */

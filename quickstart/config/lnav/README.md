@@ -12,7 +12,7 @@ TZ=UTC lnav -I config/lnav -c '|qs-view' logs
 | --- | --- |
 | `canton-json.lnav.json` | The JSON format of Canton and Splice. The TypeScript backend and PQS write it too. Copied from Splice. |
 | `quickstart-fields.lnav.json` | The fields that the backend and PQS add to that format, and which of them lnav hides. |
-| `quickstart.sql` | The SQL views `qs_errors`, `qs_requests` and `qs_commands`. |
+| `quickstart.sql` | The SQL views `qs_errors` and `qs_requests`. |
 | `qs-view.lnav` | The script `\|qs-view`: the view that `pnpm qs logs --open` starts with. |
 | `qs-trace.lnav` | The script `\|qs-trace <trace-id>`: one trace across every service. |
 

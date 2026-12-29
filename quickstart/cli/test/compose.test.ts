@@ -66,7 +66,6 @@ describe('composeArgs', () => {
         '/m/keycloak/compose.yaml',
         '/m/splice-onboarding/compose.yaml',
         '/m/pqs/compose.yaml',
-        './docker/backend-service/compose.yaml',
       ]),
       ...OAUTH2_ENV,
       ...repeated('--profile', [
@@ -84,7 +83,6 @@ describe('composeArgs', () => {
         '/m/keycloak/resource-constraints.yaml',
         '/m/splice-onboarding/resource-constraints.yaml',
         '/m/pqs/resource-constraints.yaml',
-        './docker/backend-service/resource-constraints.yaml',
       ]),
     ]);
   });
@@ -99,7 +97,6 @@ describe('composeArgs', () => {
         '/m/localnet-overrides/compose.yaml',
         '/m/splice-onboarding/compose.yaml',
         '/m/pqs/compose.yaml',
-        './docker/backend-service/compose.yaml',
       ]),
       ...repeated('--env-file', [
         '.env',
@@ -119,25 +116,13 @@ describe('composeArgs', () => {
     ]);
   });
 
-  test('loads the backend before user overrides', () => {
-    const settings = settingsWith();
-    settings.extraComposeFiles = ['./mine.yaml'];
-    const args = composeArgs(settings);
-    const backend = './docker/backend-service/compose.yaml';
-    expect(args.indexOf(backend)).toBeGreaterThan(args.indexOf('/m/pqs/compose.yaml'));
-    expect(args.indexOf(backend)).toBeLessThan(args.indexOf('./mine.yaml'));
-    expect(args).toContain('./docker/backend-service/resource-constraints.yaml');
-    expect(composeArgs(settings, 'install-request')).not.toContain(backend);
-    expect(composeArgs(settings, 'daml-shell')).not.toContain(backend);
-  });
-
   test('appends extra files after the built-in lists', () => {
     const settings = settingsWith({ authMode: 'shared-secret', resourceConstraints: false });
     settings.extraComposeFiles = ['./mine.yaml'];
     settings.extraEnvFiles = ['./mine.env'];
     const args = composeArgs(settings);
     expect(args.indexOf('./mine.yaml')).toBeGreaterThan(
-      args.indexOf('./docker/backend-service/compose.yaml'),
+      args.indexOf(`${settings.modulesDir}/pqs/compose.yaml`),
     );
     expect(args.indexOf('./mine.yaml')).toBeLessThan(args.indexOf('--env-file'));
     expect(args.indexOf('./mine.env')).toBeGreaterThan(
@@ -187,7 +172,7 @@ describe('composeEnv', () => {
   });
 });
 
-describe('composeArgs shell and install request', () => {
+describe('composeArgs shell', () => {
   test('the shell uses its own Compose file and env file, with no profiles or constraints', () => {
     expect(composeArgs(settingsWith(), 'daml-shell')).toEqual([
       '-f',
@@ -195,14 +180,6 @@ describe('composeArgs shell and install request', () => {
       ...OAUTH2_ENV,
       '--env-file',
       '/m/daml-shell/compose.env',
-    ]);
-  });
-
-  test('the install request uses its own Compose file and the shared env files', () => {
-    expect(composeArgs(settingsWith(), 'install-request')).toEqual([
-      '-f',
-      'docker/create-app-install-request/compose.yaml',
-      ...OAUTH2_ENV,
     ]);
   });
 
@@ -285,7 +262,6 @@ describe('composeProjectName', () => {
     const dir = await tempProject('AUTH_MODE=shared-secret\n');
     const project = readProject(dir, {});
     expect(composeProjectName(project)).toBe('quickstart');
-    expect(composeProjectName(project, 'install-request')).toBe('create-app-install-request');
     expect(composeProjectName(project, 'daml-shell')).toBe('daml-shell');
   });
 
@@ -299,7 +275,7 @@ describe('composeProjectName', () => {
     /** Checkout whose `.env.local` names the project, as Compose reads it from that env file. */
     const dir = await tempProject('AUTH_MODE=shared-secret\nCOMPOSE_PROJECT_NAME=fromlocal\n');
     expect(composeProjectName(readProject(dir, {}))).toBe('fromlocal');
-    expect(composeProjectName(readProject(dir, {}), 'install-request')).toBe('fromlocal');
+    expect(composeProjectName(readProject(dir, {}), 'daml-shell')).toBe('fromlocal');
     expect(composeProjectName(readProject(dir, { COMPOSE_PROJECT_NAME: 'fromshell' }))).toBe(
       'fromshell',
     );
@@ -327,18 +303,13 @@ function composeService(yaml: string, name: string): string {
   return lines.slice(start, end).join('\n');
 }
 
-describe('pqs-ready compose mounts', () => {
-  test.each([['docker/backend-service/compose.yaml'], ['docker/modules/devnet/compose.yaml']])(
-    '%s covers both postgres VOLUME paths with tmpfs',
-    async (relativePath) => {
-      /** Service block. tmpfs on these paths stops Docker from creating an anonymous volume. */
-      const block = composeService(
-        await readFile(join(quickstartDir, relativePath), 'utf8'),
-        'pqs-ready',
-      );
-      expect(block).toContain('tmpfs:');
-      expect(block).toContain('- /var/lib/postgresql\n');
-      expect(block).toContain('- /var/lib/postgresql/data');
-    },
+test('the DevNet pqs-ready service covers both postgres VOLUME paths with tmpfs', async () => {
+  /** Service block. tmpfs on these paths stops Docker from creating an anonymous volume. */
+  const block = composeService(
+    await readFile(join(quickstartDir, 'docker/modules/devnet/compose.yaml'), 'utf8'),
+    'pqs-ready',
   );
+  expect(block).toContain('tmpfs:');
+  expect(block).toContain('- /var/lib/postgresql\n');
+  expect(block).toContain('- /var/lib/postgresql/data');
 });

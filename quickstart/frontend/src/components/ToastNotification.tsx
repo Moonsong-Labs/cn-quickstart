@@ -5,9 +5,8 @@ import type React from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../stores/toastStore';
 import { CloseButton } from './CloseButton';
-import { staysInteractive } from './dialogLayer';
 
-/** The notification at the top of the screen. It shows above open dialogs and stays usable there. */
+/** The notification at the top of the screen. */
 const ToastNotification: React.FC = () => {
   const { message, show, hideError } = useToast();
 
@@ -18,10 +17,7 @@ const ToastNotification: React.FC = () => {
   const heading = isError ? 'Error' : isSuccess ? 'Success' : 'Info';
 
   return createPortal(
-    <div
-      {...staysInteractive}
-      className="pointer-events-none fixed inset-x-4 top-12 z-60 flex justify-center"
-    >
+    <div className="pointer-events-none fixed inset-x-4 top-12 z-60 flex justify-center">
       <div
         id="liveToast"
         role="alert"

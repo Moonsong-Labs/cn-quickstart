@@ -163,6 +163,8 @@ services:
       PQS_PIPELINE_OAUTH_CLIENTSECRET: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET:-AL8648b9SfdTFImq7FV56Vd0KHifHBuC}
       PQS_PIPELINE_OAUTH_SCOPE: openid
       PQS_PIPELINE_OAUTH_PARAMETERS_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
+      # Stores the disclosure of each offer, which a user's node needs to buy from it.
+      PQS_PIPELINE_FILTER_METADATA: "quickstart-licensing:Licensing.LicenseOffer:LicenseOffer"
     command:
       - "pipeline"
       - "ledger"
@@ -183,7 +185,7 @@ services:
       - devnet
 
   ###############################################################################################################
-  ### Splice Onboarding Service (Creates backend user, grants rights, uploads DARs)
+  ### Splice Onboarding Service (Uploads DARs, creates the license offer)
   ###############################################################################################################
   splice-onboarding:
     build: ../splice-onboarding/docker
@@ -201,15 +203,15 @@ services:
       AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID:-app-provider-validator}
       AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_SECRET:-AL8648b9SfdTFImq7FV56Vd0KHifHBuC}
       AUTH_APP_PROVIDER_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
-      # Backend user configuration
-      AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-1a36eb86-4ccc-4ec6-b7b7-caa08b354989}
-      AUTH_APP_PROVIDER_BACKEND_USER_NAME: ${AUTH_APP_PROVIDER_BACKEND_USER_NAME:-quickstart-backend}
+      # License offer
+      OFFER_LEDGER: ${LEDGER_HOST:-splice-validator-participant-1}:${LEDGER_PORT:-7575}
+      OFFER_REGISTRY_URL: ${SCAN_URL:-https://scan.sv-1.dev.global.canton.network.sync.global}
     volumes:
       - ../splice-onboarding/docker/entrypoint.sh:/entrypoint.sh
       - ./onboarding/health-check.sh:/app/health-check.sh
       - ./onboarding/utils.sh:/app/utils.sh
       - ./onboarding/app-provider.sh:/app/app-provider-auth.sh
-      - ./onboarding/backend-onboarding.sh:/app/scripts/on/backend-service.sh
+      - ../../license-offer/publish.sh:/app/scripts/on/license-offer.sh
       - type: bind
         source: ../../../daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar
         target: /canton/dars/quickstart-licensing-0.0.1.dar
@@ -239,46 +241,25 @@ services:
       - devnet
 
   ###############################################################################################################
-  ### Backend Service (connects to splice-node validator and PQS database)
+  ### Backend Service (serves the license offer from the PQS database)
   ###############################################################################################################
   backend-service:
-    image: quickstart-backend-ts:local
+    image: quickstart-backend:local
     build:
       context: ../../../..
       dockerfile: quickstart/backend-ts/Dockerfile
     container_name: backend-service
     init: true
-    working_dir: /app/quickstart/backend-ts
     environment:
-      AUTH_MODE: oauth2
       PORT: ${BACKEND_PORT:-8089}
-      OIDC_PUBLIC_ORIGIN: ${OIDC_PUBLIC_ORIGIN:-http://app-provider.localhost:5173}
-      LEDGER_API_URL: http://${LEDGER_HOST:-splice-validator-participant-1}:${LEDGER_PORT:-7575}
-      LEDGER_API_ALLOW_HTTP: "true"
-      LEDGER_OAUTH_ALLOW_HTTP: "true"
-      POSTGRES_HOST: postgres-pqs
-      POSTGRES_PORT: 5432
-      POSTGRES_DATABASE: ${PQS_DB_NAME:-pqs-app-provider}
-      POSTGRES_USERNAME: ${PQS_DB_USER:-cnadmin}
-      POSTGRES_PASSWORD: ${PQS_DB_PASSWORD:-supersafe}
-      # Scan serves both the rewards API and the Canton Coin Token Registry.
-      REGISTRY_BASE_URI: ${SCAN_URL:-https://scan.sv-1.dev.global.canton.network.sync.global}
-      TOKEN_REGISTRY_URL: ${TOKEN_REGISTRY_URL:-}
-      AUTH_APP_PROVIDER_ISSUER_URL: ${AUTH_APP_PROVIDER_ISSUER_URL:-http://host.docker.internal:8082/realms/AppProvider}
-      AUTH_APP_PROVIDER_AUDIENCE: ${AUTH_APP_PROVIDER_AUDIENCE:-https://canton.network.global}
-      AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID: ${AUTH_APP_PROVIDER_VALIDATOR_CLIENT_ID:-app-provider-validator}
-      AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-1a36eb86-4ccc-4ec6-b7b7-caa08b354989}
-      AUTH_APP_PROVIDER_BACKEND_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_CLIENT_ID:-app-provider-backend}
-      AUTH_APP_PROVIDER_BACKEND_SECRET: ${AUTH_APP_PROVIDER_BACKEND_SECRET:-05dmL9DAUmDnIlfoZ5EQ7pKskWmhBlNz}
-      AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID: ${AUTH_APP_PROVIDER_BACKEND_OIDC_CLIENT_ID:-app-provider-backend-oidc}
-    volumes:
-      - ../../backend-service/start.sh:/app/start.sh:ro
-      - onboarding:/onboarding:ro
-    networks:
-      - default
-      - splice-validator
-    entrypoint: ["/bin/bash"]
-    command: ["/app/start.sh"]
+      # Scan serves the token registry. The browser calls this URL too.
+      REGISTRY_URL: ${SCAN_URL:-https://scan.sv-1.dev.global.canton.network.sync.global}
+      # Local PQS database
+      PGHOST: postgres-pqs
+      PGPORT: 5432
+      PGDATABASE: ${PQS_DB_NAME:-pqs-app-provider}
+      PGUSER: ${PQS_DB_USER:-cnadmin}
+      PGPASSWORD: ${PQS_DB_PASSWORD:-supersafe}
     ports:
       # Published on 127.0.0.1 unless HOST_BIND_IP is set.
       - "${HOST_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-8089}:${BACKEND_PORT:-8089}"
@@ -349,7 +330,6 @@ services:
     volumes:
       - ../../../frontend/dist/:/usr/share/nginx/html
       - ../../../config/nginx/frontend.conf:/etc/nginx/templates/frontend.conf.template
-      - ../../../config/nginx/common-backend-proxy-settings.conf:/etc/nginx/templates/common-backend-proxy-settings.conf.template
     environment:
       - BACKEND_PORT=${BACKEND_PORT:-8089}
       - APP_PROVIDER_UI_PORT=80
@@ -375,17 +355,6 @@ services:
       ["echo", "DevNet mode - splice not used (using external splice-node)"]
     volumes:
       - onboarding:/app/onboarding
-    profiles:
-      - localnet-only
-
-  # Stub for register-app-user-tenant service (LocalNet only)
-  register-app-user-tenant:
-    image: "alpine:latest"
-    container_name: register-app-user-tenant-stub
-    command: ["echo", "DevNet mode - register-app-user-tenant not used"]
-    depends_on:
-      splice:
-        condition: service_started
     profiles:
       - localnet-only
 

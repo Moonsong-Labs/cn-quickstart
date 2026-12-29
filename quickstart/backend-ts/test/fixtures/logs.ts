@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 
 /** One parsed log line. */
 export type LogLine = Record<string, unknown>;
@@ -13,6 +13,7 @@ export type LogLine = Record<string, unknown>;
  */
 export function captureLogs() {
   const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  onTestFinished(() => write.mockRestore());
   return (level?: 'INFO' | 'WARN' | 'ERROR'): LogLine[] =>
     write.mock.calls
       .map(([line]) => JSON.parse(String(line)) as LogLine)

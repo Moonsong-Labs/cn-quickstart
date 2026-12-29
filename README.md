@@ -63,7 +63,7 @@ The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong en
 
 ### JDK 21 for host Daml tooling (optional)
 
-Install a JDK 21 and put `java` on `PATH` when running Daml tests (`pnpm qs test daml`) or generating Daml JS/TS bindings on the host (`pnpm run codegen:daml` in `quickstart/backend-ts`). CI uses Eclipse Temurin 21 for host code generation. The Quickstart backend image generates its bindings during the Docker build.
+Only the Daml tests (`pnpm qs test daml`) need Java, because `dpm test` runs Daml Script on it. To run them, install a JDK 21 and put `java` on `PATH`. Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>. `qs doctor` warns when Java is missing.
 
 ### dpm
 
@@ -90,7 +90,7 @@ pnpm install --frozen-lockfile
 pnpm qs doctor
 ```
 
-`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm is a warning.
+`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning. `pnpm qs build` needs dpm, and `pnpm qs test daml` also needs the JDK.
 
 ## Quickstart
 
@@ -122,17 +122,24 @@ An assistant helps set up deployment when running `pnpm qs start` for the first 
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
 You may change this later by running `pnpm qs setup`.
 
-Check the backend through Nginx:
+### Buy a license
 
-```bash
-curl -fsS http://app-provider.localhost:3000/api/health
-```
+Open [http://app-provider.localhost:3000](http://app-provider.localhost:3000). The page sells one license offer and has no login: you connect a wallet, and you approve each payment there.
+
+You need a wallet that implements [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) and uses the App User's node at `http://localhost:2975`. LocalNet does not include one. The Splice wallet UI at `wallet.localhost` does not implement CIP-0103, but you can use it to add test coins to the App User. `pnpm qs test integration` buys and renews a license with a test wallet.
+
+Four parts make the sale work:
+
+- The `LicenseOffer` contract holds the provider's price and terms. The provider signs it once, and any user who pays the fee can then buy or renew a license. The provider does not approve each sale.
+- [`docker/license-offer/publish.sh`](quickstart/docker/license-offer/publish.sh) creates the offer when the stack starts. To change the price, edit the values at the top of the script and restart.
+- The [backend](quickstart/backend-ts/README.md) gives the offer to the page. It only reads, and it holds no key or token of the provider.
+- The [page](quickstart/frontend/README.md) prepares the payment, and the user's wallet signs and submits it.
+
+Each start adds a new offer, and the page sells the newest one. A user who kept an older offer can still buy at its price until the provider archives that contract.
 
 ## Featured App Rewards
 
 The Canton Network pays apps in Canton Coin for the traffic they bring. Quickstart has this on by default: LocalNet pays rewards by traffic, and onboarding makes the App Provider a featured app. Set `APP_REWARDS=off` in `quickstart/.env.local` before the first start, and the App Provider won't be featured, so it earns no app rewards.
-
-The App Provider's **Rewards** page lists the licensing steps of the last 30 minutes, with the App Provider's part in each and the traffic it counted. It also shows each round's coupon: waiting, issued, minted or expired.
 
 [Featured App Rewards](sdk/docs/user/003-featured-app-rewards.md) explains what earns, how to see it working, and what changes on other networks.
 
@@ -227,7 +234,7 @@ After starting the application with `pnpm qs start` you can access the following
 
 - **Application user frontend**
   - **URL**: [http://app-provider.localhost:3000](http://app-provider.localhost:3000)
-  - **Description**: The main web interface of the application.
+  - **Description**: The page that sells the license. See [Buy a license](#buy-a-license).
 
 - **App user wallet UI**
   - **URL**: [http://wallet.localhost:2000](http://wallet.localhost:2000)
@@ -262,23 +269,50 @@ Transfer Factory: `http://scan.localhost:4000/registry/transfer-instruction/v1/t
 ## Exploring Quickstart Docker Compose
 
 Before exploring advanced topics, we recommend familiarizing yourself with the core components of the Licensing Model Workflow within Quickstart. 
-In particular, the implementation of the `backend-service` serves as an excellent entry point.
+[Buy a license](#buy-a-license) lists its parts.
 
-If you have already explored the Quickstart web UI and would now like to understand how the Quickstart Docker Compose configuration is orchestrated, start by running a simple setup using `pnpm qs setup` with OAuth2 disabled. Then, execute the following command to inspect the resolved configuration for the backend service:
+If you have already explored the Quickstart web UI and would now like to understand how the Quickstart Docker Compose configuration is orchestrated, execute the following command to inspect the resolved configuration for the backend service:
 
 ```bash
 pnpm qs compose config | yq eval '.services.backend-service'
 ```
 
-The resolved configuration includes the Node.js backend image, its Ledger API and PQS settings, startup dependencies, and health check.
+This command outputs a configuration similar to the example below:
+
+```yaml
+build:
+  context: /repositories/cn-quickstart
+  dockerfile: quickstart/backend-ts/Dockerfile
+container_name: backend-service
+depends_on:
+  pqs-app-provider:
+    condition: service_started
+    required: true
+environment:
+  PGDATABASE: pqs-app-provider
+  PGHOST: postgres
+  PGPASSWORD: supersafe
+  PGPORT: "5432"
+  PGUSER: cnadmin
+  PORT: "8080"
+  REGISTRY_URL: http://scan.localhost:4000
+healthcheck:
+  # ...
+image: quickstart-backend:local
+init: true
+labels:
+  quickstart.backend: offer
+networks:
+  default: null
+ports:
+  - mode: ingress
+    host_ip: 127.0.0.1
+    target: 8080
+    published: "8080"
+    protocol: tcp
+```
 
 This configuration demonstrates how the `backend-service` relies on the Quickstart-provided infrastructure. Quickstart automates much of the local environment setup for LocalNet, allowing you to prioritize application development. As you progress toward deployment and explore cloud orchestration, a deeper grasp of service configuration is invaluable. For now, consider these services a ready-to-use infrastructure foundation.
-
-Then explore `register-app-user-tenant`, the service that registers AppUser tenants to the `backend-service`. This allows end users from the AppUser organization to log in and quickly start the web UI. That, in turn, ties the AppUser Identity Provider to the AppUser primary party ID. If the end user is logged in through this Identity Provider, the user can then act as the AppUser primary party. The `register-app-user-tenant` service utilizes functionality provided by the `splice-onboarding` module to make the task as simple as possible.
-
-This step can also be performed manually through the web UI if you log in to Quickstart as `app-provider` and navigate to the tenants tab. At that tab, you can also see a list of registered tenants and verify that the `AppUser` tenant was automatically pre-registered for you by `register-app-user-tenant`.
-
-Once you run `pnpm qs demo install-request`, the `docker/create-app-install-request` service executes a script that initiates the Licensing workflow on behalf of the `app-user`. This script leverages the capabilities of the `splice-onboarding` module to streamline the process. In a production environment, the initial Licensing workflow step would be executed by submitting a command to the AppUser Participant Node, potentially supported by a dedicated web UI within the AppUser infrastructure.
 
 ### Authorization
 
@@ -288,21 +322,15 @@ Quickstart support to different authorization modes:
 See Splice LocalNet documentation for the shared-secret mode which is default Splice LocalNet auth mode.
 
 #### OAuth2 mode - keycloak setup
-To perform operations such as creating AppInstallRequest and renewing License, users must be authenticated and authorized. 
-The endpoints that perform these operations are protected by OAuth2 Authorization Code Grant Flow. 
-The backend accesses the participant through the JSON Ledger API using OAuth2 client credentials.
+The app itself has no login. OAuth2 protects the nodes: the wallets, the validators, PQS, and the onboarding scripts log in to use them.
 
 In OAuth2 mode, Quickstart starts a local multi-tenant instance of [keycloak](https://www.keycloak.org/).
- Two registered tenants are `AppProvider` and `AppUser`. Tenants have pre-configured users `app-provider` and `app-user`, as well as clients needed for validator, wallet, pqs, frontend, and backend service. Pre-configured users, clients, and realms are imported from the `docker/compose/modules/keycloak/conf/data` folder on Keycloak startup. The configuration in that folder is exported from the Keycloak instance after manual configuration via [Keycloak Administration Console](http://keycloak.localhost:8082/admin/master/console/) by running commands
+ Two registered tenants are `AppProvider` and `AppUser`. Tenants have pre-configured users `app-provider` and `app-user`, as well as clients needed for validator, wallet, and pqs. Pre-configured users, clients, and realms are imported from the `docker/compose/modules/keycloak/conf/data` folder on Keycloak startup. The configuration in that folder is exported from the Keycloak instance after manual configuration via [Keycloak Administration Console](http://keycloak.localhost:8082/admin/master/console/) by running commands
 ```
 /opt/keycloak/bin/kc.sh export --dir=/opt/keycloak/data/import --realm AppUser --optimized
 /opt/keycloak/bin/kc.sh export --dir=/opt/keycloak/data/import --realm AppProvider --optimized
 ```
-Pre-configured users, clients and realms are used directly in Quickstart components and via environment variables. Each component, module or backend-service refers to the pre-configured values in its environment variables. e.g. `docker/modules/keycloak/env/app-provider/on/oauth2.env`, `docker/backend-service/onboarding/env/oauth2.env`
-
-#### Backend service tenant registration
-Only the end users from an organization registered using endpoint `http://backend-service:${BACKEND_PORT}/admin/tenant-registrations` can log into the Quickstart web UI. 
-The `AppUser` organization is registered on the Quickstart startup by calling the registration script in the `register-app-user-tenant` Docker container.
+Pre-configured users, clients and realms are used directly in Quickstart components and via environment variables. Each component or module refers to the pre-configured values in its environment variables, for example `docker/modules/keycloak/env/app-provider/on/oauth2.env`.
 
 # Port mappings
 
@@ -322,7 +350,7 @@ Every published port binds to `127.0.0.1`: LocalNet, the backend, Keycloak, and 
 
 | Service | Port | Description |
 |---------|------|-------------|
-| Backend Service | 8080 | TypeScript backend for the licensing workflow |
+| Backend Service | 8080 | Returns the license offer |
 
 ## Canton Participant Ledger API
 
@@ -419,14 +447,14 @@ For example:
 
 ```yaml
 splice-onboarding:
-  env_file:
-    - ./docker/backend-service/onboarding/env/${AUTH_MODE}.env
+  environment:
+    - OFFER_LEDGER=canton:3${PARTICIPANT_JSON_API_PORT_SUFFIX}
   volumes:
-    - ./docker/backend-service/onboarding/onboarding.sh:/app/scripts/on/backend-service.sh
+    - ./docker/license-offer/publish.sh:/app/scripts/on/license-offer.sh
     - ./daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar:/canton/dars/quickstart-licensing-0.0.1.dar
 ```
 
-Developers may want to leverage the `splice-onboarding` module to execute custom onboarding scripts once all dependent services are operational (for instance, the `register-app-user-tenant` script) or to initialize specific workflows (such as scripts defined in `/docker/create-app-install-request/compose.yaml`).
+Developers may want to leverage the `splice-onboarding` module to execute custom onboarding scripts once all dependent services are operational. For example, `docker/license-offer/publish.sh` creates the license offer.
 
 By integrating this approach, developers can leverage prepopulated environment variables, such as `APP_PROVIDER_PARTY` and other authentication-related settings, while also accessing a suite of tools bundled with the `splice-onboarding` container. 
 These tools, including utilities like curl, jq, and jwt-cli, together with an library of shell functions found in `docker/modules/splice-onboarding/docker/utils.sh` that demonstrate on how to utilize JSON Ledger API HTTP endpoints effectively. 
@@ -482,17 +510,15 @@ In the Docker container environment files, you can reference variables defined i
 
 ### Dynamic Configuration
 
-In certain situations, it is necessary to share runtime information between services. For instance, in the case of the `backend-service`, the environment variable `APP_PROVIDER_PARTY` is mandatory. In a production-like environment, this information would typically be provided manually by a system administrator. The party ID becomes available only after the complete initialization of Canton/Splice. To automate this process, one might consider retrieving the party ID by querying the JSON Ledger API HTTP endpoint; however, adding extra environment variables to support JWT token retrieval for this purpose could clutter the backend service configuration.
+In certain situations, it is necessary to share runtime information between services. For instance, in shared-secret mode PQS needs a token for its own ledger user, and `splice-onboarding` creates that user only after the network starts.
 
-A preferable solution is to leverage the existing `splice-onboarding` service, which already possesses the appropriate environment and tools to perform this task. By mounting a custom script into the splice-onboarding container (for example, mapping `./docker/backend-service/onboarding/onboarding.sh` to `/app/scripts/on/backend-service.sh`), the splice-onboarding service executes the script (or any script located in the `/app/scripts/on/` directory) at the conclusion of its initialization routine.
-
-Within the script, the acquired information can be shared with the backend service as follows:
+Mount a script into the `/app/scripts/on/` directory of the `splice-onboarding` service, and the service runs it at the end of its initialization. The script can share a value with another service as follows, from `docker/modules/pqs/onboarding/app-provider/env.sh`:
 ```
-  share_file "backend-service/on/backend-service.sh" <<EOF
-  export APP_PROVIDER_PARTY=${APP_PROVIDER_PARTY}
+  share_file "app-provider-pqs.conf" <<EOF
+  pipeline.oauth.accessToken="${APP_PROVIDER_PQS_USER_TOKEN}"
 EOF
 ```
-In this context, `share_file` is a utility function that writes the provided content (the second argument) to the specified file (the first argument) on the shared volume `onboarding`. This volume is also mounted in the `backend-service`, and the startup script (docker/backend-service/start.sh) sources the newly shared script prior to executing the main command of the backend service, thereby ensuring that the `APP_PROVIDER_PARTY` environment variable is available to the service.
+In this context, `share_file` is a utility function that writes the provided content to the specified file on the shared volume `onboarding`. PQS also mounts this volume, and its `PQS_CONFIG` variable names the file.
 
 ## Local Development
 
@@ -517,8 +543,6 @@ pnpm qs dev frontend
 ```
 Open the app at: http://app-provider.localhost:5173
 
-Note: Use the same host/port so OAuth redirects (Keycloak) continue to work.
-
 #### Debugging in VS Code
 Create or update quickstart/frontend/.vscode/launch.json with:
 
@@ -537,7 +561,7 @@ Create or update quickstart/frontend/.vscode/launch.json with:
 }
 ```
 
-This launches Chrome against the Vite server and maps breakpoints to your source files. If you change user sessions (login/logout) or Keycloak redirects occur, reload the page so VS Code can resolve sources.
+This launches Chrome against the Vite server and maps breakpoints to your source files.
 
 ### Backend service
 
@@ -546,7 +570,7 @@ Run:
 ```bash
 pnpm qs restart backend
 ```
-This command restarts the backend, handles dependent services (e.g., register-app-user-tenant), and rebuilds the service if needed.
+This command rebuilds the backend image and recreates the container.
 
 ### Viewing logs
 Install [lnav](https://lnav.org/downloads) 0.13.0 or later, then run:
@@ -558,16 +582,14 @@ This shows the logs of every container as one timeline, and follows them until y
 | Command | Shows |
 | --- | --- |
 | `:reset-session` | Every line, including `DEBUG`. |
-| `\|qs-trace <trace-id>` | One request across the backend, Canton and Splice. The UI shows the trace ID in its error messages. |
-| `;SELECT * FROM qs_commands` | The ledger commands that the backend sent, and how each one ended. |
+| `\|qs-trace <trace-id>` | One trace across every service. |
+| `;SELECT * FROM qs_requests` | The HTTP requests that the backend answered, with their trace IDs. |
 | `;SELECT * FROM qs_errors` | Every warning and error of the backend, Canton, Splice and PQS, with its trace ID. |
 | `\|qs-view` | The view that you started with. |
 
 `pnpm qs logs --capture` copies the same logs to `quickstart/logs` without opening them. `qs start` does this too, and so do `qs stop` and `qs clean` before they delete the containers. You can then read the logs of a stack that no longer exists.
 
 Docker keeps the last 200 MB of the Canton logs, about 25 minutes, and as much of the Splice logs. See [`quickstart/config/lnav`](quickstart/config/lnav/README.md) for the lnav setup.
-
-[Debugging and troubleshooting with lnav](sdk/docs/sharable/sdk/quickstart/operate/lnav-in-cn.rst) follows a failed command from the UI to its cause in Canton.
 
 
 

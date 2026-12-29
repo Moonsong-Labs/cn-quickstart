@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: 0BSD
 
 -- Views over the Canton, Splice, backend and PQS logs. In lnav, press ; and query them, for example:
---   SELECT * FROM qs_commands
+--   SELECT * FROM qs_requests
 -- They are TEMP views because lnav 0.14 keeps its log tables in another schema, which only a TEMP
 -- view can read.
 
@@ -14,19 +14,6 @@ WHERE log_level IN ('warning', 'error');
 
 -- One row per HTTP request that the backend answered.
 CREATE TEMP VIEW IF NOT EXISTS qs_requests AS
-SELECT log_time, "span-name" AS request, status, durationMs AS ms, commandId AS command_id,
-       "trace-id" AS trace_id
+SELECT log_time, "span-name" AS request, status, durationMs AS ms, "trace-id" AS trace_id
 FROM canton_logstash_json
 WHERE logger_name = 'backend.http' AND status IS NOT NULL;
-
--- One row per ledger command that has ended. The outcome is unknown when the ledger did not answer in
--- time, because the command may still commit. A command still running is not listed.
-CREATE TEMP VIEW IF NOT EXISTS qs_commands AS
-SELECT log_time, choiceName AS choice,
-       CASE WHEN log_level = 'info' THEN 'committed'
-            WHEN log_body LIKE '%outcome unknown%' THEN 'unknown'
-            ELSE 'failed' END AS outcome,
-       coalesce(errorCode, errorName) AS error, durationMs AS ms, commandId AS command_id,
-       updateId AS update_id, "trace-id" AS trace_id
-FROM canton_logstash_json
-WHERE logger_name = 'backend.ledger' AND durationMs IS NOT NULL;

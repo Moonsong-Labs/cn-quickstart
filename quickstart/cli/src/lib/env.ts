@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 /**
- * Parse dotenv text the same way `VersionFiles.kt` does.
+ * Parse dotenv text.
  * Blank lines and lines whose trimmed form starts with `#` are skipped.
  * Each remaining line is split on the first `=`; both sides are trimmed, so `A=b=c` keeps `b=c`.
  * Lines with no `=` are ignored. A later line for the same key replaces the earlier value.
