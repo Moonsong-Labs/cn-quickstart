@@ -24,7 +24,7 @@ import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside, bad, paint } from '../lib/style.ts';
 import { runBuild } from './build.ts';
-import { runCapture } from './capture.ts';
+import { runCapture, runOpenLogs, saveLogs } from './capture.ts';
 import { OPEN_TARGETS } from './open.ts';
 
 /**
@@ -83,7 +83,8 @@ async function checkExistingBackend(ctx: CommandContext, project: Project): Prom
 /**
  * Build unless `noBuild`, then start the stack in the background.
  * Refuses to reuse a legacy backend container before building.
- * Prints the two UIs and the logs command when the start succeeds.
+ * Saves the container logs to `logs/` once the start ends, so a failed start can be read.
+ * Prints the two UIs and the logs commands when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
   const initialProject = projectFromContext(ctx);
@@ -99,21 +100,26 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
   const status = await step(ctx.io, 'Starting Quickstart', 'Quickstart is starting', () =>
     composeFetched(ctx, project, ['up', '-d', '--no-recreate']),
   );
+  await saveLogs(ctx, project);
   if (status !== 0) return status;
   ctx.io.note(`${aside(`App UI     ${OPEN_TARGETS.app}`)}\n`);
   ctx.io.note(`${aside(`App user   ${OPEN_TARGETS['app-user-wallet']}`)}\n`);
-  ctx.io.note(`${aside('Logs       pnpm qs logs -f')}\n`);
+  ctx.io.note(`${aside('Logs       pnpm qs logs -f, or pnpm qs logs --open for lnav')}\n`);
   return 0;
 }
 
 /**
- * Stop the stack.
+ * Save the container logs to `logs/`, then stop the stack.
  * Never fetches LocalNet; without the LocalNet files it stops the containers by project name.
  * `--remove-orphans` also stops the services that the current files leave out, such as Keycloak
  * after `AUTH_MODE` changes from `oauth2`. Plain `down` leaves those containers running.
  */
 export async function runStop(ctx: CommandContext): Promise<number> {
-  return composeExisting(ctx, composeProject(ctx), ['down', '--remove-orphans']);
+  const project = composeProject(ctx);
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
+  await saveLogs(ctx, project);
+  return composeExisting(ctx, project, ['down', '--remove-orphans']);
 }
 
 /** Show `docker compose ps`. Never fetches LocalNet. */
@@ -313,7 +319,7 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
 }
 
 /**
- * Remove the shell and console containers, then `docker compose down -v`
+ * Save the container logs to `logs/`, remove the shell and console containers, then `docker compose down -v`
  * for the app stack and the install-request stack. Never fetches LocalNet.
  * `docker rm` errors are ignored.
  * The install-request project has its own volume, which the app stack's `down -v` does not see.
@@ -325,6 +331,9 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
     'Removing containers and volumes',
     'Containers and volumes removed',
     async () => {
+      const docker = await ensureDocker(ctx);
+      if (docker !== 0) return docker;
+      await saveLogs(ctx, project);
       await loggedRun(
         ctx.io,
         ctx.runner,
@@ -354,6 +363,7 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 
 /**
  * Remove containers, the project network, and the project volumes.
+ * The container logs are saved to `logs/` first.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
@@ -386,6 +396,7 @@ async function sweepGroups(ctx: CommandContext, project: Project): Promise<numbe
   }
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
+  await saveLogs(ctx, project);
   for (const group of groups) {
     ctx.io.note(`${paint('bold', group.title)}\n`);
     const ids = await idList(ctx, project.dir, group.list);
@@ -416,7 +427,7 @@ async function idList(ctx: CommandContext, cwd: string, cmd: string[]): Promise<
 
 /**
  * Register the stack commands: start, stop, restart, status, logs, compose, and clean.
- * `logs --capture` follows container events. `clean console` and `clean shell` remove one container.
+ * `logs --capture` and `logs --open` write to `logs/` instead of printing. `clean console` and `clean shell` remove one container.
  */
 export function registerStack(program: Command, deps: CommandDeps): void {
   /** A subcommand that already has the shared flags. */
@@ -456,21 +467,26 @@ export function registerStack(program: Command, deps: CommandDeps): void {
   sub('logs')
     .description('Show service logs')
     .option('-f, --follow', 'Keep streaming logs')
-    .option('--capture', 'Follow container events and write them under logs/')
+    .option('--capture', 'Copy the logs of every container to logs/ and exit')
+    .option('--open', 'Open the logs in lnav, and keep logs/ up to date until it exits')
     .argument('[services...]', 'Services to show. Omit to show all of them')
     .action(async (services: string[], _local: unknown, command: Command) => {
       const follow = command.opts<{ follow?: boolean }>().follow === true;
-      const capture = command.opts<{ capture?: boolean }>().capture === true;
-      if (capture && (follow || services.length > 0)) {
+      const { capture = false, open = false } = command.opts<{
+        capture?: boolean;
+        open?: boolean;
+      }>();
+      if ((capture || open) && (follow || services.length > 0 || (capture && open))) {
         throw new CommanderError(
           2,
           'qs.usage',
-          '--capture cannot be combined with -f or service names.',
+          '--capture and --open cannot be combined with each other, -f or service names.',
         );
       }
-      await deps.run(command, (ctx) =>
-        capture ? runCapture(ctx) : runLogs(ctx, follow, services),
-      );
+      await deps.run(command, (ctx) => {
+        if (open) return runOpenLogs(ctx);
+        return capture ? runCapture(ctx) : runLogs(ctx, follow, services);
+      });
     });
 
   sub('compose')

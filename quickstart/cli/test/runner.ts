@@ -8,7 +8,7 @@ import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
 
 function finishedChild(): ReturnType<Runner['background']> {
-  return Promise.resolve({ stop() {} });
+  return Promise.resolve({ stop() {}, exited: Promise.resolve(0) });
 }
 
 /** One recorded spawn, in the order the command issued it. */
