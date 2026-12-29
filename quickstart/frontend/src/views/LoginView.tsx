@@ -53,7 +53,12 @@ const LoginView: React.FC = () => {
               key={link.url}
               className="grid"
             >
-              <ButtonLink href={link.url}>{link.name}</ButtonLink>
+              <ButtonLink
+                href={link.url}
+                size="lg"
+              >
+                {link.name}
+              </ButtonLink>
             </li>
           ))}
         </ul>
