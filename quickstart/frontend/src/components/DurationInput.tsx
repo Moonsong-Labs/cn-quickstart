@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import { parseDuration } from '../utils/duration';
 import { Input, Select } from './Form';
 
 /** A whole number and a time unit, as in `30d`. `id` goes on the number input, for a `Label` to name it. */
@@ -15,8 +16,8 @@ export default function DurationInput({
   onChange: (v: string) => void;
   units?: Map<string, string> | string;
 }) {
-  const m = /^(\d+)([smhd])$/.exec(value || '');
-  const num = m ? Number(m[1]) : 0;
+  const parsed = parseDuration(value ?? '');
+  const num = parsed?.value ?? 0;
 
   const defaultLabels: Record<string, string> = {
     s: 'seconds',
@@ -44,7 +45,7 @@ export default function DurationInput({
   }
 
   // choose unit: use parsed value if valid, otherwise first entry key or 'd'
-  const unit = m ? m[2] : unitOptions[0] ? unitOptions[0][0] : 'd';
+  const unit = parsed?.unit ?? unitOptions[0]?.[0] ?? 'd';
 
   return (
     <div className="grid max-w-62 grid-cols-2 items-center gap-2">
