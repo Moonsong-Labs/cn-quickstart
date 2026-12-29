@@ -21,7 +21,8 @@ import { useWithErrorHandling } from '../utils/error';
 import { useToast } from './toastStore';
 
 interface AppInstallState {
-  unifiedInstalls: AppInstallUnified[];
+  /** `undefined` until the first query succeeds. */
+  unifiedInstalls: AppInstallUnified[] | undefined;
 }
 
 interface AppInstallContextType extends AppInstallState {
@@ -38,7 +39,7 @@ interface AppInstallContextType extends AppInstallState {
 const AppInstallContext = createContext<AppInstallContextType | undefined>(undefined);
 
 export const AppInstallProvider = ({ children }: { children: React.ReactNode }) => {
-  const [unifiedInstalls, setUnifiedInstalls] = useState<AppInstallUnified[]>([]);
+  const [unifiedInstalls, setUnifiedInstalls] = useState<AppInstallUnified[]>();
   const toast = useToast();
   const reportFetchAll = useWithErrorHandling('Fetching AppInstall data');
   const reportAccept = useWithErrorHandling('Accepting AppInstallRequest');
