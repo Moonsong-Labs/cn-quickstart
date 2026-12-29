@@ -13,6 +13,7 @@ import type {
 } from '../openapi.d.ts';
 import { generateCommandId } from '../utils/commandId';
 import { useWithErrorHandling } from '../utils/error';
+import { refreshUntil } from '../utils/refreshUntil';
 import { useToast } from './toastStore';
 
 /**
@@ -27,7 +28,8 @@ interface LicenseState {
  * Methods for retrieving and modifying License data throughout the application.
  */
 interface LicenseContextType extends LicenseState {
-  fetchLicenses: () => Promise<void>;
+  /** Resolves to the licenses, or to `undefined` when the query failed. */
+  fetchLicenses: () => Promise<License[] | undefined>;
   /** Resolves to `true` only when the payment was requested. */
   renewLicense: (contractId: string, request: LicenseRenewRequest) => Promise<boolean | undefined>;
   expireLicense: (contractId: string, meta: Metadata) => Promise<void>;
@@ -38,6 +40,16 @@ interface LicenseContextType extends LicenseState {
     allocationContractId: string,
   ) => Promise<string | undefined>;
   withdrawLicenseRenewalRequest: (contractId: string) => Promise<void>;
+}
+
+function hasLicense(licenses: License[], contractId: string): boolean {
+  return licenses.some((license) => license.contractId === contractId);
+}
+
+function renewalRequestIds(licenses: License[]): string[] {
+  return licenses.flatMap((license) =>
+    (license.renewalRequests ?? []).map((request) => request.contractId),
+  );
 }
 
 const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
@@ -63,6 +75,7 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const response = await client.listLicenses();
         setLicenses(response.data);
+        return response.data;
       })(),
     [reportFetch],
   );
@@ -75,12 +88,17 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
       reportRenew(async () => {
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
+        const known = new Set(renewalRequestIds(licenses ?? []));
         await client.renewLicense({ contractId, commandId }, request);
-        await fetchLicenses();
+        await refreshUntil(fetchLicenses, (current) =>
+          renewalRequestIds(current.filter((license) => license.contractId === contractId)).some(
+            (id) => !known.has(id),
+          ),
+        );
         toast.displaySuccess('Payment requested');
         return true;
       })(),
-    [reportRenew, fetchLicenses, toast],
+    [reportRenew, licenses, fetchLicenses, toast],
   );
 
   /**
@@ -92,7 +110,7 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.expireLicense({ contractId, commandId }, { meta });
-        await fetchLicenses();
+        await refreshUntil(fetchLicenses, (current) => !hasLicense(current, contractId));
         toast.displaySuccess('License archived successfully');
       })(),
     [reportArchive, fetchLicenses, toast],
@@ -113,7 +131,7 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         };
 
         const response = await client.completeLicenseRenewal({ contractId, commandId }, request);
-        await fetchLicenses();
+        await refreshUntil(fetchLicenses, (current) => !hasLicense(current, contractId));
         toast.displaySuccess('License renewal completed successfully');
         return response.data.licenseId;
       })(),
@@ -129,7 +147,10 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
         const client: Client = await api.getClient();
         const commandId = generateCommandId();
         await client.withdrawLicenseRenewalRequest({ contractId, commandId });
-        await fetchLicenses();
+        await refreshUntil(
+          fetchLicenses,
+          (current) => !renewalRequestIds(current).includes(contractId),
+        );
         toast.displaySuccess('Payment request withdrawn');
       })(),
     [reportWithdraw, fetchLicenses, toast],

@@ -8,7 +8,13 @@ import { ArchiveLicenseDialog } from '../components/ArchiveLicenseDialog';
 import { Badge } from '../components/Badge';
 import { Button, ButtonLink } from '../components/Button';
 import { DescriptionItem, DescriptionList } from '../components/DescriptionList';
-import { ListDetail, ListDetailItem, TechnicalDetails, TurnBadge } from '../components/ListDetail';
+import {
+  ListDetail,
+  ListDetailItem,
+  restoreDetailFocus,
+  TechnicalDetails,
+  TurnBadge,
+} from '../components/ListDetail';
 import { Page } from '../components/Page';
 import { PaymentRequestForm } from '../components/PaymentRequestForm';
 import { RenewalSteps } from '../components/RenewalSteps';
@@ -76,6 +82,7 @@ const LicensesView: React.FC = () => {
   } = useLicenseStore();
   const { user, loading, fetchUser } = useUserStore();
   const [picked, setPicked] = useState<License | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     void fetchUser();
@@ -99,6 +106,14 @@ const LicensesView: React.FC = () => {
   }
 
   const viewer: Role = user.isAdmin ? 'provider' : 'user';
+
+  const submit = async <T,>(command: Promise<T>): Promise<T> => {
+    setIsSubmitting(true);
+    const result = await command;
+    setIsSubmitting(false);
+    restoreDetailFocus();
+    return result;
+  };
 
   const completeRenewal = async (
     license: License,
@@ -155,11 +170,14 @@ const LicensesView: React.FC = () => {
             stage={licenseStage(selected, viewer)}
             viewer={viewer}
             walletUrl={user.walletUrl || DEFAULT_WALLET_URL}
-            onRequestPayment={(request) => renewLicense(selected.contractId, request)}
-            onCompleteRenewal={(request) => completeRenewal(selected, request)}
-            onWithdraw={({ contractId }) => withdrawLicenseRenewalRequest(contractId)}
+            disabled={isSubmitting}
+            onRequestPayment={(request) => submit(renewLicense(selected.contractId, request))}
+            onCompleteRenewal={(request) => submit(completeRenewal(selected, request))}
+            onWithdraw={({ contractId }) => submit(withdrawLicenseRenewalRequest(contractId))}
             onArchive={(description) =>
-              expireLicense(selected.contractId, { data: description ? { description } : {} })
+              submit(
+                expireLicense(selected.contractId, { data: description ? { description } : {} }),
+              )
             }
           />
         </ListDetail>
@@ -210,6 +228,8 @@ interface LicenseDetailProps {
   stage: LicenseStage;
   viewer: Role;
   walletUrl: string;
+  /** True until the list shows the effect of the submitted command. */
+  disabled: boolean;
   /** Resolves to `true` only when the payment was requested. */
   onRequestPayment: (request: LicenseRenewRequest) => Promise<boolean | undefined>;
   onCompleteRenewal: (request: LicenseRenewalRequest) => void;
@@ -222,6 +242,7 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
   stage,
   viewer,
   walletUrl,
+  disabled,
   onRequestPayment,
   onCompleteRenewal,
   onWithdraw,
@@ -238,6 +259,7 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
     <PaymentActions
       payment={item}
       walletUrl={walletUrl}
+      disabled={disabled}
       onCompleteRenewal={onCompleteRenewal}
       onWithdraw={onWithdraw}
     />
@@ -259,6 +281,7 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
           // Keeps the edits in view if a new request folds the form.
           setIsFormOpen(true);
         }}
+        disabled={disabled}
         onRequest={requestPayment}
       />
       <SubmitterNote>
@@ -360,6 +383,7 @@ const LicenseDetail: React.FC<LicenseDetailProps> = ({
           <div className="mt-5">
             <Button
               variant="danger"
+              disabled={disabled}
               onClick={() => setIsArchiving(true)}
             >
               Archive license
@@ -476,6 +500,7 @@ const PaymentTerms: React.FC<{ payment: PaymentRequest }> = ({
 interface PaymentActionsProps {
   payment: PaymentRequest;
   walletUrl: string;
+  disabled: boolean;
   onCompleteRenewal: (request: LicenseRenewalRequest) => void;
   onWithdraw: (request: LicenseRenewalRequest) => void;
 }
@@ -483,6 +508,7 @@ interface PaymentActionsProps {
 const PaymentActions: React.FC<PaymentActionsProps> = ({
   payment: { request, actions },
   walletUrl,
+  disabled,
   onCompleteRenewal,
   onWithdraw,
 }) => {
@@ -504,6 +530,7 @@ const PaymentActions: React.FC<PaymentActionsProps> = ({
       <Button
         key="completeRenewal"
         variant="primary"
+        disabled={disabled}
         onClick={() => onCompleteRenewal(request)}
       >
         Complete renewal
@@ -513,6 +540,7 @@ const PaymentActions: React.FC<PaymentActionsProps> = ({
       <Button
         key="withdraw"
         variant="danger"
+        disabled={disabled}
         onClick={() => onWithdraw(request)}
       >
         Withdraw request

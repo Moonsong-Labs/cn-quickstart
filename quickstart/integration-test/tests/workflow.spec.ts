@@ -86,6 +86,32 @@ test.describe('AppInstall and Licensing workflow', () => {
     });
   });
 
+  test('AppProvider cannot repeat an action before the list shows its effect', async ({
+    requestTag,
+    provider,
+  }) => {
+    await provider.installs.goto();
+    await provider.installs.withRowMatching(requestTag, async () => {
+      await provider.installs.clickButton(InstallButton.Accept);
+      await provider.waitForSuccessMessage('Accepted AppInstallRequest');
+      await provider.installs.assertLicenseCountIs(0);
+
+      const release = await provider.installs.holdInstallations();
+      await provider.installs.submitCommand(InstallButton.CreateLicense);
+      // The second query shows that the page got a stale list and did not accept it.
+      await provider.installs.waitForInstallationsQuery();
+      await provider.installs.waitForInstallationsQuery();
+      await provider.installs.assertButtonDisabled(InstallButton.CreateLicense);
+      await provider.installs.assertButtonDisabled(InstallButton.CancelInstallation);
+
+      await release();
+      await provider.installs.captureLicenseId();
+      await provider.installs.assertLicenseCountIs(1);
+      await provider.installs.clickButton(InstallButton.CreateLicense);
+      await provider.installs.assertLicenseCountIs(2);
+    });
+  });
+
   test('AppUser can see created licenses', async ({ requestTag, provider, user }) => {
     const licenseIds: string[] = [];
     await provider.installs.goto();
@@ -125,6 +151,7 @@ test.describe('AppInstall and Licensing workflow', () => {
       await provider.licenses.clickButton(LicenseButton.Archive);
       await provider.licenses.archiveDialog.fillReason('Testing license archival');
       await provider.licenses.archiveDialog.confirm();
+      await provider.licenses.assertPanelFocused();
       await provider.waitForSuccessMessage('License archived successfully');
       await provider.licenses.assertNoMatchingRowExists();
     });

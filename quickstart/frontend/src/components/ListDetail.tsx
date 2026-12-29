@@ -15,6 +15,16 @@ function revealDetail() {
   if (top < 0 || top > window.innerHeight / 2) panel.scrollIntoView();
 }
 
+/**
+ * Moves the focus to the panel when no element has it. A command disables or removes the button
+ * that started it, and the browser then drops the focus.
+ */
+export function restoreDetailFocus() {
+  if (document.activeElement === document.body) {
+    document.getElementById(DETAIL_ID)?.focus({ preventScroll: true });
+  }
+}
+
 /** A list beside a panel for the selected item. Below `lg`, the list sits above the panel. */
 export function ListDetail({
   listLabel,
@@ -45,8 +55,9 @@ export function ListDetail({
       </div>
       <section
         id={DETAIL_ID}
+        tabIndex={-1}
         aria-label={detailLabel}
-        className="min-w-0 flex-1 scroll-mt-8 border-border lg:border-l lg:pl-8"
+        className="min-w-0 flex-1 scroll-mt-8 border-border outline-none lg:border-l lg:pl-8"
       >
         <div className="max-w-3xl">{children}</div>
       </section>
