@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { composeProjectName } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
-import { type BackgroundChild, definedEnv, formatCommand } from '../lib/exec.ts';
+import { type BackgroundChild, formatCommand } from '../lib/exec.ts';
 import { isMissing } from '../lib/fs.ts';
 import { checkLnav, LNAV_DOWNLOADS } from '../lib/lnav.ts';
 import { type Project, projectFromContext } from '../lib/project.ts';
@@ -50,7 +50,7 @@ function logsDirectory(project: Project): string {
  * Their containers share names, so only one of them can run at a time.
  */
 function projectNames(project: Project): string[] {
-  return [composeProjectName(project), composeProjectName(project, { stack: 'localnet' })];
+  return [composeProjectName(project), composeProjectName(project, 'localnet')];
 }
 
 /**
@@ -69,7 +69,7 @@ async function stackContainers(ctx: CommandContext, project: Project): Promise<S
       '--format',
       `{{.Label "${PROJECT_LABEL}"}} {{.ID}} {{.Names}} {{.State}}`,
     ],
-    { cwd: project.dir, env: definedEnv(ctx.env) },
+    { cwd: project.dir, env: ctx.env },
   );
   const names = projectNames(project);
   return listed.stdout.split(/\r?\n/).flatMap((line) => {
@@ -96,7 +96,7 @@ function writeLog(
 ): Promise<BackgroundChild> {
   return ctx.runner.background(['docker', 'logs', ...args], {
     cwd: project.dir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
     output: join(logsDirectory(project), logFileName(name)),
   });
 }
@@ -164,7 +164,7 @@ export async function runCapture(ctx: CommandContext): Promise<number> {
     return 1;
   }
   ctx.io.note(
-    `${aside(`Saved ${saved} container logs to logs/. Open them with qs logs --open`)}\n`,
+    `${aside(`Saved ${saved} container logs to logs/. Open them with pnpm qs logs --open`)}\n`,
   );
   return failed.length > 0 ? 1 : 0;
 }
@@ -237,7 +237,7 @@ async function followLogs(
         '--format',
         `{{index .Actor.Attributes "${PROJECT_LABEL}"}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.TimeNano}} {{.Action}}`,
       ],
-      { cwd: project.dir, env: definedEnv(ctx.env), signal: ending.signal },
+      { cwd: project.dir, env: ctx.env, signal: ending.signal },
     );
     for await (const line of events) {
       const event = parseEvent(line, projects);
@@ -284,7 +284,7 @@ async function followLogs(
 export async function runOpenLogs(ctx: CommandContext): Promise<number> {
   const project = projectFromContext(ctx);
   /** `UTC` because Keycloak, nginx and PostgreSQL log UTC times that do not say so. */
-  const env = { ...definedEnv(ctx.env), TZ: 'UTC' };
+  const env = { ...ctx.env, TZ: 'UTC' };
   const cmd = [
     'lnav',
     '-I',
