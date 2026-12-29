@@ -9,6 +9,11 @@ export type ButtonVariant = 'primary' | 'secondary' | 'warning' | 'danger';
 const BASE =
   'inline-flex cursor-pointer items-center justify-center rounded-lg border font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50';
 
+const SIZE = {
+  md: 'px-4 py-2 text-sm',
+  lg: 'px-6 py-2.5 text-base',
+};
+
 const VARIANT: Record<ButtonVariant, string> = {
   primary: 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover',
   secondary: 'border-border-strong bg-background text-foreground-secondary hover:bg-muted',
@@ -26,17 +31,31 @@ export function Button({ variant = 'secondary', type = 'button', ...props }: But
     <button
       {...props}
       type={type}
-      className={`${BASE} px-4 py-2 text-sm ${VARIANT[variant]}`}
+      className={`${BASE} ${SIZE.md} ${VARIANT[variant]}`}
     />
   );
 }
 
-/** A link that looks like a large button, for navigation that leaves the app, such as a sign-in redirect. */
-export function ButtonLink({ href, children }: { href: string; children: ReactNode }) {
+type ButtonLinkProps = Omit<ComponentPropsWithoutRef<'a'>, 'className' | 'href' | 'children'> & {
+  href: string;
+  children: ReactNode;
+  variant?: ButtonVariant;
+  size?: keyof typeof SIZE;
+};
+
+/** A link that looks like a button, for navigation that leaves the app, such as a sign-in redirect. */
+export function ButtonLink({
+  href,
+  children,
+  variant = 'secondary',
+  size = 'md',
+  ...props
+}: ButtonLinkProps) {
   return (
     <a
+      {...props}
       href={href}
-      className={`${BASE} px-6 py-2.5 text-base ${VARIANT.secondary}`}
+      className={`${BASE} ${SIZE[size]} ${VARIANT[variant]}`}
     >
       {children}
     </a>
