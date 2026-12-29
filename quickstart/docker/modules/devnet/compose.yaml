@@ -185,7 +185,7 @@ services:
   ### Splice Onboarding Service (Creates backend user, grants rights, uploads DARs)
   ###############################################################################################################
   splice-onboarding:
-    build: ./onboarding
+    build: ../splice-onboarding/docker
     container_name: splice-onboarding
     environment:
       AUTH_MODE: oauth2
@@ -204,7 +204,7 @@ services:
       AUTH_APP_PROVIDER_BACKEND_USER_ID: ${AUTH_APP_PROVIDER_BACKEND_USER_ID:-1a36eb86-4ccc-4ec6-b7b7-caa08b354989}
       AUTH_APP_PROVIDER_BACKEND_USER_NAME: ${AUTH_APP_PROVIDER_BACKEND_USER_NAME:-quickstart-backend}
     volumes:
-      - ./onboarding/entrypoint.sh:/entrypoint.sh
+      - ../splice-onboarding/docker/entrypoint.sh:/entrypoint.sh
       - ./onboarding/health-check.sh:/app/health-check.sh
       - ./onboarding/utils.sh:/app/utils.sh
       - ./onboarding/app-provider.sh:/app/app-provider-auth.sh

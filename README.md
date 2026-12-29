@@ -558,8 +558,8 @@ This shows the logs of every container as one timeline, and follows them until y
 | Command | Shows |
 | --- | --- |
 | `:set-min-log-level debug` | Everything, including `DEBUG`. |
-| `\|qs-trace <trace-id>` | Every line with that trace ID, in every service. |
-| `;SELECT * FROM qs_commands` | The ledger commands that the TypeScript backend sent, and how each one ended. |
+| `\|qs-trace <trace-id>` | One request across the backend, Canton and Splice. The UI shows the trace ID in its error messages. |
+| `;SELECT * FROM qs_commands` | The ledger commands that the backend sent, and how each one ended. |
 | `;SELECT * FROM qs_errors` | Every warning and error, with its trace ID. |
 | `\|qs-view` | The view that you started with. |
 
