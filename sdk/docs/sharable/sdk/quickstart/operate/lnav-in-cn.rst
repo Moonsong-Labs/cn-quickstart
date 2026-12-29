@@ -133,9 +133,9 @@ Quick workflow summary
 1. Log in as ``app-provider`` at ``localhost:3000``
 2. Accept the install request
 3. Create a license
-4. Issue a license renewal request
-5. Log in as ``app-user`` and make the payment in the Canton Wallet.
-6. Accept and allocate payment for the renewal
+4. Request a payment for the license renewal
+5. Log in as ``app-user`` and click **Pay** to open the Canton Wallet
+6. Accept the allocation request in the wallet
 7. Return to the app as ``app-provider`` and complete the renewal
 
 For detailed step-by-step instructions with screenshots, see :ref:`quickstart-explore-the-demo`.
