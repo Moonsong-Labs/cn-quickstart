@@ -2,6 +2,7 @@ import { serve } from 'srvx';
 import { createApplication } from './bootstrap.ts';
 import { withRequestLog } from './http/plugins/logging.ts';
 import { createLogger } from './logging/logger.ts';
+import { propagateTrace } from './logging/propagate.ts';
 
 const log = createLogger('server');
 
@@ -16,6 +17,7 @@ const SHUTDOWN_GRACE_MS = 5_000;
 
 /** Authenticates against the Ledger before listening and registers orderly shutdown handlers. */
 async function main() {
+  propagateTrace();
   const { app, config, pqs } = await createApplication();
   // srvx directly, not `app.listen`, so a listen error such as EADDRINUSE rejects `ready()`.
   // The hostname keeps srvx from reading `HOST`. `shutdown` alone handles the signals.

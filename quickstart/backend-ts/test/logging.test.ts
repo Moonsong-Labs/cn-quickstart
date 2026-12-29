@@ -73,15 +73,18 @@ test('Keeps the traces of concurrent requests apart', async () => {
   });
 });
 
-test('Logs each request once, under the same trace as the lines its handler wrote', async () => {
+test('Logs each request once and answers with the trace ID its handler logged under', async () => {
   const logs = captureLogs();
   const handle = withRequestLog(async () => {
     createLogger('ledger').info('Submitting');
     return new Response(null, { status: 409 });
   });
   const url = `http://localhost/licenses/${CONTRACT_ID}:renew?commandId=renew-1`;
-  await handle(new Request(url, { method: 'POST', headers: { traceparent: TRACEPARENT } }));
+  const response = await handle(
+    new Request(url, { method: 'POST', headers: { traceparent: TRACEPARENT } }),
+  );
 
+  expect(response.headers.get('x-trace-id')).toBe(TRACE_ID);
   const [submitting, request, ...others] = logs();
   expect(others).toEqual([]);
   expect(request).toMatchObject({
