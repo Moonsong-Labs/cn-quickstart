@@ -1,0 +1,6 @@
+# @synopsis: qs-trace <trace-id>
+# @description: Show one trace across every service, at INFO and above. Clears every other filter.
+:reset-session
+:set-min-log-level info
+:eval :filter-in ${1}
+:goto 0

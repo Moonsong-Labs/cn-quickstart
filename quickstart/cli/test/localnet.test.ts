@@ -16,7 +16,7 @@ function runnerWith(run: (cmd: string[]) => Promise<number>): Runner {
     run,
     capture: () => Promise.resolve({ code: 0, stdout: '', stderr: '' }),
     lines: () => (async function* empty() {})(),
-    background: () => Promise.resolve({ stop() {} }),
+    background: () => Promise.resolve({ stop() {}, exited: Promise.resolve(0) }),
   };
 }
 
