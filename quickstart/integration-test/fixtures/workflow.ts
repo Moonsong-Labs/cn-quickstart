@@ -64,14 +64,14 @@ export const test = base.extend<Fixtures>({
 
 export default class TagProvider {
   counter = 0;
-  base: string = 'test-' + Date.now() + '-' + process.env.TEST_WORKER_INDEX;
+  base = `test-${Date.now()}-${process.env.TEST_WORKER_INDEX}`;
 
   next(): string {
     this.counter++;
-    return this.base + '-' + this.counter;
+    return `${this.base}-${this.counter}`;
   }
 
   last(): string {
-    return this.base + '-' + this.counter;
+    return `${this.base}-${this.counter}`;
   }
 }

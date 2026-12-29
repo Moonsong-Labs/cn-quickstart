@@ -129,13 +129,14 @@ export default function LicenseRenewalRequestModal({
                     {isAdmin && !hasPassed(renewal.settleBefore) && renewal.allocationCid && (
                       <Button
                         variant="primary"
-                        onClick={() =>
-                          onCompleteRenewal(
+                        onClick={() => {
+                          if (!renewal.allocationCid) return;
+                          void onCompleteRenewal(
                             license.contractId,
                             renewal.contractId,
-                            renewal.allocationCid!,
-                          )
-                        }
+                            renewal.allocationCid,
+                          );
+                        }}
                       >
                         Complete Renewal
                       </Button>

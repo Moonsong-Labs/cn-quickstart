@@ -1,7 +1,7 @@
 import ViteYaml from '@modyfi/vite-plugin-yaml';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { type ConfigEnv, defineConfig, loadEnv, type Plugin } from 'vite';
+import { type ConfigEnv, defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
 
 function printWelcomeMessage(): Plugin {
   return {
@@ -12,7 +12,7 @@ function printWelcomeMessage(): Plugin {
           `  \x1b[97mVisit \x1b[96mhttp://app-provider.localhost\x1b[1;96m:${server.config.server.port}\x1b[0m\x1b[97m to start\x1b[0m`,
         );
       const http = server.httpServer;
-      if (http && (http.listening || (http as any)._handle)) {
+      if (http && (http.listening || Reflect.get(http, '_handle'))) {
         print();
       } else if (http) {
         http.once('listening', print);
@@ -24,12 +24,12 @@ function printWelcomeMessage(): Plugin {
   };
 }
 
-function setProxyCustomHeaders(proxy: any) {
-  proxy.on('proxyReq', (proxyReq: any, req: any) => {
+const setProxyCustomHeaders: ProxyOptions['configure'] = (proxy) => {
+  proxy.on('proxyReq', (proxyReq, req) => {
     // Set custom headers similar to nginx's proxy_set_header
     proxyReq.setHeader('Content-Type', req.headers['content-type'] || '');
     proxyReq.setHeader('X-Real-IP', req.socket.remoteAddress || '');
-    proxyReq.setHeader('X-Forwarded-Host', req.headers['host'] || '');
+    proxyReq.setHeader('X-Forwarded-Host', req.headers.host || '');
     proxyReq.setHeader(
       'X-Forwarded-For',
       req.headers['x-forwarded-for'] || req.socket.remoteAddress || '',
@@ -38,7 +38,7 @@ function setProxyCustomHeaders(proxy: any) {
     proxyReq.setHeader('X-Forwarded-Port', 5173);
     proxyReq.setHeader('host', 'app-provider.localhost');
   });
-}
+};
 
 export default defineConfig(({ mode }: ConfigEnv) => {
   const env = loadEnv(mode, '../');

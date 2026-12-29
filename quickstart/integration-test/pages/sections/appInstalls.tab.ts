@@ -64,9 +64,10 @@ export default class AppInstalls extends RowOps {
     // e.g. "Success: Created License: 00a6f3cf…"
 
     // extract just the ID
-    const match = fullText!.match(/Success: Created License: ([0-9a-f]+)/);
-    expect(match, 'license ID should parse').not.toBeNull();
-    const licenseId = match![1];
+    const licenseId = fullText?.match(/Success: Created License: ([0-9a-f]+)/)?.[1];
+    if (!licenseId) {
+      throw new Error(`No license ID in the notification: ${fullText}`);
+    }
     console.log('Captured new LicenseId:', licenseId);
 
     await this.page.getByRole('button', { name: 'Close' }).click();

@@ -1,7 +1,7 @@
 export function formatDateTime(iso?: string) {
   if (!iso) return '';
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
+  if (Number.isNaN(d.getTime())) return iso;
   try {
     const date = d.toLocaleDateString(undefined, {
       year: 'numeric',

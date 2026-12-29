@@ -1,7 +1,7 @@
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
 import { defineConfig } from '@playwright/test';
 import * as dotenv from 'dotenv';
-import { existsSync } from 'fs';
-import * as path from 'path';
 
 const { PROVIDER_STORAGE } = require('./tests/global.ts');
 

@@ -23,7 +23,7 @@ const LoginView: React.FC = () => {
         const response = await client.listLinks();
         setLoginLinks(response.data);
         return true;
-      } catch (error) {
+      } catch {
         toast.displayError('Error fetching login links');
         return false;
       }
@@ -34,7 +34,7 @@ const LoginView: React.FC = () => {
         const response = await client.getFeatureFlags();
         setFeatureFlags(response.data);
         return response.data.authMode !== 'oauth2' || (await fetchLoginLinks());
-      } catch (error) {
+      } catch {
         toast.displayError('Error fetching feature flags');
         return false;
       }

@@ -35,20 +35,19 @@ const TenantRegistrationView: React.FC = () => {
   const toast = useToast();
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null);
 
-  const fetchFeatureFlags = async () => {
-    try {
-      const client: Client = await api.getClient();
-      const response = await client.getFeatureFlags();
-      setFeatureFlags(response.data);
-    } catch (error) {
-      toast.displayError('Error fetching feature flags');
-    }
-  };
-
   useEffect(() => {
+    const fetchFeatureFlags = async () => {
+      try {
+        const client: Client = await api.getClient();
+        const response = await client.getFeatureFlags();
+        setFeatureFlags(response.data);
+      } catch {
+        toast.displayError('Error fetching feature flags');
+      }
+    };
     void fetchFeatureFlags();
     void fetchTenantRegistrations();
-  }, [fetchTenantRegistrations]);
+  }, [fetchTenantRegistrations, toast]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -183,8 +182,8 @@ const TenantRegistrationView: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {registrations.map((registration, index) => (
-              <tr key={index}>
+            {registrations.map((registration) => (
+              <tr key={registration.tenantId}>
                 <Td truncate>{registration.tenantId}</Td>
                 <Td truncate>{registration.partyId}</Td>
                 {featureFlags?.authMode === 'oauth2' && (

@@ -5,7 +5,7 @@ import OpenAPIClientAxios from 'openapi-client-axios';
 import openApi from '../../common/openapi.yaml';
 
 const api: OpenAPIClientAxios = new OpenAPIClientAxios({
-  definition: openApi as any,
+  definition: openApi,
   withServer: { url: '/api' },
 });
 

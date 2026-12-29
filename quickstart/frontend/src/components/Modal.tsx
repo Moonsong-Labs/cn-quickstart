@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
+import { requiredElement } from '../utils/dom';
 import { Button, type ButtonVariant } from './Button';
 import { CloseButton } from './CloseButton';
 
@@ -23,7 +24,7 @@ type ModalProps = {
   confirmButtonDisabled?: boolean;
 };
 
-const toastRoot = document.getElementById('toast-root')!;
+const toastRoot = requiredElement('toast-root');
 
 /** Everything outside the topmost modal dialog is inert, so the notification has to be inside it. */
 function moveToastToTopDialog() {
@@ -48,7 +49,8 @@ export default function Modal({
   // `close()` gives focus back to the opener only while the dialog is in the page, and the cleanup
   // of a layout effect runs before React removes it.
   useLayoutEffect(() => {
-    const dialog = dialogRef.current!;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
     dialog.showModal();
     // The browser focuses the close button, where a held Enter key would close the dialog again.
     dialog.focus();

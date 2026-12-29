@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
-import * as process from 'process';
 import { DEFAULT_PASSWORD, WALLET_URL } from '../tests/global';
+import { requiredEnv } from '../utils/env';
 import type { Keycloak } from '../utils/keycloak';
 import { onboardWalletUser } from '../utils/wallet';
 
@@ -30,10 +30,10 @@ export default class Wallet {
     userId: string,
     partyId: string,
   ): Promise<void> {
-    const validator = 'localhost:2' + process.env.VALIDATOR_ADMIN_API_PORT_SUFFIX!;
+    const validator = `localhost:2${requiredEnv('VALIDATOR_ADMIN_API_PORT_SUFFIX')}`;
     const validatorOperatorToken = await keycloak.getAdminToken(
-      process.env.AUTH_APP_USER_VALIDATOR_CLIENT_SECRET!,
-      process.env.AUTH_APP_USER_VALIDATOR_CLIENT_ID!,
+      requiredEnv('AUTH_APP_USER_VALIDATOR_CLIENT_SECRET'),
+      requiredEnv('AUTH_APP_USER_VALIDATOR_CLIENT_ID'),
     );
     await onboardWalletUser(this.page.request, validatorOperatorToken, userId, partyId, validator);
   }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
+import { isAxiosError } from 'axios';
 import type React from 'react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -19,6 +20,11 @@ interface UserContextType {
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
+function getCsrfToken(): string {
+  const match = document.cookie.match(/XSRF-TOKEN=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
 export const UserProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -33,7 +39,7 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
       setUser(response.data);
       return true;
     } catch (error) {
-      if ((error as any)?.response?.status === 401) {
+      if (isAxiosError(error) && error.response?.status === 401) {
         setUser(null);
         return true;
       }
@@ -42,11 +48,11 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       setLoading(false);
     }
-  }, [setUser, setLoading, toast]);
+  }, [toast]);
 
   const clearUser = useCallback(() => {
     setUser(null);
-  }, [setUser]);
+  }, []);
 
   // The session can end at any time. The app learns it from the next query that answers 401.
   useEffect(() => {
@@ -71,11 +77,6 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [fetchUser]);
 
-  const getCsrfToken = (): string => {
-    const match = document.cookie.match(/XSRF-TOKEN=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : '';
-  };
-
   const logout = useCallback(async () => {
     try {
       const response = await fetch('/api/logout', {
@@ -91,10 +92,10 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
       } else {
         toast.displayError('Error logging out');
       }
-    } catch (error) {
+    } catch {
       toast.displayError('Error logging out');
     }
-  }, [clearUser, toast, navigate, getCsrfToken]);
+  }, [clearUser, toast, navigate]);
 
   return (
     <UserContext.Provider value={{ user, loading, fetchUser, clearUser, logout }}>

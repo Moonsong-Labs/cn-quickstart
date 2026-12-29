@@ -5,7 +5,7 @@ import type React from 'react';
 import { createContext, useCallback, useContext, useState } from 'react';
 import api from '../api.ts';
 import type { Client, TenantRegistration, TenantRegistrationRequest } from '../openapi.d.ts';
-import { withErrorHandling } from '../utils/error';
+import { useWithErrorHandling } from '../utils/error';
 import { useToast } from './toastStore';
 
 interface TenantRegistrationState {
@@ -15,7 +15,9 @@ interface TenantRegistrationState {
 interface TenantRegistrationContextType extends TenantRegistrationState {
   fetchTenantRegistrations: () => Promise<void>;
   /** Resolves to `true` only when the backend accepted the registration. */
-  createTenantRegistration: (registration: TenantRegistrationRequest) => Promise<boolean | void>;
+  createTenantRegistration: (
+    registration: TenantRegistrationRequest,
+  ) => Promise<boolean | undefined>;
   deleteTenantRegistration: (tenantId: string) => Promise<void>;
   setRegistrations: React.Dispatch<React.SetStateAction<TenantRegistration[]>>;
 }
@@ -31,23 +33,27 @@ const TenantRegistrationContext = createContext<TenantRegistrationContextType | 
 export const TenantRegistrationProvider = ({ children }: TenantRegistrationProviderProps) => {
   const [registrations, setRegistrations] = useState<TenantRegistration[]>([]);
   const toast = useToast();
+  const reportFetch = useWithErrorHandling('Fetching Tenant Registrations');
+  const reportCreate = useWithErrorHandling('Creating Tenant Registration');
+  const reportDelete = useWithErrorHandling('Deleting Tenant Registration');
 
   const fetchTenantRegistrations = useCallback(
-    withErrorHandling('Fetching Tenant Registrations')(async () => {
-      const client: Client = await api.getClient();
-      const response = await client.listTenantRegistrations();
-      setRegistrations(response.data);
-    }),
-    [setRegistrations],
+    () =>
+      reportFetch(async () => {
+        const client: Client = await api.getClient();
+        const response = await client.listTenantRegistrations();
+        setRegistrations(response.data);
+      })(),
+    [reportFetch],
   );
 
   const createTenantRegistration = useCallback(
-    withErrorHandling('Creating Tenant Registration')(
-      async (request: TenantRegistrationRequest) => {
+    (request: TenantRegistrationRequest) =>
+      reportCreate(async () => {
         const client: Client = await api.getClient();
         // New name: createTenantRegistration
         const response = await client.createTenantRegistration({}, request);
-        const created = (response as any)?.data as TenantRegistration | undefined;
+        const created = response.data;
         if (created?.tenantId) {
           setRegistrations((prev) => {
             if (prev.some((reg) => reg.tenantId === created.tenantId)) return prev;
@@ -60,19 +66,19 @@ export const TenantRegistrationProvider = ({ children }: TenantRegistrationProvi
         }
         toast.displaySuccess('Tenant registration created');
         return true;
-      },
-    ),
-    [withErrorHandling, setRegistrations, toast],
+      })(),
+    [reportCreate, toast],
   );
 
   const deleteTenantRegistration = useCallback(
-    withErrorHandling('Deleting Tenant Registration')(async (tenantId: string) => {
-      const client: Client = await api.getClient();
-      await client.deleteTenantRegistration({ tenantId: tenantId });
-      setRegistrations((prev) => prev.filter((reg) => reg.tenantId !== tenantId));
-      toast.displaySuccess('Tenant registration deleted');
-    }),
-    [setRegistrations, toast],
+    (tenantId: string) =>
+      reportDelete(async () => {
+        const client: Client = await api.getClient();
+        await client.deleteTenantRegistration({ tenantId: tenantId });
+        setRegistrations((prev) => prev.filter((reg) => reg.tenantId !== tenantId));
+        toast.displaySuccess('Tenant registration deleted');
+      })(),
+    [reportDelete, toast],
   );
 
   return (

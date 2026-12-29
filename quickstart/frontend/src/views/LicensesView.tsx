@@ -60,11 +60,10 @@ const LicensesView: React.FC = () => {
       renewalRequestContractId,
       allocationContractId,
     );
-    if (result) {
+    const licenseId = result?.licenseId;
+    if (licenseId) {
       // A renewal replaces the license contract.
-      setDialog((open) =>
-        open === dialog ? { kind: 'renewals', licenseId: result.licenseId! } : open,
-      );
+      setDialog((open) => (open === dialog ? { kind: 'renewals', licenseId } : open));
     }
     await fetchLicenses();
   };

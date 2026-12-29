@@ -1,4 +1,5 @@
 import { type APIRequestContext, request } from '@playwright/test';
+import { requiredEnv } from './env';
 
 export class Keycloak {
   /** Keycloak HTTP client. Call `init` before any other method. */
@@ -6,7 +7,7 @@ export class Keycloak {
 
   public async init(): Promise<void> {
     this.kcRequest = await request.newContext({
-      baseURL: process.env.KEYCLOAK_BASE_URL!,
+      baseURL: requiredEnv('KEYCLOAK_BASE_URL'),
       extraHTTPHeaders: { Host: 'keycloak.localhost' },
     });
   }
@@ -31,7 +32,7 @@ export class Keycloak {
     if (!res.ok()) {
       throw new Error(`Failed to create user: ${res.status()} ${await res.text()}`);
     }
-    const location = res.headers()['location'];
+    const location = res.headers().location;
     if (!location) throw new Error('Location header missing');
     const userId = location.split('/').pop();
     if (!userId) throw new Error('Location header does not contain a valid userId');

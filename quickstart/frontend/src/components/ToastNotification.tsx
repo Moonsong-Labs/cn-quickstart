@@ -3,9 +3,10 @@
 
 import type React from 'react';
 import { createPortal } from 'react-dom';
+import { requiredElement } from '../utils/dom';
 import { CloseButton } from './CloseButton';
 
-const toastRoot = document.getElementById('toast-root')!;
+const toastRoot = requiredElement('toast-root');
 
 /** The notification at the top of the screen. An open `Modal` takes `#toast-root` into itself. */
 const ToastNotification: React.FC<{ message: string; onClose: () => void }> = ({

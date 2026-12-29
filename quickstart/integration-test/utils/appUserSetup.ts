@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import type { APIRequestContext } from '@playwright/test';
-import { execFileSync } from 'child_process';
-import { resolve } from 'path';
 import type TagProvider from '../fixtures/workflow';
+import { requiredEnv } from './env';
 import type { Keycloak } from './keycloak';
 import { createUser as createLedgerUser, createParty, grantRights } from './ledger';
 
@@ -26,10 +27,10 @@ export default class AppUserSetup {
     const tag = tagProvider.base;
 
     console.log(`Creating user with tag: ${tag}`);
-    const secret = process.env.AUTH_APP_USER_VALIDATOR_CLIENT_SECRET!;
-    const clientId = process.env.AUTH_APP_USER_VALIDATOR_CLIENT_ID!;
+    const secret = requiredEnv('AUTH_APP_USER_VALIDATOR_CLIENT_SECRET');
+    const clientId = requiredEnv('AUTH_APP_USER_VALIDATOR_CLIENT_ID');
     const partyIdHint = `${tag}-${process.env.APP_USER_PARTY_HINT || 'app-user'}`;
-    const participant = 'localhost:2' + process.env.PARTICIPANT_JSON_API_PORT_SUFFIX;
+    const participant = `localhost:2${requiredEnv('PARTICIPANT_JSON_API_PORT_SUFFIX')}`;
 
     // 0. Get admin token for the app user participant
     const adminToken = await keycloak.getAdminToken(secret, clientId);
