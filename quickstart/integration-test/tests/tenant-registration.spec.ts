@@ -5,6 +5,8 @@ import { test } from '../fixtures/workflow';
 import { Button as TenantButton } from '../pages/sections/tenants.tab';
 import { WALLET_URL } from './global.ts';
 
+const APP_USER_OIDC_ISSUER = 'http://keycloak.localhost:8082/realms/AppUser';
+
 test.describe('Tenant Registrations (E2E)', () => {
   test.beforeEach(async ({ provider }) => {
     await provider.tenants.stubConfirmAlwaysTrue();
@@ -58,6 +60,53 @@ test.describe('Tenant Registrations (E2E)', () => {
       await provider.waitForSuccessMessage('Tenant registration deleted');
       await provider.tenants.assertNoMatchingRowExists();
     });
+  });
+
+  test('two tenants that share a client ID both appear and remain after a reload', async ({
+    provider,
+  }) => {
+    const stamp = Date.now();
+    const clientId = `shared-client-${stamp}`;
+    const first = `e2e-tenant-a-${stamp}`;
+    const second = `e2e-tenant-b-${stamp}`;
+    const assertBothListed = async () => {
+      for (const tenantId of [first, second]) {
+        await provider.tenants.withRowMatching(tenantId, async () => {
+          await provider.tenants.assertMatchingRowCountIs(1);
+        });
+      }
+    };
+
+    await provider.tenants.goto();
+    await provider.tenants.fillCommon({
+      tenantId: first,
+      partyId: `party-a-${stamp}`,
+      walletUrl: WALLET_URL,
+    });
+    await provider.tenants.fillOAuth2({ clientId });
+    await provider.tenants.clickSubmit();
+    await provider.waitForSuccessMessage('Tenant registration created');
+
+    await provider.tenants.fillCommon({
+      tenantId: second,
+      partyId: `party-b-${stamp}`,
+      walletUrl: WALLET_URL,
+    });
+    await provider.tenants.fillOAuth2({ clientId, issuerUrl: APP_USER_OIDC_ISSUER });
+    await provider.tenants.clickSubmit();
+    await provider.waitForSuccessMessage('Tenant registration created');
+    await assertBothListed();
+
+    await provider.tenants.goto();
+    await assertBothListed();
+
+    for (const tenantId of [second, first]) {
+      await provider.tenants.withRowMatching(tenantId, async () => {
+        await provider.tenants.clickButton(TenantButton.Delete);
+        await provider.waitForSuccessMessage('Tenant registration deleted');
+        await provider.tenants.assertNoMatchingRowExists();
+      });
+    }
   });
 
   test('409 conflict on duplicate tenantId -> shows reason + delete confirmation flow', async ({

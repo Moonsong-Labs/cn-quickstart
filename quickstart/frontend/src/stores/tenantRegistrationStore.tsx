@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useState } from 'react';
 import api from '../api.ts';
 import type { Client, TenantRegistration, TenantRegistrationRequest } from '../openapi.d.ts';
 import { useWithErrorHandling } from '../utils/error';
+import { appendCreatedTenant } from './appendCreatedTenant';
 import { useToast } from './toastStore';
 
 interface TenantRegistrationState {
@@ -55,10 +56,7 @@ export const TenantRegistrationProvider = ({ children }: TenantRegistrationProvi
         const response = await client.createTenantRegistration({}, request);
         const created = response.data;
         if (created?.tenantId) {
-          setRegistrations((prev) => {
-            if (prev.some((reg) => reg.tenantId === created.tenantId)) return prev;
-            return [...prev, created];
-          });
+          setRegistrations((prev) => appendCreatedTenant(prev, created));
         } else {
           // No body? Fallback to a fresh list to keep UI in sync.
           const list = await client.listTenantRegistrations();

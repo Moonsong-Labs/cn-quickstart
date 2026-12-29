@@ -3,11 +3,13 @@
 
 name: Frontend build
 description: >-
-  Installs the pnpm workspace and builds the Vite bundle.
+  Installs the pnpm workspace, runs the unit tests and builds the Vite bundle.
 
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/setup/pnpm
+    - shell: bash
+      run: pnpm --filter frontend run test
     - shell: bash
       run: pnpm --filter frontend run build
