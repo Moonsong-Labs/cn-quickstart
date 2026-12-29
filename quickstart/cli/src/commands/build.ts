@@ -5,32 +5,30 @@ import type { Command } from 'commander';
 import { Argument } from 'commander';
 import { composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
-import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild } from '../lib/dpm.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { type Project, projectFromContext, requireEnvLocal } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside } from '../lib/style.ts';
 import { runSetup } from './setup.ts';
 
-/** Which piece `qs build` should build. Omitted means all of them, in order. */
+/** Which piece `qs build` should build. Omitted builds the full application. */
 export type BuildTarget = 'frontend' | 'backend' | 'daml' | 'images';
 
 /**
- * Require a party hint before a full build, matching `make build`.
+ * Require a party hint before a full build.
  * A terminal with no hint runs `setup`. A pipe fails instead of waiting for input.
  * `--dry-run` does not prompt and does not write `.env.local`.
- * After a real setup, a still-empty hint fails with the Makefile's message.
  */
 export async function ensurePartyHint(ctx: CommandContext, project: Project): Promise<Project> {
   if (project.hasEnvLocal && project.settings.partyHint) return project;
   if (ctx.dryRun) {
-    ctx.io.note(`${aside('No party hint yet. A real build runs qs setup first.')}\n`);
+    ctx.io.note(`${aside('No party hint yet. A real build runs pnpm qs setup first.')}\n`);
     return project;
   }
   if (process.stdin.isTTY !== true) {
-    throw new Error('Run qs setup (or qs setup --yes) first.');
+    throw new Error('Run pnpm qs setup (or pnpm qs setup --yes) first.');
   }
   await runSetup({
     projectDir: project.dir,
@@ -40,34 +38,37 @@ export async function ensurePartyHint(ctx: CommandContext, project: Project): Pr
     yes: false,
   });
   /** Checkout reread so the new party hint is visible. */
-  const updated = projectFromContext(ctx);
-  requireEnvLocal(updated);
-  if (!updated.settings.partyHint) {
-    throw new Error('Setup did not produce a valid .env.local. Please try again.');
-  }
-  return updated;
+  return projectFromContext(ctx);
 }
 
 /**
  * Install dependencies and build the frontend from the workspace root pnpm walks up to.
  */
 async function buildFrontend(ctx: CommandContext, dir: string): Promise<number> {
-  const env = definedEnv(ctx.env);
   const install = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
-    env,
+    env: ctx.env,
   });
   if (install !== 0) return install;
   return loggedRun(ctx.io, ctx.runner, ['pnpm', '--filter', 'frontend', 'run', 'build'], {
     cwd: dir,
-    env,
+    env: ctx.env,
   });
+}
+
+/** Build all Compose images or just the requested service images. */
+async function buildImages(
+  ctx: CommandContext,
+  project: Project,
+  services: string[] = [],
+): Promise<number> {
+  if (!ctx.dryRun) requireEnvLocal(project);
+  return composeFetched(ctx, project, ['build', ...services]);
 }
 
 /**
  * Build one piece, or the whole stack when `target` is omitted.
- * The whole stack is frontend, Daml, then images. The backend is one of the images. A failed step
- * stops the rest.
+ * The whole stack builds the frontend, Daml, and all images (including the backend). A failed step stops the rest.
  * Only the whole stack demands a party hint. Image builds also require `.env.local` and Docker.
  */
 export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promise<number> {
@@ -90,19 +91,16 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
       );
       if (status !== 0) return status;
     }
-    if (piece === 'backend' || piece === 'images') {
-      if (!ctx.dryRun) requireEnvLocal(project);
-      /** Docker preflight. Skipped for `--dry-run`. */
-      const docker = await ensureDocker(ctx);
-      if (docker !== 0) return docker;
-      const status =
-        piece === 'backend'
-          ? await step(ctx.io, 'Building backend', 'Backend built', () =>
-              composeFetched(ctx, project, ['build', 'backend-service']),
-            )
-          : await step(ctx.io, 'Building images', 'Images built', () =>
-              composeFetched(ctx, project, ['build']),
-            );
+    if (piece === 'backend') {
+      const status = await step(ctx.io, 'Building backend', 'Backend built', () =>
+        buildImages(ctx, project, ['backend-service']),
+      );
+      if (status !== 0) return status;
+    }
+    if (piece === 'images') {
+      const status = await step(ctx.io, 'Building images', 'Images built', () =>
+        buildImages(ctx, project),
+      );
       if (status !== 0) return status;
     }
   }
@@ -116,7 +114,7 @@ export async function runBuild(ctx: CommandContext, target?: BuildTarget): Promi
 export function registerBuild(program: Command, deps: CommandDeps): void {
   deps
     .addSharedOptions(program.command('build'))
-    .description('Build the frontend, Daml, and images')
+    .description('Build the frontend, Daml, and Docker images')
     .addArgument(
       new Argument('[target]', 'Piece to build').choices(['frontend', 'backend', 'daml', 'images']),
     )

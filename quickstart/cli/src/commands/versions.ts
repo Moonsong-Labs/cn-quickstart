@@ -1,21 +1,22 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { randomUUID } from 'node:crypto';
-import type { Dirent } from 'node:fs';
-import { access, cp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
-import { parseDotEnv } from '../lib/env.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
-import { assertSha, readLocalnetRow, rewriteLinksSha } from '../lib/localnet.ts';
+import { compareVersions } from '../lib/docker.ts';
+import { damlYamlFiles, readSdkLine } from '../lib/dpm.ts';
+import { upsertEnvFile } from '../lib/env.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { projectFromContext } from '../lib/project.ts';
+import { askYesNo, EndOfInputError } from '../lib/prompts.ts';
 import type { CommandDeps } from '../lib/register.ts';
+import { warn } from '../lib/style.ts';
 
 /** What `qs versions sync` should do beyond printing the versions. */
-export type SyncOptions = {
-  /** Network name used in `docs.<network>.global.canton.network`. Defaults to `dev` at the command. */
+type SyncOptions = {
+  /** Network name. Defaults to `dev` at the command. */
   network: string;
   /** Create the git tag `splice-<version>` when true. */
   tag: boolean;
@@ -26,28 +27,11 @@ export type SyncOptions = {
 };
 
 /**
- * Read `sdk-version` from a `daml.yaml` body.
- * Comments are stripped and the first matching line wins, as `damlSdkVersion` does.
- * Returns undefined when the key is absent.
- */
-export function readSdkLine(text: string): string | undefined {
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.split('#')[0]?.trim() ?? '';
-    if (line.startsWith('sdk-version:')) return line.slice('sdk-version:'.length).trim();
-  }
-  return undefined;
-}
-
-/**
  * Replace every `sdk-version:` line and leave the rest of the file untouched.
  * A file that uses CRLF keeps CRLF, including a trailing newline.
  */
 export function rewriteSdkVersion(text: string, version: string): string {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^(\s*sdk-version:\s*).*$/, `$1${version}`))
-    .join(newline);
+  return text.replace(/^([ \t]*sdk-version:).*$/gm, `$1 ${version}`);
 }
 
 /**
@@ -74,31 +58,12 @@ function spliceTagMessage(version: string): string {
 }
 
 /**
- * Replace `KEY=` lines and keep the file's own newline style.
- * A trailing newline stays. CRLF stays CRLF. A missing key is appended.
- * A file with no trailing newline is still written without one.
- */
-export function rewriteEnvAssignment(text: string, key: string, value: string): string {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  const trailing = /\r?\n$/.test(text);
-  /** Lines without the terminator the split turned into a final empty element. */
-  let lines = text.length === 0 ? [] : text.split(/\r?\n/);
-  if (trailing && lines.at(-1) === '') lines = lines.slice(0, -1);
-  let found = false;
-  lines = lines.map((line) => {
-    if (!line.startsWith(`${key}=`)) return line;
-    found = true;
-    return `${key}=${value}`;
-  });
-  if (!found) lines.push(`${key}=${value}`);
-  const body = lines.join(newline);
-  return trailing ? `${body}${newline}` : body;
-}
-
-/**
  * Point the checkout at the Splice version published for `network`.
- * Writes `sdk-version` in every `daml.yaml` under `daml/` and `SPLICE_VERSION` in `.env`.
- * `--dry-run` prints the same lines and writes nothing.
+ * `SPLICE_VERSION` in `.env` is written with no prompt. The SDK version from that Splice release's
+ * `daml.yaml` is fetched and printed, and `rewriteManifests` writes it only after a yes.
+ * `--dry-run` fetches, prints the pins that differ without asking, and writes nothing.
+ * An existing tag without `--force`, and a missing sibling checkout for `--copy`, are refused
+ * before any of those writes.
  */
 export async function runVersionsSync(ctx: CommandContext, options: SyncOptions): Promise<number> {
   const project = projectFromContext(ctx);
@@ -108,16 +73,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
   requireVersion('SDK version', sdk);
   ctx.io.note(`Splice ${published.version} (migration ${published.migration})\n`);
   ctx.io.note(`SDK ${sdk}\n`);
-  /** Persisted Splice pin in `.env`, so an environment override cannot hide a bump. */
-  const previousSplice = parseDotEnv(await readFile(join(project.dir, '.env'), 'utf8')).get(
-    'SPLICE_VERSION',
-  );
-  const localnetRow = previousSplice !== published.version ? readLocalnetRow(project.dir) : null;
-  /** New Splice tag commit SHA for `links.csv`, resolved before any file is written. */
-  const nextLocalnetSha =
-    localnetRow !== null
-      ? await publishedSpliceCommit(ctx, project.dir, localnetRow.repo, published.version)
-      : undefined;
   /** Checked before any write, and only on a real run. */
   let tagExists = false;
   if (options.tag && !ctx.dryRun) {
@@ -130,9 +85,6 @@ export async function runVersionsSync(ctx: CommandContext, options: SyncOptions)
   }
   if (options.copy && !ctx.dryRun) await assertSiblingSplice(project.dir);
   await rewriteManifests(ctx, project.dir, sdk);
-  if (localnetRow !== null && nextLocalnetSha !== undefined) {
-    await rewriteLocalnetPin(ctx, project.dir, localnetRow.sha, nextLocalnetSha);
-  }
   await rewriteSpliceVersion(ctx, project.dir, published.version);
   if (options.copy) {
     /** Copy status. The sibling was checked above, before the manifests were written. */
@@ -160,8 +112,9 @@ type Published = {
  * Throws when the request fails or the version is not a string. The old `synchronizer.active` shape throws too.
  */
 async function publishedVersion(ctx: CommandContext, network: string): Promise<Published> {
-  /** Info URL. `dev`, `test`, and `main` are the networks the endpoint publishes. */
-  const url = `https://docs.${network}.global.canton.network.sync.global/info`;
+  /** The MainNet host has no network name. */
+  const host = network === 'main' ? 'docs' : `docs.${network}`;
+  const url = `https://${host}.global.canton.network.sync.global/info`;
   const response = await (ctx.fetch ?? fetch)(url);
   if (!response.ok) throw new Error(`Could not read the Splice version for '${network}'.`);
   const body = (await response.json()) as {
@@ -184,7 +137,7 @@ async function publishedVersion(ctx: CommandContext, network: string): Promise<P
  * Throws when the file cannot be fetched or has no such line.
  */
 async function publishedSdk(ctx: CommandContext, version: string): Promise<string> {
-  /** Raw manifest for that release line. `canton-network/splice` is the repository `links.csv` uses. */
+  /** Raw manifest for that release line in the Splice repository. */
   const url = `https://raw.githubusercontent.com/canton-network/splice/refs/heads/release-line-${version}/daml.yaml`;
   const response = await (ctx.fetch ?? fetch)(url);
   if (!response.ok) throw new Error(`Could not read the SDK version for Splice ${version}.`);
@@ -195,9 +148,24 @@ async function publishedSdk(ctx: CommandContext, version: string): Promise<strin
   return sdk;
 }
 
+/** Ask before `rewriteManifests` writes. End of input is a no, so the command can still exit 0. */
+async function askToUpdateSdk(ctx: CommandContext, sdk: string): Promise<boolean> {
+  try {
+    return await askYesNo(ctx.io, `Change sdk-version to ${sdk} in daml.yaml`, false);
+  } catch (error) {
+    if (error instanceof EndOfInputError) return false;
+    throw error;
+  }
+}
+
 /**
- * Rewrite `sdk-version` in every `daml.yaml` under `daml/`.
- * Directories named `.daml` or `node_modules` are not walked. `--dry-run` prints the change only.
+ * Rewrite `sdk-version` in each `daml.yaml` under `daml/` whose pin differs from `sdk`.
+ * Prints each current and new version first, and warns when `sdk` is older than a current pin.
+ * Then asks, defaulting to no. An empty answer, `n`, or end of input leaves every manifest unchanged
+ * and prints a note. A manifest that already matches is not written, so its comments stay, even when
+ * another manifest is updated. When every pin already matches, this prints nothing and does not ask.
+ * Directories named `.daml` or `node_modules` are not walked.
+ * `--dry-run` prints the same lines, does not read an answer, and writes nothing.
  */
 async function rewriteManifests(
   ctx: CommandContext,
@@ -205,84 +173,34 @@ async function rewriteManifests(
   sdk: string,
 ): Promise<void> {
   const files = await damlYamlFiles(join(projectDir, 'daml'));
-  for (const file of files) {
-    const text = await readFile(file, 'utf8');
-    /** Version already in the file, printed so a no-op is visible. */
-    const current = readSdkLine(text) ?? '(none)';
-    ctx.io.note(`${file}: sdk-version ${current} -> ${sdk}\n`);
-    if (!ctx.dryRun) await writeFile(file, rewriteSdkVersion(text, sdk));
+  const manifests = await Promise.all(
+    files.map(async (file) => {
+      const text = await readFile(file, 'utf8');
+      return { file, text, current: readSdkLine(text) };
+    }),
+  );
+  /** Manifests whose pin is not already `sdk`. Matching files stay out of the preview and the write. */
+  const outdated = manifests.filter((manifest) => manifest.current !== sdk);
+  if (outdated.length === 0) return;
+  for (const { file, current } of outdated) {
+    ctx.io.note(`${file}: sdk-version ${current ?? '(none)'} -> ${sdk}\n`);
   }
-}
-
-/**
- * Resolve the commit SHA for Splice release tag `version` in `repo` via `git ls-remote`.
- * Prefers the dereferenced `^{}` commit object when `version` is an annotated tag.
- * Throws when `repo` is unsafe, `git ls-remote` fails, or the tag is not found.
- */
-async function publishedSpliceCommit(
-  ctx: CommandContext,
-  projectDir: string,
-  repo: string,
-  version: string,
-): Promise<string> {
-  if (repo.startsWith('-')) {
-    throw new Error(`Vendor repo '${repo}' must not be a git option.`);
+  if (outdated.some(({ current }) => current !== undefined && compareVersions(sdk, current) < 0)) {
+    ctx.io.note(`${warn(`! SDK ${sdk} is older than a current pin. The Daml build may fail.`)}\n`);
   }
-  const tagRef = `refs/tags/${version}`;
-  /** Dereferenced tag ref, returned alongside `tagRef` for annotated tags. */
-  const peeledRef = `${tagRef}^{}`;
-  /** Remote ref lookup. Runs even under `--dry-run` because `capture` is read-only. */
-  const result = await ctx.runner.capture(['git', 'ls-remote', '--tags', repo, tagRef, peeledRef], {
-    cwd: projectDir,
-    env: definedEnv(ctx.env),
-  });
-  if (result.code !== 0) {
-    throw new Error(`Could not resolve Splice tag '${version}' from ${repo}.`);
+  if (ctx.dryRun) {
+    ctx.io.note('Would ask before changing sdk-version.\n');
+    return;
   }
-  let sha: string | undefined;
-  for (const raw of result.stdout.split(/\r?\n/)) {
-    /** Two tab-separated fields: `<oid>\t<ref>`. */
-    const [oid, ref] = raw.trim().split(/\s+/);
-    if (!oid || !ref) continue;
-    if (ref === peeledRef) {
-      sha = oid;
-      break;
-    }
-    if (ref === tagRef) sha = oid;
+  const update = await askToUpdateSdk(ctx, sdk);
+  if (!update) {
+    ctx.io.note('Left sdk-version unchanged.\n');
+    return;
   }
-  if (sha === undefined) {
-    throw new Error(`Could not find Splice tag '${version}' in ${repo}.`);
+  for (const { file, text } of outdated) {
+    await writeFile(file, rewriteSdkVersion(text, sdk));
   }
-  assertSha(sha);
-  return sha;
-}
-
-/**
- * Update the `localnet` commit SHA in `links.csv`, keeping comments and other rows unchanged.
- * Writes to a sibling temporary file and atomically renames it over `links.csv` so an
- * interrupted write never leaves a truncated pin file. `--dry-run` prints the change only.
- */
-async function rewriteLocalnetPin(
-  ctx: CommandContext,
-  projectDir: string,
-  currentSha: string,
-  nextSha: string,
-): Promise<void> {
-  const path = join(projectDir, 'links.csv');
-  const text = await readFile(path, 'utf8');
-  const updated = rewriteLinksSha(text, 'localnet', nextSha);
-  ctx.io.note(`links.csv: localnet ${currentSha} -> ${nextSha}\n`);
-  if (!ctx.dryRun) {
-    /** Temporary file on the same filesystem so `rename` replaces `links.csv` atomically. */
-    const temp = join(projectDir, `.links.csv.${randomUUID()}.tmp`);
-    try {
-      await writeFile(temp, updated);
-      await rename(temp, path);
-    } catch (error) {
-      await rm(temp, { force: true });
-      throw error;
-    }
-  }
+  ctx.io.note(`Changed sdk-version to ${sdk}.\n`);
 }
 
 /**
@@ -299,11 +217,11 @@ async function rewriteSpliceVersion(
   const text = await readFile(path, 'utf8');
   ctx.io.note(`.env: SPLICE_VERSION -> ${version}\n`);
   if (!ctx.dryRun) {
-    await writeFile(path, rewriteEnvAssignment(text, 'SPLICE_VERSION', version));
+    await writeFile(path, upsertEnvFile(text, [['SPLICE_VERSION', version]]));
   }
 }
 
-/** Sibling Splice checkout, two directories above `quickstart/`. The path `sync-network.sh` used. */
+/** Sibling Splice checkout, two directories above `quickstart/`. */
 function siblingSpliceDir(projectDir: string): string {
   return join(projectDir, '..', '..', 'splice');
 }
@@ -336,7 +254,7 @@ async function tagExistsAt(
 ): Promise<boolean> {
   const existing = await ctx.runner.capture(
     ['git', 'rev-parse', '--verify', '--quiet', `refs/tags/${spliceTag(version)}`],
-    { cwd: projectDir, env: definedEnv(ctx.env) },
+    { cwd: projectDir, env: ctx.env },
   );
   return existing.code === 0;
 }
@@ -348,7 +266,7 @@ async function tagExistsAt(
 async function workingTreeDirty(ctx: CommandContext, projectDir: string): Promise<boolean> {
   const result = await ctx.runner.capture(['git', 'status', '--porcelain'], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (result.code !== 0) throw new Error('Could not read git status before tagging.');
   return result.stdout.trim().length > 0;
@@ -380,13 +298,13 @@ async function tagSplice(
   if (exists) {
     const removed = await loggedRun(ctx.io, ctx.runner, ['git', 'tag', '-d', tag], {
       cwd: projectDir,
-      env: definedEnv(ctx.env),
+      env: ctx.env,
     });
     if (removed !== 0) return removed;
   }
   return loggedRun(ctx.io, ctx.runner, ['git', 'tag', tag, '-m', spliceTagMessage(version)], {
     cwd: projectDir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 
@@ -425,40 +343,16 @@ async function copyExistingDars(source: string, dest: string): Promise<void> {
 }
 
 /**
- * Paths of `daml.yaml` files under `dir`.
- * `.daml` and `node_modules` are not entered. A missing `dir` returns an empty list.
- */
-async function damlYamlFiles(dir: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(current: string): Promise<void> {
-    let entries: Dirent[];
-    try {
-      entries = await readdir(current, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.name === '.daml' || entry.name === 'node_modules') continue;
-      const path = join(current, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.name === 'daml.yaml') found.push(path);
-    }
-  }
-  await walk(dir);
-  return found;
-}
-
-/**
  * Register `qs versions sync`.
  * The network defaults to `dev`. `--dry-run` fetches and writes nothing.
  */
 export function registerVersions(program: Command, deps: CommandDeps): void {
   const versions = deps
     .addSharedOptions(program.command('versions'))
-    .description('Update the Splice and SDK pins');
+    .description('Update the Splice pin, and the SDK pin when confirmed');
   deps
     .addSharedOptions(versions.command('sync'))
-    .description('Point daml.yaml and SPLICE_VERSION at a Canton Network')
+    .description('Set SPLICE_VERSION from a Canton Network and ask before changing sdk-version')
     .argument('[network]', 'Network name: dev, test, or main', 'dev')
     .option('--tag', 'Tag splice-<version> when the working tree is clean after the update')
     .option('--force', 'Replace an existing splice-<version> tag')

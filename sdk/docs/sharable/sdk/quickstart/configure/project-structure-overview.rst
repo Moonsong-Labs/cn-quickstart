@@ -8,7 +8,7 @@ Overview
 ========
 
 The CN Quickstart provides a complete development environment for building Canton Network applications.
-It combines build tools (Gradle, Make), deployment infrastructure (Docker Compose), and a reference application to accelerate your development.
+It combines build tools (dpm, pnpm, and the ``qs`` CLI), deployment infrastructure (Docker Compose), and a reference application to accelerate your development.
 
 The project demonstrates Canton development patterns through a licensing application while providing the scaffolding you need for your own applications.
 
@@ -26,22 +26,21 @@ The Provider and User are independent parties, each requiring their own validato
 They coordinate through the Super Validator.
 Payments require Canton Wallet integration and Splice dependencies.
 
-This four-party model shapes the project. The Splice container runs all three validators with configs fetched into ``.cache/localnet/<sha>/conf/splice/`` (app-provider/, app-user/, sv/) and QuickStart overrides in ``docker/modules/localnet-overrides/``, provider and user application modules in ``backend/`` and ``frontend/``, payment contracts in ``daml/``, and Splice DARs in ``daml/dars/``.
+This four-party model shapes the project. The Splice container runs all three validators with configs fetched into ``.cache/splice-<version>/localnet/conf/splice/`` (app-provider/, app-user/, sv/) and QuickStart overrides in ``docker/modules/localnet-overrides/``, provider and user application modules in ``backend-ts/`` and ``frontend/``, payment contracts in ``daml/``, and Splice DARs in ``daml/dars/``.
 
 Work through the :ref:`quickstart-explore-the-demo` guide for the complete workflow walkthrough.
 
-Development environment (Nix + Direnv)
----------------------------------------
+Development environment
+-----------------------
 
-The repository uses Nix and Direnv to provide consistent, cross-platform development dependencies including JDK, Node.js, and TypeScript.
-If you prefer not to use Nix, you can work directly in ``quickstart/`` but will need to manage dependencies manually.
+Install Node.js with pnpm and dpm on the host. A JDK 21 is needed for host Daml tests and binding generation.
+The `Setup section of the repository README <https://github.com/digital-asset/cn-quickstart#setup>`__ lists the versions and install commands.
 Review the `Canton Utility Setup <https://docs.digitalasset.com/utilities/devnet/setup/index.html#canton-utility-setup>`__ if you require utility deployment support.
 
 **Key files:**
 
-* ``.envrc`` - Activates Nix environment via Direnv
-* ``nix/shell.nix`` - Defines development dependencies
-* ``nix/sources.json`` - Pins Nix release for reproducible builds
+* ``package.json`` - Pins the pnpm version in its ``packageManager`` field
+* ``.nvmrc`` - Pins the Node.js version
 * ``quickstart/`` - The main project directory
 
 Quickstart directory structure
@@ -52,13 +51,9 @@ The ``quickstart/`` files and directories fall into one of three categories:
 ::
 
     Build Configuration
-    - Makefile                  # Project orchestration
-    - build.gradle.kts          # Root build configuration
-    - buildSrc/                 # Custom Gradle plugins
-    - gradle/                   # Gradle wrapper files
-    - gradlew                   # Gradle wrapper (Unix)
-    - gradlew.bat               # Gradle wrapper (Windows)
-    - settings.gradle.kts       # Project structure definition
+    - cli/                      # qs command-line interface
+    - ../package.json           # Workspace package configuration
+    - ../pnpm-workspace.yaml     # Workspace packages
     
     Deployment Configuration
     - .env                      # Environment variables
@@ -68,50 +63,41 @@ The ``quickstart/`` files and directories fall into one of three categories:
     
     Application Source
     - daml/                     # Smart contracts
-    - backend/                  # Java backend services
+    - backend-ts/               # TypeScript backend services
     - frontend/                 # React frontend
     - common/                   # Shared API definitions
 
 Build system
 ============
 
-Gradle
-------
+Daml and TypeScript
+-------------------
 
-Gradle builds the Java backend and Daml contracts.
-The backend uses Transcode-generated classes from DAR files to interact with the Ledger API.
+The ``qs`` CLI uses dpm to build Daml packages and Docker Compose to build the backend image. The image generates Daml JavaScript/TypeScript bindings for ledger interactions. Node.js workspaces use
+pnpm for dependencies and build scripts.
 
-**Build helpers** (Gradle plugins in ``buildSrc/src/main/kotlin/``, and the Node.js CLI):
+Daml packages are configured in ``quickstart/daml/multi-package.yaml`` and
+their individual ``daml.yaml`` files. Backend scripts are in
+``quickstart/backend-ts/package.json``.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 40 80
-   :align: left
+qs
+--
 
-   * - Helper
-     - Purpose
-   * - ``cli``
-     - Interactive generation of ``.env.local``
-   * - ``Dependencies.kt``
-     - Propagates ``.env`` versions to Gradle
-   * - ``VersionFiles.kt``
-     - Reads ``.env`` and ``daml.yaml`` files
+``qs`` is the Quickstart command-line interface in ``quickstart/cli/``. It drives the build tools and Docker Compose.
+Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
+You can then run ``pnpm qs`` from the repository root or ``quickstart/``.
+Inside a workspace package with its own ``package.json``, such as ``quickstart/frontend``, use ``pnpm -w qs`` instead.
+Run ``pnpm qs --help`` to see available commands.
 
-Make
-----
+**Common commands:**
 
-Make provides a command-line interface to build tools and Docker Compose.
-Run ``make help`` to see available commands.
+* ``pnpm qs setup`` - Configure deployment profile
+* ``pnpm qs build`` - Build all components
+* ``pnpm qs start`` - Start the application
+* ``pnpm qs status`` - Show running containers
+* ``pnpm qs stop`` - Stop the application
 
-**Common targets:**
-
-* ``make setup`` - Configure deployment profile
-* ``make build`` - Build all components
-* ``make start`` - Start the application
-* ``make status`` - Show running containers
-* ``make stop`` - Stop the application
-
-The ``Makefile`` serves as both executable commands and documentation of the development workflow.
+See :ref:`qs-command-reference` for the full list of commands.
 
 Deployment configuration
 ========================
@@ -165,7 +151,7 @@ You can remove ports in their appropriate Docker file.
 Health checks
 -------------
 
-Health check endpoints for each validator are in ``quickstart/.cache/localnet/<sha>/docker/splice/health-check.sh``. Quickstart fetches this file from the Splice repository the first time it needs it.
+Health check endpoints for each validator are in ``quickstart/.cache/splice-<version>/localnet/docker/splice/health-check.sh``. Quickstart fetches this file from the Splice repository the first time it needs it.
 
 .. code-block:: bash
 
@@ -175,7 +161,7 @@ Health check endpoints for each validator are in ``quickstart/.cache/localnet/<s
 
 Empty responses indicate healthy services.
 
-Admin ports are defined in ``quickstart/.cache/localnet/<sha>/compose.yaml`` (override via ``quickstart/docker/modules/localnet-overrides/compose.yaml``)
+Admin ports are defined in ``quickstart/.cache/splice-<version>/localnet/compose.yaml`` (override via ``quickstart/docker/modules/localnet-overrides/compose.yaml``)
 
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-health-check-admin-ports-start
@@ -193,7 +179,7 @@ Application structure
 Canton applications have three layers:
 
 1. **User Interface** (frontend/) - React web application
-2. **Local Business Logic** (backend/) - Java services, PQS queries, integrations
+2. **Local Business Logic** (backend-ts/) - TypeScript services, PQS queries, integrations
 3. **Consensus Business Logic** (daml/) - Smart contracts requiring multi-party agreement
 
 The Quickstart uses a fully mediated architecture where the backend handles all ledger interactions.
@@ -250,55 +236,19 @@ These operations require consensus because they involve agreements between multi
 Backend services
 ----------------
 
-The backend is a Spring Boot application that mediates ALL ledger interactions using two distinct paths:
+The TypeScript backend uses Elysia to expose HTTP routes and mediate ledger interactions.
 
 1. **Queries** → PQS (Participant Query Store) for fast read access to ledger state
-2. **Commands** → Ledger API GRPC for exercising choices and creating contracts
+2. **Commands** → Ledger API for exercising choices and creating contracts
 
 This fully mediated architecture centralizes authentication and ledger access, keeping the frontend simple.
 
-**Module structure** (``backend/src/main/java/com/digitalasset/quickstart/``):
+The application is in ``quickstart/backend-ts/src/``. HTTP routes are in
+``http/routes/``, authentication in ``auth/``, and ledger and PQS integrations
+in ``integrations/``. Feature logic lives in ``modules/``.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 20 40 50
-   :align: left
-
-   * - Module
-     - Purpose
-     - Key Components
-   * - ``security/``
-     - OAuth2 authentication and access control
-     - Bearer token validation
-   * - ``service/``
-     - OpenAPI endpoint implementations
-     - Combines PQS queries with Ledger API commands
-   * - ``ledger/``
-     - Ledger API GRPC client
-     - ``LedgerApi`` submits commands to validator
-   * - ``repository/``
-     - Business-logic PQS queries
-     - ``DamlRepository`` provides domain-specific queries
-   * - ``pqs/``
-     - Low-level PQS access
-     - ``Pqs`` generates SQL, queries PostgreSQL
-   * - ``utility/``
-     - Codegen and JSON utilities
-     - ``DamlCodeGen`` accesses Transcode-generated Java classes from DARs
-   * - ``config/``
-     - Spring Boot configuration
-     - ``@ConfigurationProperties`` components
-
-Backend architecture pattern
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The backend provides two types of HTTP endpoints:
-
-* **GET** - Query contracts and their state (via PQS)
-* **POST** - Execute choices on contracts (via Ledger API, with contract IDs in URLs)
-
-The backend uses Transcode-generated Java classes from DAR files to provide type-safe ledger interactions.
-Rebuild the backend with ``make build`` to regenerate these classes after updating Daml contracts.
+The backend uses TypeScript bindings generated from DAR files.
+Run ``pnpm qs build`` after updating Daml contracts to regenerate the bindings.
 
 Frontend application architecture
 ----------------------------------
@@ -356,11 +306,11 @@ Quick Start
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-quick-start-commands-start
 
-    cd quickstart/
-    make setup          # Configure deployment
-    make build          # Build all components
-    make start          # Start LocalNet
-    make status         # Verify containers running
+    pnpm install        # Install the CLI dependencies (repository root, once)
+    pnpm qs setup       # Configure deployment
+    pnpm qs build       # Build all components
+    pnpm qs start       # Start LocalNet
+    pnpm qs status      # Verify containers running
 
 .. cf-docs-snippet-cn-quickstart-project-structure-quick-start-commands-end
 
@@ -370,10 +320,10 @@ Iterative development
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-iterative-development-commands-start
 
-    make build-daml      # Rebuild Daml contracts
-    make build-backend   # Rebuild Java services
-    make build-frontend  # Rebuild React app
-    make restart         # Restart services with new code
+    pnpm qs build daml      # Rebuild Daml contracts
+    pnpm qs build backend   # Rebuild the backend
+    pnpm qs build frontend  # Rebuild React app
+    pnpm qs restart         # Restart services with new code
 
 .. cf-docs-snippet-cn-quickstart-project-structure-iterative-development-commands-end
 
@@ -383,8 +333,8 @@ Debugging and logs
 .. code-block:: bash
     :name: cf-docs-snippet-cn-quickstart-project-structure-debugging-log-commands-start
 
-    make capture-logs    # Start log capture (separate terminal)
-    make shell           # Open Daml Shell for ledger queries
+    pnpm qs logs --capture  # Start log capture (separate terminal)
+    pnpm qs shell           # Open Daml Shell for ledger queries
 
 .. cf-docs-snippet-cn-quickstart-project-structure-debugging-log-commands-end
 

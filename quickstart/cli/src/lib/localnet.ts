@@ -2,199 +2,44 @@
 // SPDX-License-Identifier: 0BSD
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { CommandContext } from './context.ts';
-import { definedEnv, loggedRun } from './exec.ts';
+import { loggedRun } from './exec.ts';
 import { isMissing } from './fs.ts';
 import type { Project } from './project.ts';
 
-/** One row of `links.csv` after trimming and dropping comments. */
-export type VendorRow = {
-  /** Git remote, as written. HTTPS URLs work without a GitHub SSH key. */
-  repo: string;
-  /** Commit to check out. Fetched with depth 1. */
-  sha: string;
-  /** Path inside the remote repository, without a trailing slash. */
-  source: string;
-  /** Directory under the checkout that contains `<name>/<sha>`. */
-  destDir: string;
-  /** Last component of `source`. This is the name `qs vendor` selects on. */
-  name: string;
-};
+/** Git remote of the Splice LocalNet files. HTTPS works without a GitHub SSH key. */
+const SPLICE_REPO = 'https://github.com/canton-network/splice.git';
+
+/** Folder of the LocalNet files inside the Splice repository. */
+const LOCALNET_SOURCE = 'cluster/compose/localnet';
 
 /**
- * Commit column. A full SHA-1 (40) or SHA-256 (64) object id.
- * `git fetch` does not expand a short hash, so anything shorter is refused before git runs.
- * A leading `-` never matches.
+ * A Splice release tag such as `0.11.0`. It is one path segment, because it names a cache folder,
+ * and a leading `-` never matches.
  */
-const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const SPLICE_TAG = /^[0-9A-Za-z][0-9A-Za-z._-]*$/;
+
+/** The parts of a command context that the LocalNet fetch reads. */
+type FetchContext = Pick<CommandContext, 'io' | 'env' | 'dryRun' | 'runner'>;
 
 /**
- * Parse `links.csv`. Blank lines and lines whose trim starts with `#` are skipped.
- * Each field is trimmed, a trailing `\r` is removed, and a trailing `/` is removed from the paths.
- * A row without four fields is skipped.
+ * Cache folder for the LocalNet files of Splice `version`: `<projectDir>/.cache/splice-<version>/localnet`.
+ * Does not check `version`. `spliceTagProblem` does that before a fetch.
  */
-export function parseLinks(text: string): VendorRow[] {
-  const rows: VendorRow[] = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.length === 0 || line.startsWith('#')) continue;
-    const fields = line.split(',').map((field) => field.trim().replace(/\r$/, ''));
-    const repo = fields[0];
-    const sha = fields[1];
-    const source = fields[2]?.replace(/\/+$/, '');
-    const destDir = fields[3]?.replace(/\/+$/, '');
-    if (!repo || !sha || !source || !destDir) continue;
-    const name = source.split('/').pop() ?? source;
-    rows.push({ repo, sha, source, destDir, name });
-  }
-  return rows;
+export function localnetCacheDir(projectDir: string, version: string): string {
+  return join(projectDir, '.cache', `splice-${version}`, 'localnet');
 }
 
 /**
- * Replace the commit SHA of the `links.csv` row named `name`, keeping comments,
- * blank lines, line endings, and every other row unchanged.
- * Throws when `name` is not found or `newSha` is not a full hex SHA.
- */
-export function rewriteLinksSha(text: string, name: string, newSha: string): string {
-  assertSha(newSha);
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  const trailing = /\r?\n$/.test(text);
-  /** Lines without the terminator the split turned into a final empty element. */
-  let lines = text.length === 0 ? [] : text.split(/\r?\n/);
-  if (trailing && lines.at(-1) === '') lines = lines.slice(0, -1);
-  let found = false;
-  lines = lines.map((line) => {
-    const trimmed = line.trim();
-    if (trimmed.length === 0 || trimmed.startsWith('#')) return line;
-    const parts = line.split(',');
-    if (parts.length < 4) return line;
-    const source = parts[2]?.trim().replace(/\/+$/, '') ?? '';
-    /** Last path segment of `source`, matching `parseLinks`. */
-    const rowName = source.split('/').pop() ?? source;
-    if (rowName !== name) return line;
-    found = true;
-    const leading = /^\s*/.exec(parts[1] ?? '')?.[0] ?? '';
-    const trailingSpace = /\s*$/.exec(parts[1] ?? '')?.[0] ?? '';
-    parts[1] = `${leading}${newSha}${trailingSpace}`;
-    return parts.join(',');
-  });
-  if (!found) throw new Error(`No '${name}' row found in links.csv.`);
-  const body = lines.join(newline);
-  return trailing ? `${body}${newline}` : body;
-}
-
-/**
- * Refuse a commit that git could parse as an option, or that `git fetch` cannot resolve.
- * Throws when `sha` is not a full SHA-1 or SHA-256 object id.
- */
-export function assertSha(sha: string): void {
-  if (SHA.test(sha)) return;
-  throw new Error(`Vendor commit '${sha}' is not a full hex sha.`);
-}
-
-/**
- * Refuse a path git or `rm` could treat as an option or as a traversal.
- * `value` must be relative, with no `..` segment and no leading `-`.
- */
-export function assertRepoPath(label: string, value: string): void {
-  if (value.startsWith('-') || value.startsWith('/') || value.split('/').includes('..')) {
-    throw new Error(`Vendor ${label} '${value}' must be a relative path inside the repository.`);
-  }
-}
-
-/**
- * Throw when `target` is not `root` and not a path inside it.
- * Comparison is on resolved paths, so `..` and absolute joins cannot slip past.
- */
-export function assertInside(root: string, target: string): void {
-  const base = resolve(root);
-  const dest = resolve(target);
-  // Compare with a separator, so a sibling such as `/repo-other` does not match `/repo`.
-  if (dest === base || dest.startsWith(base + sep)) return;
-  throw new Error(`Vendor path '${target}' escapes the checkout.`);
-}
-
-/**
- * Cache directory `<project>/<destDir>/<name>/<sha>` for `row`, without validating it.
- * Safe for reading settings; anything that fetches must call `vendorDest` instead.
- */
-function cachePath(projectDir: string, row: VendorRow): string {
-  return resolve(projectDir, row.destDir, row.name, row.sha);
-}
-
-/**
- * Validate `row` and compute its cache directory `<project>/<destDir>/<name>/<sha>`.
- * Throws when the SHA, remote URL, or paths are unsafe or leave `projectDir`.
- */
-export function vendorDest(
-  projectDir: string,
-  row: VendorRow,
-): { destParent: string; dest: string } {
-  assertSha(row.sha);
-  if (row.repo.startsWith('-')) {
-    throw new Error(`Vendor repo '${row.repo}' must not be a git option.`);
-  }
-  assertRepoPath('source', row.source);
-  assertRepoPath('destination', row.destDir);
-  const destParent = resolve(projectDir, row.destDir, row.name);
-  const dest = join(destParent, row.sha);
-  assertInside(projectDir, dest);
-  return { destParent, dest };
-}
-
-/**
- * Read the `localnet` row from `<projectDir>/links.csv`, or null when the file or row is absent.
- * Any filesystem error other than ENOENT is rethrown.
- */
-export function readLocalnetRow(projectDir: string): VendorRow | null {
-  let text: string;
-  try {
-    text = readFileSync(join(projectDir, 'links.csv'), 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-  return parseLinks(text).find((row) => row.name === 'localnet') ?? null;
-}
-
-/**
- * Cache directory for the pinned `localnet` commit in `<projectDir>/links.csv`,
- * or null when `links.csv` is absent or has no `localnet` row.
- * Does not validate the row, so a bad pin never stops a command from reading its settings.
- * `ensureLocalnet` and `qs doctor` report a bad pin instead.
- */
-export function localnetCacheDir(projectDir: string): string | null {
-  const row = readLocalnetRow(projectDir);
-  if (row === null) return null;
-  return cachePath(projectDir, row);
-}
-
-/**
- * Why the `localnet` row of `<projectDir>/links.csv` cannot be fetched, or null when it can.
- * A missing file or row is a problem too, because there is nothing to fetch.
+ * Why `version` cannot name a Splice tag to fetch, or null when it can.
  * Never throws, so `qs doctor` can report the reason.
  */
-export function localnetPinProblem(projectDir: string): string | null {
-  try {
-    const row = readLocalnetRow(projectDir);
-    if (row === null) return 'links.csv has no localnet row.';
-    return rowProblem(projectDir, row);
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-}
-
-/** The `vendorDest` error for `row` as text, or null when the row is valid. Never throws. */
-function rowProblem(projectDir: string, row: VendorRow): string | null {
-  try {
-    vendorDest(projectDir, row);
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
+export function spliceTagProblem(version: string): string | null {
+  if (version.length === 0) return 'SPLICE_VERSION is not set in .env.';
+  if (!SPLICE_TAG.test(version)) return `SPLICE_VERSION '${version}' is not a Splice release tag.`;
+  return null;
 }
 
 /**
@@ -215,26 +60,36 @@ const REPO_GIT_VARS = [
  * directory they are given, never on the caller's repository. Other variables, such as proxy
  * and SSH settings, pass through.
  */
-function gitEnv(env: Record<string, string | undefined>): Record<string, string> {
-  const child = definedEnv(env);
+function gitEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const child = { ...env };
   for (const name of REPO_GIT_VARS) delete child[name];
   return child;
 }
 
-/** Git commands that perform a shallow sparse checkout of one `links.csv` row into `tmp`. */
-function vendorGitSteps(tmp: string, repo: string, source: string, sha: string): string[][] {
+/** Git commands that check out the LocalNet folder of the Splice tag `version` into `tmp`, shallow and sparse. */
+function fetchSteps(tmp: string, version: string): string[][] {
   return [
     ['git', 'init', '--quiet', tmp],
-    ['git', '-C', tmp, 'remote', 'add', 'origin', repo],
-    ['git', '-C', tmp, 'sparse-checkout', 'set', '--cone', source],
-    ['git', '-C', tmp, 'fetch', '--depth', '1', '--filter=blob:none', 'origin', sha],
+    ['git', '-C', tmp, 'remote', 'add', 'origin', SPLICE_REPO],
+    ['git', '-C', tmp, 'sparse-checkout', 'set', '--cone', LOCALNET_SOURCE],
+    [
+      'git',
+      '-C',
+      tmp,
+      'fetch',
+      '--depth',
+      '1',
+      '--filter=blob:none',
+      'origin',
+      `refs/tags/${version}`,
+    ],
     ['git', '-C', tmp, 'checkout', '--quiet', '--detach', 'FETCH_HEAD'],
   ];
 }
 
-/** Git command that applies one patch file to the checked-out `source` tree inside `tmp`. */
-function vendorPatchCmd(tmp: string, source: string, patchFile: string): string[] {
-  return ['git', '-C', tmp, 'apply', `--directory=${source}`, patchFile];
+/** Git command that applies one patch file to the checked-out LocalNet folder inside `tmp`. */
+function patchCmd(tmp: string, patchFile: string): string[] {
+  return ['git', '-C', tmp, 'apply', `--directory=${LOCALNET_SOURCE}`, patchFile];
 }
 
 /**
@@ -304,101 +159,58 @@ export async function localnetCacheStale(cacheDir: string, modulesDir: string): 
 }
 
 /**
- * Replace `dest` with `source` on the same filesystem.
- * The old directory is moved aside first and put back when the new name cannot be moved in.
- * `source` is left in place when the replacement fails.
+ * Fetch the LocalNet folder of the Splice tag `SPLICE_VERSION` into the LocalNet directory of
+ * `project`, and apply any patches from `<modulesDir>/localnet-overrides/patches/*.patch`.
+ * The caller makes sure that the directory is the cache folder and that the version is a tag.
+ * Returns the failing git exit status, or 0 when the cache folder was populated.
+ * A failed patch throws loudly and leaves any existing cache folder untouched.
  */
-async function replaceDest(
-  dest: string,
-  source: string,
-  destParent: string,
-  leafName: string,
-): Promise<void> {
-  let aside: string | undefined;
-  let hadDest = false;
-  try {
-    await access(dest);
-    hadDest = true;
-  } catch (error) {
-    if (!isMissing(error)) throw error;
-  }
-  if (hadDest) {
-    aside = await mkdtemp(join(destParent, '.qs-vendor-old-'));
-    try {
-      await rename(dest, join(aside, leafName));
-    } catch (error) {
-      await rm(aside, { recursive: true, force: true });
-      throw error;
-    }
-  }
-  try {
-    await rename(source, dest);
-  } catch (error) {
-    if (aside !== undefined) {
-      await rm(dest, { recursive: true, force: true });
-      await rename(join(aside, leafName), dest);
-      await rm(aside, { recursive: true, force: true });
-    }
-    throw error;
-  }
-  if (aside !== undefined) await rm(aside, { recursive: true, force: true });
-}
-
-/**
- * Fetch one `links.csv` row into its commit-keyed cache directory and apply any patches
- * from `<modulesDir>/<name>-overrides/patches/*.patch`.
- * Returns the failing git exit status, or 0 when the cache directory was populated.
- * A failed patch throws loudly and leaves any existing cache directory untouched.
- */
-export async function fetchVendorRow(
-  ctx: CommandContext,
-  projectDir: string,
-  row: VendorRow,
-  modulesDir: string,
-): Promise<number> {
-  const { destParent, dest } = vendorDest(projectDir, row);
-  const patchesDir = join(modulesDir, `${row.name}-overrides`, 'patches');
-  ctx.io.note(`Fetching ${row.source} from ${row.repo} at ${row.sha} to ${dest}\n`);
+async function fetchLocalnet(ctx: FetchContext, project: Project): Promise<number> {
+  const version = project.settings.splice;
+  const dest = project.settings.localnetDir;
+  const destParent = dirname(dest);
+  const patchesDir = join(project.settings.modulesDir, 'localnet-overrides', 'patches');
+  ctx.io.note(`Fetching ${LOCALNET_SOURCE} from ${SPLICE_REPO} at ${version} to ${dest}\n`);
   if (ctx.dryRun) return 0;
   await mkdir(destParent, { recursive: true });
   /** Sparse checkout beside `dest`. Removed in `finally`, including when git or patching fails. */
-  const tmp = await mkdtemp(join(destParent, '.qs-vendor-'));
+  const tmp = await mkdtemp(join(destParent, '.qs-fetch-'));
   try {
-    const steps = vendorGitSteps(tmp, row.repo, row.source, row.sha);
-    for (const cmd of steps) {
+    for (const cmd of fetchSteps(tmp, version)) {
       const status = await loggedRun(ctx.io, ctx.runner, cmd, {
-        cwd: projectDir,
+        cwd: project.dir,
         env: gitEnv(ctx.env),
       });
       if (status !== 0) return status;
     }
-    const source = join(tmp, row.source);
-    assertInside(tmp, source);
+    const source = join(tmp, LOCALNET_SOURCE);
     try {
       await access(source);
     } catch (error) {
       if (!isMissing(error)) throw error;
-      throw new Error(`Checkout has no '${row.source}' at ${row.sha}. Left ${dest} in place.`);
+      throw new Error(`Checkout has no '${LOCALNET_SOURCE}' at ${version}. Left ${dest} in place.`);
     }
     const patches = await listPatchFiles(patchesDir);
     const stamp = await computePatchStamp(patches);
     for (const patchFile of patches) {
-      const status = await loggedRun(
-        ctx.io,
-        ctx.runner,
-        vendorPatchCmd(tmp, row.source, patchFile),
-        {
-          cwd: projectDir,
-          env: gitEnv(ctx.env),
-        },
-      );
+      const status = await loggedRun(ctx.io, ctx.runner, patchCmd(tmp, patchFile), {
+        cwd: project.dir,
+        env: gitEnv(ctx.env),
+      });
       if (status !== 0) {
         throw new Error(
-          `Patch '${basename(patchFile)}' failed to apply to ${row.name} at ${row.sha}.`,
+          `Patch '${basename(patchFile)}' failed to apply to localnet at ${version}.`,
         );
       }
     }
-    await replaceDest(dest, source, destParent, row.sha);
+    // Move the old tree away in one step, because a partly deleted cache counts as current.
+    // `finally` deletes it. If the second rename fails, the next run fetches again.
+    try {
+      await rename(dest, join(tmp, '.qs-old'));
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+    await rename(source, dest);
     await writeFile(patchStampPath(dest), stamp);
     ctx.io.note(`Cached ${dest}\n`);
     return 0;
@@ -410,15 +222,13 @@ export async function fetchVendorRow(
 /**
  * True when the LocalNet directory Compose would read exists, whether it is the cache or an
  * explicit `LOCALNET_DIR`. Does not check that it is current: a cache whose patches changed
- * still counts. A cache path from an invalid `links.csv` row never counts, so callers fall back
- * to the project name instead of reading an unchecked path. Never fetches.
+ * still counts. A cache path from a `SPLICE_VERSION` that is not a tag never counts, so callers
+ * fall back to the project name instead of reading an unchecked path. Never fetches.
  * Errors other than a missing path propagate.
  */
 export async function localnetPresent(project: Project): Promise<boolean> {
-  if (!project.settings.localnetDirExplicit) {
-    /** A missing row leaves the `<modules>/localnet` fallback to the check below. */
-    const row = readLocalnetRow(project.dir);
-    if (row !== null && rowProblem(project.dir, row) !== null) return false;
+  if (!project.settings.localnetDirExplicit && spliceTagProblem(project.settings.splice) !== null) {
+    return false;
   }
   try {
     await access(project.settings.localnetDir);
@@ -430,19 +240,17 @@ export async function localnetPresent(project: Project): Promise<boolean> {
 }
 
 /**
- * Ensure the cached LocalNet directory exists and matches the current override patches
- * before Compose runs. Does nothing when `LOCALNET_DIR` was explicitly overridden, or when
- * `links.csv` has no `localnet` entry. Throws on an invalid `localnet` row before the cache
- * is read, even when a directory already exists at its path. Fetches only when the cache is stale.
+ * Make sure that the LocalNet cache of `SPLICE_VERSION` exists and matches the current override
+ * patches before Compose runs. Does nothing when `LOCALNET_DIR` is set. Throws when
+ * `SPLICE_VERSION` is not a Splice release tag, before any git command and even when a folder
+ * already exists at its path. Fetches only when the cache is stale.
  */
-export async function ensureLocalnet(ctx: CommandContext, project: Project): Promise<number> {
+export async function ensureLocalnet(ctx: FetchContext, project: Project): Promise<number> {
   if (project.settings.localnetDirExplicit) return 0;
-  /** Absent in checkouts that bundle LocalNet without `links.csv`. */
-  const row = readLocalnetRow(project.dir);
-  if (row === null) return 0;
-  vendorDest(project.dir, row);
+  const problem = spliceTagProblem(project.settings.splice);
+  if (problem !== null) throw new Error(problem);
   if (!(await localnetCacheStale(project.settings.localnetDir, project.settings.modulesDir))) {
     return 0;
   }
-  return fetchVendorRow(ctx, project.dir, row, project.settings.modulesDir);
+  return fetchLocalnet(ctx, project);
 }

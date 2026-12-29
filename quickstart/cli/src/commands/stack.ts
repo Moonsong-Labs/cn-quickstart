@@ -1,22 +1,22 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { type Dirent, existsSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import { Argument, type Command, CommanderError } from 'commander';
 import {
-  type ComposeCall,
   composeArgs,
   composeEnv,
   composeExisting,
   composeFetched,
+  composeProjectName,
 } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
+import { damlYamlFiles } from '../lib/dpm.ts';
 import type { Captured } from '../lib/exec.ts';
-import { definedEnv, formatCommand, loggedRun } from '../lib/exec.ts';
-import { isMissing } from '../lib/fs.ts';
+import { formatCommand, loggedRun } from '../lib/exec.ts';
 import { ensureLocalnet } from '../lib/localnet.ts';
 import { composeProject, type Project, projectFromContext } from '../lib/project.ts';
 import { askYesNo } from '../lib/prompts.ts';
@@ -24,40 +24,8 @@ import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 import { aside, bad, paint } from '../lib/style.ts';
 import { runBuild } from './build.ts';
-import { runCapture } from './capture.ts';
-import { openTargetUrl } from './open.ts';
-
-/**
- * Docker preflight, then `composeFetched`, which fetches LocalNet when it is missing or stale.
- * For commands that create containers. The preflight is skipped for `--dry-run`.
- * A stopped daemon returns 1 before anything is fetched. `opts` chooses the stack; omitting it runs the app stack.
- */
-async function composeReady(
-  ctx: CommandContext,
-  project: Project,
-  args: string[],
-  opts?: ComposeCall,
-): Promise<number> {
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
-  return composeFetched(ctx, project, args, opts);
-}
-
-/**
- * Docker preflight, then `composeExisting`, which never fetches LocalNet.
- * For `down`, `ps` and `logs`, so they work offline and after the pinned commit changes.
- * The preflight is skipped for `--dry-run`. `opts` chooses the stack; omitting it runs the app stack.
- */
-async function composeReadyExisting(
-  ctx: CommandContext,
-  project: Project,
-  args: string[],
-  opts?: ComposeCall,
-): Promise<number> {
-  const docker = await ensureDocker(ctx);
-  if (docker !== 0) return docker;
-  return composeExisting(ctx, project, args, opts);
-}
+import { runCapture, runOpenLogs, saveLogs } from './capture.ts';
+import { OPEN_TARGETS } from './open.ts';
 
 /**
  * `docker compose` with the quickstart files, collecting the output.
@@ -77,11 +45,45 @@ async function composeCapture(
   });
 }
 
+/** Value of the `quickstart.backend` label in `compose.yaml`. A container with any other value, or none, runs an older backend. */
+const BACKEND_LABEL = 'offer';
+
+/** Refuse to reuse an old backend container, including stopped containers. */
+async function checkExistingBackend(ctx: CommandContext, project: Project): Promise<number> {
+  const inspected = await ctx.runner.capture(
+    [
+      'docker',
+      'container',
+      'ls',
+      '--all',
+      '--filter',
+      `label=com.docker.compose.project=${composeProjectName(project)}`,
+      '--filter',
+      'label=com.docker.compose.service=backend-service',
+      '--format',
+      '{{.ID}}|{{.Label "quickstart.backend"}}',
+    ],
+    { cwd: project.dir, env: ctx.env },
+  );
+  if (inspected.code !== 0) return 0;
+  const containers = inspected.stdout.trim().split(/\r?\n/).filter(Boolean);
+  if (containers.every((line) => line.split('|')[1] === BACKEND_LABEL)) return 0;
+  ctx.io.note(`${bad('The existing backend container must be replaced.')}\n`);
+  ctx.io.note(`${aside('Run pnpm qs stop first. It keeps the LocalNet volumes.')}\n`);
+  return 1;
+}
+
 /**
  * Build unless `noBuild`, then start the stack in the background.
- * Prints the two UIs and the logs command when the start succeeds.
+ * Refuses to reuse a legacy backend container before building.
+ * Saves the container logs to `logs/` once the start ends, so a failed start can be read.
+ * Prints the two UIs and the logs commands when the start succeeds.
  */
 export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<number> {
+  const initialProject = projectFromContext(ctx);
+  /** Backend check. Runs first, so a mismatch does not wait for a build. */
+  const matched = await checkExistingBackend(ctx, initialProject);
+  if (matched !== 0) return matched;
   if (!noBuild) {
     const built = await runBuild(ctx);
     if (built !== 0) return built;
@@ -89,28 +91,33 @@ export async function runStart(ctx: CommandContext, noBuild: boolean): Promise<n
   /** Checkout reread so a build that ran setup is visible. */
   const project = composeProject(ctx);
   const status = await step(ctx.io, 'Starting Quickstart', 'Quickstart is starting', () =>
-    composeReady(ctx, project, ['up', '-d', '--no-recreate']),
+    composeFetched(ctx, project, ['up', '-d', '--no-recreate']),
   );
+  await saveLogs(ctx, project);
   if (status !== 0) return status;
-  ctx.io.note(`${aside(`App UI     ${openTargetUrl('app')}`)}\n`);
-  ctx.io.note(`${aside(`App user   ${openTargetUrl('app-user-wallet')}`)}\n`);
-  ctx.io.note(`${aside('Logs       qs logs -f')}\n`);
+  ctx.io.note(`${aside(`App UI     ${OPEN_TARGETS.app}`)}\n`);
+  ctx.io.note(`${aside(`App user   ${OPEN_TARGETS['app-user-wallet']}`)}\n`);
+  ctx.io.note(`${aside('Logs       pnpm qs logs -f, or pnpm qs logs --open for lnav')}\n`);
   return 0;
 }
 
 /**
- * Stop the stack, including the resource-constraint files.
+ * Save the container logs to `logs/`, then stop the stack.
  * Never fetches LocalNet; without the LocalNet files it stops the containers by project name.
  * `--remove-orphans` also stops the services that the current files leave out, such as Keycloak
  * after `AUTH_MODE` changes from `oauth2`. Plain `down` leaves those containers running.
  */
 export async function runStop(ctx: CommandContext): Promise<number> {
-  return composeReadyExisting(ctx, composeProject(ctx), ['down', '--remove-orphans']);
+  const project = composeProject(ctx);
+  const docker = await ensureDocker(ctx);
+  if (docker !== 0) return docker;
+  await saveLogs(ctx, project);
+  return composeExisting(ctx, project, ['down', '--remove-orphans']);
 }
 
 /** Show `docker compose ps`. Never fetches LocalNet. */
 export async function runStatus(ctx: CommandContext): Promise<number> {
-  return composeReadyExisting(ctx, composeProject(ctx), ['ps']);
+  return composeExisting(ctx, composeProject(ctx), ['ps']);
 }
 
 /**
@@ -124,7 +131,7 @@ export async function runLogs(
 ): Promise<number> {
   /** `-f` comes before the service names. */
   const args = ['logs', ...(follow ? ['-f'] : []), ...services];
-  return composeReadyExisting(ctx, composeProject(ctx), args);
+  return composeExisting(ctx, composeProject(ctx), args);
 }
 
 /**
@@ -133,8 +140,9 @@ export async function runLogs(
  * Nothing is written to stdout except what Compose itself prints.
  */
 export async function runCompose(ctx: CommandContext, args: string[]): Promise<number> {
-  if (args.length === 0) throw new Error('Give a compose command, for example: qs compose config');
-  return composeReady(ctx, composeProject(ctx), args);
+  if (args.length === 0)
+    throw new Error('Give a compose command, for example: pnpm qs compose config');
+  return composeFetched(ctx, composeProject(ctx), args);
 }
 
 /**
@@ -163,7 +171,7 @@ async function restartBackend(ctx: CommandContext): Promise<number> {
 async function restartFrontend(ctx: CommandContext): Promise<number> {
   const built = await runBuild(ctx, 'frontend');
   if (built !== 0) return built;
-  return composeReady(ctx, composeProject(ctx), ['restart', 'nginx']);
+  return composeFetched(ctx, composeProject(ctx), ['restart', 'nginx']);
 }
 
 /**
@@ -201,9 +209,9 @@ async function restartService(ctx: CommandContext, name: string): Promise<number
     }
   }
   /** Remove the old container, then start a new one without recreating its dependencies. */
-  const removed = await composeReady(ctx, project, ['rm', '-s', '-f', name]);
+  const removed = await composeFetched(ctx, project, ['rm', '-s', '-f', name]);
   if (removed !== 0) return removed;
-  return composeReady(ctx, project, ['up', '-d', '--no-recreate', name]);
+  return composeFetched(ctx, project, ['up', '-d', '--no-recreate', name]);
 }
 
 /**
@@ -217,7 +225,7 @@ export type CleanTarget = 'build' | 'docker' | 'sweep' | 'all' | 'console' | 'sh
  * Delete build output, Docker state, leftover Docker objects, or all of them.
  * `all` asks for confirmation unless `yes` or `--dry-run`. Declining leaves everything in place and returns 0.
  * `console` and `shell` only remove that container. A `docker rm` failure is ignored.
- * `sweep` does not ask, matching `make clean-all-docker`.
+ * `sweep` does not ask.
  */
 export async function runClean(
   ctx: CommandContext,
@@ -254,63 +262,35 @@ export async function runClean(
 }
 
 /**
- * Remove `frontend/dist` and each package's `.daml/dist`.
+ * Remove frontend output and each Daml package's `.daml/dist`.
  * Missing directories are ignored. `--dry-run` prints those paths and deletes nothing.
  */
 async function cleanBuild(ctx: CommandContext): Promise<number> {
   /** `.env.local` is not required. */
   const project = projectFromContext(ctx);
   return step(ctx.io, 'Removing build output', 'Build output removed', async () => {
-    const dirs = await buildOutputDirs(project.dir);
+    const packages = await damlYamlFiles(join(project.dir, 'daml'));
+    const extra = [
+      join(project.dir, 'frontend', 'dist'),
+      ...packages.map((file) => join(dirname(file), '.daml', 'dist')),
+    ];
     if (ctx.dryRun) {
-      for (const path of dirs) {
+      for (const path of extra) {
         /** Same line `loggedRun` prints, so a dry run shows the deletion it will not perform. */
         const line = formatCommand(['rm', '-rf', relative(project.dir, path)]);
         ctx.io.note(`${paint('dim', `$ ${line}`)}\n`);
       }
       return 0;
     }
-    for (const path of dirs) await rm(path, { recursive: true, force: true });
+    for (const path of extra) await rm(path, { recursive: true, force: true });
     return 0;
   });
 }
 
 /**
- * Build output directories: `frontend/dist`, then each `.daml/dist`
- * one and two levels under `daml/`. Two levels covers the external test packages.
- * Files are skipped, and a missing `daml/` contributes no Daml paths.
- * The directories need not exist; `rm` ignores a missing one.
- */
-async function buildOutputDirs(projectDir: string): Promise<string[]> {
-  const paths = [join(projectDir, 'frontend', 'dist')];
-  let entries: Dirent[];
-  try {
-    entries = await readdir(join(projectDir, 'daml'), { withFileTypes: true });
-  } catch (error) {
-    if (isMissing(error)) return paths;
-    throw error;
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    paths.push(join(projectDir, 'daml', entry.name, '.daml', 'dist'));
-    let nested: Dirent[] = [];
-    try {
-      nested = await readdir(join(projectDir, 'daml', entry.name), { withFileTypes: true });
-    } catch {
-      nested = [];
-    }
-    for (const child of nested) {
-      if (!child.isDirectory()) continue;
-      paths.push(join(projectDir, 'daml', entry.name, child.name, '.daml', 'dist'));
-    }
-  }
-  return paths;
-}
-
-/**
  * Remove one leftover container by name.
- * `docker rm` status is ignored, matching the Makefile's `|| true`. A stopped daemon returns 1.
- * `.env.local` is not required. The container is not part of the Compose project.
+ * `docker rm` status is ignored. A stopped daemon returns 1.
+ * `.env.local` is not required.
  */
 async function removeNamedContainer(ctx: CommandContext, name: string): Promise<number> {
   const project = projectFromContext(ctx);
@@ -319,14 +299,15 @@ async function removeNamedContainer(ctx: CommandContext, name: string): Promise<
   if (docker !== 0) return docker;
   await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', name], {
     cwd: project.dir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   return 0;
 }
 
 /**
- * Remove the shell and console containers, then `docker compose down -v` for the app stack.
- * Never fetches LocalNet. `docker rm` errors are ignored, matching the Makefile's `|| true`.
+ * Save the container logs to `logs/`, remove the shell and console containers, then `docker compose down -v`
+ * for the app stack. Never fetches LocalNet.
+ * `docker rm` errors are ignored.
  */
 async function cleanDocker(ctx: CommandContext): Promise<number> {
   const project = composeProject(ctx);
@@ -335,22 +316,25 @@ async function cleanDocker(ctx: CommandContext): Promise<number> {
     'Removing containers and volumes',
     'Containers and volumes removed',
     async () => {
+      const docker = await ensureDocker(ctx);
+      if (docker !== 0) return docker;
+      await saveLogs(ctx, project);
       await loggedRun(
         ctx.io,
         ctx.runner,
         ['docker', 'rm', '-f', 'quickstart-daml-shell', 'canton-console'],
         {
           cwd: project.dir,
-          env: definedEnv(ctx.env),
+          env: ctx.env,
         },
       );
-      return composeReadyExisting(ctx, project, ['down', '-v', '--remove-orphans']);
+      return composeExisting(ctx, project, ['down', '-v', '--remove-orphans']);
     },
   );
 }
 
 /**
- * Remove leftover containers, the project network, and volumes named after the project.
+ * Remove leftover containers, the project network, and the project volumes.
  * An empty group prints `(none)` and is not an error.
  */
 async function cleanSweep(ctx: CommandContext): Promise<number> {
@@ -361,97 +345,51 @@ async function cleanSweep(ctx: CommandContext): Promise<number> {
 }
 
 /**
- * Remove containers, the project network, and volumes named after the project.
+ * Remove containers, the project network, and the project volumes.
+ * The container logs are saved to `logs/` first.
  * An empty group prints `(none)` and is not an error. The step heading is printed by `cleanSweep`.
  */
 async function sweepGroups(ctx: CommandContext, project: Project): Promise<number> {
   /** Network name from `.env`, or `quickstart`. */
   const network = project.settings.dockerNetwork;
+  /** Docker matches a label exactly, but a name as a pattern. */
+  const projectVolumes = (name: string) => ({
+    title: `Removing volumes of project ${name}`,
+    list: ['docker', 'volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${name}`],
+    remove: ['docker', 'volume', 'rm'],
+  });
+  const groups = [
+    {
+      title: `Removing containers on ${network}`,
+      list: ['docker', 'ps', '-aq', '--filter', `network=${network}`],
+      remove: ['docker', 'rm', '-f'],
+    },
+    {
+      title: `Removing network ${network}`,
+      list: ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
+      remove: ['docker', 'network', 'rm'],
+    },
+    projectVolumes(composeProjectName(project)),
+  ];
+  const options = { cwd: project.dir, env: ctx.env };
   if (ctx.dryRun) {
-    await loggedRun(ctx.io, ctx.runner, ['docker', 'ps', '-aq', '--filter', `network=${network}`], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
-    await loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['docker', 'network', 'ls', '-q', '--filter', `name=^${network}$`],
-      { cwd: project.dir, env: definedEnv(ctx.env) },
-    );
-    await loggedRun(
-      ctx.io,
-      ctx.runner,
-      ['docker', 'volume', 'ls', '-q', '--filter', `name=^${network}`],
-      { cwd: project.dir, env: definedEnv(ctx.env) },
-    );
+    for (const group of groups) await loggedRun(ctx.io, ctx.runner, group.list, options);
     return 0;
   }
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  ctx.io.note(`${paint('bold', `Removing containers on ${network}`)}\n`);
-  const containers = await idList(ctx, project.dir, [
-    'docker',
-    'ps',
-    '-aq',
-    '--filter',
-    `network=${network}`,
-  ]);
-  if (containers.length === 0) ctx.io.note(`${aside('(none)')}\n`);
-  else {
-    const status = await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', ...containers], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
+  await saveLogs(ctx, project);
+  for (const group of groups) {
+    ctx.io.note(`${paint('bold', group.title)}\n`);
+    const ids = await idList(ctx, project.dir, group.list);
+    if (ids.length === 0) {
+      ctx.io.note(`${aside('(none)')}\n`);
+      continue;
+    }
+    const status = await loggedRun(ctx.io, ctx.runner, [...group.remove, ...ids], options);
     if (status !== 0) return status;
   }
-  ctx.io.note(`${paint('bold', `Removing network ${network}`)}\n`);
-  /** Network ids whose name is exactly `network`. The filter is anchored so a longer name is kept. */
-  const networks = await idList(ctx, project.dir, [
-    'docker',
-    'network',
-    'ls',
-    '-q',
-    '--filter',
-    `name=^${network}$`,
-  ]);
-  if (networks.length === 0) ctx.io.note(`${aside('(none)')}\n`);
-  else {
-    const status = await loggedRun(ctx.io, ctx.runner, ['docker', 'network', 'rm', ...networks], {
-      cwd: project.dir,
-      env: definedEnv(ctx.env),
-    });
-    if (status !== 0) return status;
-  }
-  ctx.io.note(`${paint('bold', `Removing volumes named ${network}`)}\n`);
-  return removeVolumes(ctx, project, network);
-}
-
-/**
- * Remove Docker volumes whose names start with `prefix`.
- * An empty list prints `(none)` and returns 0. The caller prints the heading.
- * A failed `docker volume rm` returns its status.
- */
-async function removeVolumes(
-  ctx: CommandContext,
-  project: Project,
-  prefix: string,
-): Promise<number> {
-  const volumes = await idList(ctx, project.dir, [
-    'docker',
-    'volume',
-    'ls',
-    '-q',
-    '--filter',
-    `name=^${prefix}`,
-  ]);
-  if (volumes.length === 0) {
-    ctx.io.note(`${aside('(none)')}\n`);
-    return 0;
-  }
-  return loggedRun(ctx.io, ctx.runner, ['docker', 'volume', 'rm', ...volumes], {
-    cwd: project.dir,
-    env: definedEnv(ctx.env),
-  });
+  return 0;
 }
 
 /**
@@ -459,8 +397,7 @@ async function removeVolumes(
  * A non-zero status throws, because a failed listing should not look like an empty group.
  */
 async function idList(ctx: CommandContext, cwd: string, cmd: string[]): Promise<string[]> {
-  /** Listing result. Dry-run still executes this, since it only reads Docker. */
-  const result = await ctx.runner.capture(cmd, { cwd, env: definedEnv(ctx.env) });
+  const result = await ctx.runner.capture(cmd, { cwd, env: ctx.env });
   if (result.code !== 0) {
     throw new Error(`${cmd.join(' ')} failed (exit ${result.code}).`);
   }
@@ -472,7 +409,7 @@ async function idList(ctx: CommandContext, cwd: string, cmd: string[]): Promise<
 
 /**
  * Register the stack commands: start, stop, restart, status, logs, compose, and clean.
- * `logs --capture` follows container events. `clean console` and `clean shell` remove one container.
+ * `logs --capture` and `logs --open` write to `logs/` instead of printing. `clean console` and `clean shell` remove one container.
  */
 export function registerStack(program: Command, deps: CommandDeps): void {
   /** A subcommand that already has the shared flags. */
@@ -512,21 +449,26 @@ export function registerStack(program: Command, deps: CommandDeps): void {
   sub('logs')
     .description('Show service logs')
     .option('-f, --follow', 'Keep streaming logs')
-    .option('--capture', 'Follow container events and write them under logs/')
+    .option('--capture', 'Copy the logs of every container to logs/ and exit')
+    .option('--open', 'Open the logs in lnav, and keep logs/ up to date until it exits')
     .argument('[services...]', 'Services to show. Omit to show all of them')
     .action(async (services: string[], _local: unknown, command: Command) => {
       const follow = command.opts<{ follow?: boolean }>().follow === true;
-      const capture = command.opts<{ capture?: boolean }>().capture === true;
-      if (capture && (follow || services.length > 0)) {
+      const { capture = false, open = false } = command.opts<{
+        capture?: boolean;
+        open?: boolean;
+      }>();
+      if ((capture || open) && (follow || services.length > 0 || (capture && open))) {
         throw new CommanderError(
           2,
           'qs.usage',
-          '--capture cannot be combined with -f or service names.',
+          '--capture and --open cannot be combined with each other, -f or service names.',
         );
       }
-      await deps.run(command, (ctx) =>
-        capture ? runCapture(ctx) : runLogs(ctx, follow, services),
-      );
+      await deps.run(command, (ctx) => {
+        if (open) return runOpenLogs(ctx);
+        return capture ? runCapture(ctx) : runLogs(ctx, follow, services);
+      });
     });
 
   sub('compose')
@@ -537,7 +479,7 @@ export function registerStack(program: Command, deps: CommandDeps): void {
     .addHelpText('after', () =>
       [
         '',
-        aside('Put qs flags before the compose arguments: qs compose --dry-run config.'),
+        aside('Put qs flags before the compose arguments: pnpm qs compose --dry-run config.'),
         aside('Set QS_EXTRA_COMPOSE_FILES or QS_EXTRA_ENV_FILES in .env.local'),
         aside('to append your own files. Separate paths with colons.'),
       ].join('\n'),
@@ -569,10 +511,7 @@ export function registerStack(program: Command, deps: CommandDeps): void {
         '',
         row('build', 'frontend/dist, and each package .daml/dist'),
         row('docker', 'App containers and volumes, plus the shell and console containers'),
-        row(
-          'sweep',
-          'Containers on the project network, that network, and volumes named after it or the install request',
-        ),
+        row('sweep', 'Containers on the project network, that network, and the project volumes'),
         row('all', 'build, then docker, then sweep. Asks first unless --yes'),
         row('console', 'The canton-console container, leaving the stack running'),
         row('shell', 'The quickstart-daml-shell container, leaving the stack running'),

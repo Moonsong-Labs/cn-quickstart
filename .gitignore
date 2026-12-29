@@ -1,23 +1,6 @@
-.gradle
 **/build/
 **/bin/
 !src/**/build/
-
-# Ignore Gradle GUI config
-gradle-app.setting
-
-# Avoid ignore Gradle wrappper properties
-!gradle-wrapper.properties
-
-# Cache of project
-.gradletasknamecache
-
-# Eclipse Gradle plugin generated files
-# Eclipse Core
-.project
-# JDT-specific (Eclipse Java Development Tools)
-.classpath
-
 
 # Covers JetBrains IDEs: IntelliJ, RubyMine, PhpStorm, AppCode, PyCharm, CLion, Android Studio, WebStorm and Rider
 # Reference: https://intellij-support.jetbrains.com/hc/en-us/articles/206544839
@@ -41,10 +24,13 @@ gradle-app.setting
 # MacOS
 .DS_Store
 
-# direnv
+# Left over from the removed direnv setup. Kept ignored so local copies stay untracked.
 .direnv/
-
 .envrc.private
+
+# Left over from the removed Vagrant setup. The volume image can be tens of GB.
+.vagrant/
+.vagrant.volume.img
 
 # pnpm workspace
 node_modules/
@@ -53,5 +39,5 @@ logs
 
 plan/
 
-# Cached upstream LocalNet checkouts fetched from quickstart/links.csv
+# Splice LocalNet files that qs fetches at the SPLICE_VERSION tag
 quickstart/.cache/

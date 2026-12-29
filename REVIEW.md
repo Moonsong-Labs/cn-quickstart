@@ -62,9 +62,8 @@ The Playwright suite buys and renews a license on LocalNet. Treat any loosened a
 
 ## LocalNet and Docker: `quickstart/docker/**`, `quickstart/compose.yaml`, `quickstart/config/**`
 
-- Image versions stay consistent with the targeted Splice release (0.10.x) and its Canton version.
-- Splice LocalNet is fetched from the commit pinned in `quickstart/links.csv` into the git-ignored cache `quickstart/.cache/localnet/<sha>/`. QuickStart-specific overrides live in `quickstart/docker/modules/localnet-overrides/` and are reviewed like any other QuickStart code.
-- A change to the commit in `quickstart/links.csv` must be the commit of the Splice tag for `SPLICE_VERSION` in `quickstart/.env`. Check it with `git ls-remote --tags https://github.com/canton-network/splice.git refs/tags/<version> 'refs/tags/<version>^{}'`. For an annotated tag, take the `^{}` line.
+- Image versions stay consistent with the targeted Splice release (0.11.x) and its Canton version.
+- Splice LocalNet is fetched at the Splice tag `SPLICE_VERSION` of `quickstart/.env` into the git-ignored cache `quickstart/.cache/splice-<version>/localnet/`. QuickStart-specific overrides live in `quickstart/docker/modules/localnet-overrides/` and are reviewed like any other QuickStart code.
 - New shell scripts start with `set -euo pipefail` and quote their variables. Existing scripts keep at least `set -e`.
 - Flag a port, hostname, or volume change that `README.md` or the integration tests still rely on.
 

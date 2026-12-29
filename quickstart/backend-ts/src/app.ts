@@ -3,7 +3,10 @@
 
 import { node } from '@elysia/node';
 import { Elysia } from 'elysia';
+import { createLogger } from './logging/logger.ts';
 import { type Database, findCurrentOffer } from './offer.ts';
+
+const log = createLogger('app');
 
 /**
  * Shares the provider's public data with the page. It has no access to the ledger, so it cannot act
@@ -12,7 +15,9 @@ import { type Database, findCurrentOffer } from './offer.ts';
 export function createApp(pqs: Database, registryUrl: string) {
   return new Elysia({ adapter: node() })
     .onError(({ code, error }) => {
-      if (code !== 'NOT_FOUND') console.error(error);
+      if (code === 'NOT_FOUND') return;
+      const { message, stack } = error instanceof Error ? error : new Error(String(error));
+      log.error(message, { stack_trace: stack });
     })
     .get('/health', async () => {
       await findCurrentOffer(pqs);

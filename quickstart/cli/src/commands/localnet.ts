@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: 0BSD
 
 import { Argument, type Command } from 'commander';
-import { type ComposeCall, composeExisting, composeFetched } from '../lib/compose.ts';
+import { composeExisting, composeFetched } from '../lib/compose.ts';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { projectFromContext } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
+import { saveLogs } from './capture.ts';
 
 /** What `qs localnet` does to the LocalNet-only stack. */
 export type LocalnetAction = 'start' | 'stop' | 'clean' | 'status';
@@ -19,22 +20,26 @@ const ACTIONS: Record<LocalnetAction, string[]> = {
   status: ['ps'],
 };
 
-const LOCALNET: ComposeCall = { stack: 'localnet' };
-
 /**
  * Run `action` on Splice LocalNet alone, without the Quickstart application.
  * Settings such as `LOCALNET_DIR` and `MODULES_DIR` come from the environment, `.env` and
  * `.env.local`, as for every other command. `.env.local` is not required, so this works before `qs setup`.
  * `start` fetches LocalNet first when it is missing or stale. `stop`, `clean` and `status` never fetch;
  * without the LocalNet files they act on the containers by project name.
+ * The container logs are saved to `logs/` once `start` ends, and before `stop` and `clean`.
  * A stopped daemon returns 1 before anything is fetched. `--dry-run` skips the daemon check.
  */
 export async function runLocalnet(ctx: CommandContext, action: LocalnetAction): Promise<number> {
   const project = projectFromContext(ctx);
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  if (action === 'start') return composeFetched(ctx, project, ACTIONS.start, LOCALNET);
-  return composeExisting(ctx, project, ACTIONS[action], LOCALNET);
+  if (action === 'start') {
+    const status = await composeFetched(ctx, project, ACTIONS.start, 'localnet');
+    await saveLogs(ctx, project);
+    return status;
+  }
+  if (action !== 'status') await saveLogs(ctx, project);
+  return composeExisting(ctx, project, ACTIONS[action], 'localnet');
 }
 
 /** Register `qs localnet <action>`. */

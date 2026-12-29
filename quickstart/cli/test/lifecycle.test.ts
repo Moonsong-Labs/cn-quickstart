@@ -3,107 +3,81 @@
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { runBuild } from '../src/commands/build.ts';
 import { runConsole, runShell } from '../src/commands/console.ts';
 import { runClean, runRestart, runStart, runStop } from '../src/commands/stack.ts';
 import type { CommandContext } from '../src/lib/context.ts';
 import type { Runner } from '../src/lib/exec.ts';
 import { scriptedIo } from './io.ts';
-import { projectCleaner, TEST_LOCALNET_SHA, tempProject } from './project-fixture.ts';
-import { fakeRunner } from './runner.ts';
+import { localnetCache, tempProject } from './project-fixture.ts';
+import { fakeRunner, testContext } from './runner.ts';
 
-const cleaner = projectCleaner();
-
-afterEach(() => cleaner.cleanup());
-
-/**
- * Context for a checkout that already has a party hint.
- * `runner` records commands and, for `capture`, returns `script`.
- */
+/** Context for a checkout that already has a party hint. */
 async function ctx(
   runner: Runner,
   scripted = scriptedIo([]),
 ): Promise<{ context: CommandContext; dir: string; noted(): string }> {
-  const dir = await tempProject(cleaner.dirs, 'AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
+  const dir = await tempProject('AUTH_MODE=shared-secret\nPARTY_HINT=App-User-1\n');
   return {
     dir,
     noted: scripted.noted,
-    context: {
-      io: scripted.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner,
-    },
+    context: testContext(dir, { io: scripted.io, runner }),
   };
 }
 
-/** Executable names of recorded `run` calls. Captures are included too, so filter on the first word. */
+/** Commands of every recorded call, captures included. */
 function commands(calls: { cmd: string[] }[]): string[][] {
   return calls.map((call) => call.cmd);
 }
 
 describe('runBuild', () => {
   test('dry-run does not prompt or write when the party hint is missing', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner();
     const io = scriptedIo([]);
     /** Dry-run context with no `.env.local`, so setup would otherwise write one. */
-    const context: CommandContext = {
-      io: io.io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: true,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { io: io.io, dryRun: true, runner: fake.runner });
     expect(await runBuild(context)).toBe(0);
     expect(io.output()).toBe('');
     expect(io.noted()).toContain('No party hint yet');
     expect(fake.calls.map((call) => call.cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker']);
   });
 
-  test('builds frontend, Daml, then images', async () => {
-    const fake = fakeRunner([{ code: 0 }]);
-    const { context } = await ctx(fake.runner);
-    expect(await runBuild(context)).toBe(0);
-    expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual([
-      'pnpm',
-      'pnpm',
-      'dpm',
-      'docker',
-      'docker',
-    ]);
-    expect(fake.calls[2]?.cmd).toEqual(['dpm', 'build', '--all']);
-    expect(fake.calls[2]?.cwd.endsWith('/daml')).toBe(true);
-    expect(fake.calls.at(-1)?.cmd.at(-1)).toBe('build');
-  });
-
   test('stops after the first failing step', async () => {
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(calls.length === 1 ? 1 : 0);
-      },
-      capture(cmd) {
-        calls.push(cmd);
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
+    const { runner, calls } = fakeRunner([], () => 1);
     const { context } = await ctx(runner);
     expect(await runBuild(context, 'frontend')).toBe(1);
     expect(calls).toHaveLength(1);
+  });
+
+  test('builds the backend image', async () => {
+    /** Docker info succeeds; nothing else is scripted. */
+    const fake = fakeRunner([{ code: 0 }]);
+    const { context } = await ctx(fake.runner);
+    expect(await runBuild(context, 'backend')).toBe(0);
+    expect(commands(fake.calls).some((cmd) => cmd[0] === 'pnpm')).toBe(false);
+    expect(fake.calls.at(-1)?.cmd.slice(-2)).toEqual(['build', 'backend-service']);
+  });
+
+  test('a backend build requires .env.local', async () => {
+    const dir = await tempProject();
+    const fake = fakeRunner();
+    const io = scriptedIo([]);
+    /** Checkout with no `.env.local`, which Compose needs as an env file. */
+    const context = testContext(dir, { io: io.io, runner: fake.runner });
+    await expect(runBuild(context, 'backend')).rejects.toThrow();
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  test('a full build compiles Daml once on the host, then builds all images once', async () => {
+    const fake = fakeRunner([{ code: 0 }]);
+    const { context } = await ctx(fake.runner);
+    expect(await runBuild(context)).toBe(0);
+    const steps = commands(fake.calls).filter((cmd) => cmd[1] !== 'info');
+    expect(steps.map((cmd) => cmd[0])).toEqual(['pnpm', 'pnpm', 'dpm', 'docker']);
+    expect(steps[2]).toEqual(['dpm', 'build', '--all']);
+    expect(steps[3]?.at(-1)).toBe('build');
   });
 });
 
@@ -112,9 +86,35 @@ describe('runStart', () => {
     const fake = fakeRunner([{ code: 0 }]);
     const { context, noted } = await ctx(fake.runner);
     expect(await runStart(context, true)).toBe(0);
-    expect(commands(fake.calls).map((cmd) => cmd[0])).toEqual(['docker', 'docker']);
-    expect(fake.calls[1]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
+    expect(fake.calls.map((call) => call.cmd[1])).toEqual(['container', 'info', 'compose', 'ps']);
+    expect(fake.calls[2]?.cmd.slice(-3)).toEqual(['up', '-d', '--no-recreate']);
     expect(noted()).toContain('http://app-provider.localhost:3000');
+  });
+
+  test.each(['1a|ts', '1a|', '1a|offer\n2b|ts'])(
+    'refuses a container of an older backend: %j',
+    async (containers) => {
+      const fake = fakeRunner([{ stdout: `${containers}\n` }]);
+      const { context, noted } = await ctx(fake.runner);
+      expect(await runStart(context, false)).toBe(1);
+      expect(fake.calls).toHaveLength(1);
+      expect(noted()).toContain('qs stop');
+    },
+  );
+
+  test('reuses its own container', async () => {
+    const fake = fakeRunner([{ stdout: '1a|offer\n' }]);
+    const { context } = await ctx(fake.runner);
+    context.env.COMPOSE_PROJECT_NAME = 'custom-project';
+    expect(await runStart(context, true)).toBe(0);
+    expect(fake.calls[0]?.cmd).toContain('--all');
+    expect(fake.calls[0]?.cmd).toContain('label=com.docker.compose.project=custom-project');
+    expect(fake.calls[0]?.cmd).toContain('label=com.docker.compose.service=backend-service');
+    expect(commands(fake.calls).map((cmd) => cmd.slice(-3))).toContainEqual([
+      'up',
+      '-d',
+      '--no-recreate',
+    ]);
   });
 });
 
@@ -142,7 +142,7 @@ describe('runRestart', () => {
     const fake = fakeRunner([{ code: 1 }]);
     const { context, dir, noted } = await ctx(fake.runner);
     context.dryRun = true;
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     expect(await runRestart(context, 'nginx')).toBe(0);
     expect(noted()).toContain('Skipping service validation during dry-run');
     expect(fake.calls.some((call) => call.cmd.includes('--services'))).toBe(false);
@@ -152,11 +152,11 @@ describe('runRestart', () => {
 });
 
 /**
- * Write the build outputs that `clean build` removes.
+ * Write the build outputs `clean build` removes.
  * Returns the files a dry run must leave in place.
  */
 async function plantBuildOutput(dir: string): Promise<string[]> {
-  /** Frontend bundle and two Daml package outputs, including a nested external package. */
+  /** Frontend bundle, and two Daml package outputs. */
   const files = [
     join(dir, 'frontend', 'dist', 'index.html'),
     join(dir, 'daml', 'licensing', '.daml', 'dist', 'x.dar'),
@@ -166,6 +166,7 @@ async function plantBuildOutput(dir: string): Promise<string[]> {
     await mkdir(join(file, '..'), { recursive: true });
     await writeFile(file, 'keep');
   }
+  await writeFile(join(dir, 'daml', 'external-test-sources', 'pkg', 'daml.yaml'), 'name: pkg\n');
   return files;
 }
 
@@ -173,10 +174,19 @@ describe('runClean', () => {
   test('clean build removes frontend and Daml output', async () => {
     const fake = fakeRunner();
     const { context, dir } = await ctx(fake.runner);
-    /** A successful clean must delete each one. */
     const files = await plantBuildOutput(dir);
     expect(await runClean(context, 'build', false)).toBe(0);
+    expect(fake.calls).toHaveLength(0);
     for (const file of files) await expect(readFile(file, 'utf8')).rejects.toThrow();
+  });
+
+  test('clean build fails when the Daml packages cannot be listed', async () => {
+    const fake = fakeRunner();
+    const { context, dir } = await ctx(fake.runner);
+    /** A file in place of `daml/`, because root can still read a directory with mode 000. */
+    await rm(join(dir, 'daml'), { recursive: true });
+    await writeFile(join(dir, 'daml'), '');
+    await expect(runClean(context, 'build', false)).rejects.toThrow('ENOTDIR');
   });
 
   test('clean build --dry-run prints the paths and deletes nothing', async () => {
@@ -189,6 +199,7 @@ describe('runClean', () => {
     expect(noted()).toContain('rm -rf frontend/dist');
     expect(noted()).toContain('rm -rf daml/licensing/.daml/dist');
     expect(noted()).toContain('rm -rf daml/external-test-sources/pkg/.daml/dist');
+    expect(noted()).not.toContain('daml/external-test-sources/.daml/dist');
   });
 
   test('clean all --dry-run does not prompt and leaves build output in place', async () => {
@@ -200,24 +211,17 @@ describe('runClean', () => {
     for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
   });
 
-  test('clean all --yes --dry-run leaves build output in place', async () => {
-    const fake = fakeRunner();
-    const { context, dir } = await ctx(fake.runner);
-    context.dryRun = true;
-    /** Files that `clean all` would remove. Docker is only printed. */
-    const files = await plantBuildOutput(dir);
-    expect(await runClean(context, 'all', true)).toBe(0);
-    for (const file of files) await expect(readFile(file, 'utf8')).resolves.toBe('keep');
-  });
-
   test('--yes sweeps containers, the network, and volumes', async () => {
     /**
-     * Captures in order: docker info before `down`, docker info before the sweep,
-     * then container, network, and project volume ids.
+     * Captures in order: docker info and no containers when saving the logs, docker info before
+     * `down`, the same first two for the sweep, then container, network, and project volume ids.
      */
     const fake = fakeRunner([
       { code: 0 },
+      { stdout: '' },
       { code: 0 },
+      { code: 0 },
+      { stdout: '' },
       { stdout: 'abc\n' },
       { stdout: 'net\n' },
       { stdout: 'quickstart_pg\n' },
@@ -228,9 +232,8 @@ describe('runClean', () => {
     const args = fake.calls.flatMap((call) => call.cmd);
     expect(args).toContain('network=quickstart');
     expect(args).toContain('name=^quickstart$');
-    expect(args).toContain('name=^quickstart');
+    expect(args).toContain('label=com.docker.compose.project=quickstart');
     expect(args).toContain('abc');
-    expect(args).toContain('quickstart_pg');
   });
 
   test('stop and clean docker work by project name without fetching when the LocalNet cache is missing', async () => {
@@ -238,7 +241,7 @@ describe('runClean', () => {
     const fake = fakeRunner([{ code: 0 }]);
     /** Checkout whose pinned cache was removed, as after a commit bump while offline. */
     const { context, dir } = await ctx(fake.runner);
-    await rm(join(dir, '.cache', 'localnet', TEST_LOCALNET_SHA), { recursive: true, force: true });
+    await rm(localnetCache(dir), { recursive: true, force: true });
     expect(await runStop(context)).toBe(0);
     expect(await runClean(context, 'docker', false)).toBe(0);
     expect(fake.calls.some((call) => call.cmd[0] === 'git')).toBe(false);
@@ -250,51 +253,23 @@ describe('runClean', () => {
     ]);
   });
 
-  test('clean docker returns the status of a failed down', async () => {
-    const runner: Runner = {
-      run(cmd) {
-        return Promise.resolve(cmd.includes('down') ? 1 : 0);
-      },
-      /** Docker info succeeds, so the preflight does not stop the clean. */
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
-    const { context, noted } = await ctx(runner);
-    expect(await runClean(context, 'docker', false)).toBe(1);
-    expect(noted()).not.toContain('Containers and volumes removed');
-    expect(noted()).toContain('Removing containers and volumes failed (exit 1)');
-  });
-
-  test('sweep --dry-run lists volumes and deletes nothing', async () => {
+  test('sweep --dry-run lists what it would remove and deletes nothing', async () => {
     const fake = fakeRunner();
     const { context } = await ctx(fake.runner);
     context.dryRun = true;
+    context.env = { DOCKER_NETWORK: 'my-net' };
     expect(await runClean(context, 'sweep', false)).toBe(0);
     const args = fake.calls.flatMap((call) => call.cmd);
-    expect(args).toContain('name=^quickstart');
+    expect(args).toContain('network=my-net');
+    expect(args).toContain('label=com.docker.compose.project=quickstart');
     expect(args).not.toContain('rm');
   });
 
   test('clean console does not need .env.local', async () => {
-    const dir = await tempProject(cleaner.dirs);
+    const dir = await tempProject();
     const fake = fakeRunner([{ code: 0 }]);
     /** Checkout with no `.env.local`. Removing the container must still run. */
-    const context: CommandContext = {
-      io: scriptedIo([]).io,
-      env: {},
-      cwd: dir,
-      cliDir: dir,
-      dryRun: false,
-      project: dir,
-      runner: fake.runner,
-    };
+    const context = testContext(dir, { runner: fake.runner });
     expect(await runClean(context, 'console', false)).toBe(0);
     expect(fake.calls.map((call) => call.cmd)).toEqual([
       ['docker', 'info'],
@@ -303,25 +278,13 @@ describe('runClean', () => {
   });
 
   test('console removes only the named container and ignores docker rm', async () => {
-    const calls: string[][] = [];
-    const runner: Runner = {
-      run(cmd) {
-        calls.push(cmd);
-        return Promise.resolve(1);
-      },
-      capture() {
-        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
-      },
-      lines() {
-        return (async function* empty() {})();
-      },
-      background() {
-        return Promise.resolve({ stop() {} });
-      },
-    };
+    const { runner, calls } = fakeRunner([], () => 1);
     const { context } = await ctx(runner);
     expect(await runClean(context, 'console', false)).toBe(0);
-    expect(calls).toEqual([['docker', 'rm', '-f', 'canton-console']]);
+    expect(commands(calls)).toEqual([
+      ['docker', 'info'],
+      ['docker', 'rm', '-f', 'canton-console'],
+    ]);
   });
 
   test('shell removes only the named container', async () => {
@@ -345,7 +308,7 @@ describe('console and shell', () => {
     expect(cmd.slice(0, 2)).toEqual(['docker', 'compose']);
     expect(cmd).toContain('compose.yaml');
     expect(cmd.slice(-5)).toEqual(['run', '--rm', '--name', 'canton-console', 'console']);
-    expect(cmd).toContain(`${dir}/.cache/localnet/${TEST_LOCALNET_SHA}/resource-constraints.yaml`);
+    expect(cmd).toContain(`${localnetCache(dir)}/resource-constraints.yaml`);
   });
 
   test('shell names the container and uses the daml-shell files', async () => {

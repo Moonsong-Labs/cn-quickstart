@@ -1,2 +1,0 @@
-#REPO,COMMIT_SHA,SOURCE_PATH,DEST_PATH
-https://github.com/canton-network/splice.git,ee9fc67451d55fef0eb2672d2b95ae1e0cd9f001,cluster/compose/localnet,.cache

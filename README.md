@@ -1,7 +1,6 @@
 # Canton Network application quickstart
 
-**Note**: On July 2, 2025, the quickstart underwent an architectural change and no longer connects to DevNet.
-This update may require a `make clean-all` to remove old data and then a `make build`.
+Quickstart runs on LocalNet. The [DevNet deployment guide](sdk/docs/sharable/sdk/quickstart/operate/deploy-quickstart-to-devnet.rst) describes how to connect the separate DevNet module to an existing validator.
 
 This project provides scaffolding to develop a Canton Network (CN) application for the Global Synchronizer.
 We intend that you clone the repository and incrementally update the solution to match your business operations.
@@ -38,9 +37,9 @@ This project is rapidly enhanced, so please check back often for updates.
 
 ## Setup
 
-Install these tools on the host before the first build. You also need `make`. CI installs the same Node.js and pnpm versions and dpm, and `make build` runs `dpm` on the host. The supported setup is this host install. Leave the Nix flake unused, and do not run `direnv allow`.
+Install these tools on the host before the first build. CI installs the same Node.js and pnpm versions and dpm. The `pnpm qs build` command runs `dpm` on the host and builds the backend image.
 
-The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix install. The toolchain for this repository is the host install below.
+The published [Quickstart installation guide](https://docs.canton.network/appdev/quickstart/prerequisites) documents a Nix and direnv install. This repository no longer ships a Nix flake, so use the host install below.
 
 ### Docker
 
@@ -62,13 +61,13 @@ The Corepack in Node.js 24.0 to 24.11 installs the pinned pnpm with the wrong en
 
 `qs doctor` warns when `node` or `pnpm` is missing from `PATH` or fails, or when a version differs from its pin.
 
-### JDK 21
+### JDK 21 for host Daml tooling (optional)
 
-Only the Daml tests (`make test`) need Java, because `dpm test` runs Daml Script on it. To run them, install a JDK 21 and put `java` on `PATH`. Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>. `qs doctor` warns when Java is missing.
+Only the Daml tests (`pnpm qs test daml`) need Java, because `dpm test` runs Daml Script on it. To run them, install a JDK 21 and put `java` on `PATH`. Eclipse Temurin 21 builds are listed at <https://adoptium.net/temurin/releases/?version=21>. `qs doctor` warns when Java is missing.
 
 ### dpm
 
-The installer installs Daml SDK 3.7.6 through dpm. Put the `dpm` binary on `PATH`. 3.7.6 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI runs the same installer below and checks the SDK tarball checksum. `make build` runs `dpm build --all`.
+The installer installs Daml SDK 3.7.6 through dpm. Put the `dpm` binary on `PATH`. 3.7.6 is the SDK version CI installs (`.github/actions/setup/install-dpm/install-dpm.sh`) and the `sdk-version` in `quickstart/daml/licensing/daml.yaml`. CI runs the same installer below and checks the SDK tarball checksum. `pnpm qs build` runs `dpm build --all`.
 
 ```bash
 curl -fsSL https://get.digitalasset.com/install/install.sh | sh -s 3.7.6
@@ -84,13 +83,14 @@ That prints `3.7.6`. `dpm --version` prints the dpm CLI version, a different num
 
 ### Check the install
 
-From `quickstart/`, with `node` and `pnpm` already on `PATH`:
+From the repository root, with `node` and `pnpm` already on `PATH`:
 
 ```bash
-make check-docker
+pnpm install --frozen-lockfile
+pnpm qs doctor
 ```
 
-That target installs the workspace with pnpm, then runs `qs doctor` through `node` (`quickstart/Makefile`). Without `node` and `pnpm` on `PATH`, `make` stops before doctor starts. When doctor runs, a Docker or Compose failure exits non-zero. A missing dpm or JDK is a warning. `make build` needs dpm, and `make test` also needs the JDK.
+`qs` is the Quickstart command line in `quickstart/cli`. It needs the workspace packages, and `pnpm qs` installs them first when they are missing or out of date. A Docker or Compose failure in doctor exits non-zero. A missing dpm or JDK is a warning. `pnpm qs build` needs dpm, and `pnpm qs test daml` also needs the JDK.
 
 ## Quickstart
 
@@ -98,36 +98,35 @@ To start the application, from the repository root, with the tools above on `PAT
 
 ```bash
 # Host tools from the Setup section must already be on PATH.
-# Do not run direnv allow. That enters the unsupported Nix shell.
-# The CLI imports these workspace packages. Install them before entering quickstart.
+# The CLI imports these workspace packages.
 $ pnpm install --frozen-lockfile
-$ cd quickstart
 
 # Setup your quickstart environment
-$ make setup
+$ pnpm qs setup
 
 # Build the application
-$ make build
+$ pnpm qs build
 
 # Start the application and Canton services
-$ make start
+$ pnpm qs start
 
 # In a separate shell - run a Canton Console for the App Provider
-$ make canton-console
+$ pnpm qs console
 
 # In a separate shell - run Daml Shell
-$ make shell
+$ pnpm qs shell
 ```
 
-An assistant helps set up deployment when running `make start` for the first time. 
+`pnpm qs` works from the repository root and from `quickstart/`. Inside a workspace package with its own `package.json`, such as `quickstart/frontend`, use `pnpm -w qs` instead.
+An assistant helps set up deployment when running `pnpm qs start` for the first time. 
 You can choose to run the application in standard mode or test mode and with or without OAUTH2. 
-You may change this later by running `make setup`.
+You may change this later by running `pnpm qs setup`.
 
 ### Buy a license
 
 Open [http://app-provider.localhost:3000](http://app-provider.localhost:3000). The page sells one license offer and has no login: you connect a wallet, and you approve each payment there.
 
-You need a wallet that implements [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) and uses the App User's node at `http://localhost:2975`. LocalNet does not include one. The Splice wallet UI at `wallet.localhost` does not implement CIP-0103, but you can use it to add test coins to the App User. `make integration-test` buys and renews a license with a test wallet.
+You need a wallet that implements [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) and uses the App User's node at `http://localhost:2975`. LocalNet does not include one. The Splice wallet UI at `wallet.localhost` does not implement CIP-0103, but you can use it to add test coins to the App User. `pnpm qs test integration` buys and renews a license with a test wallet.
 
 Four parts make the sale work:
 
@@ -147,33 +146,33 @@ The Canton Network pays apps in Canton Coin for the traffic they bring. Quicksta
 ## LocalNet only
 
 If you only need a running network, for example to deploy and test your own Daml code, start LocalNet without the Quickstart application.
-This needs Docker, `git`, and [Node.js and pnpm](#setup): no `make setup`, no `make build`, and no JDK or dpm.
-The make targets call `qs localnet start|stop|clean|status`, so they read `LOCALNET_DIR` and `MODULES_DIR` from the shell, `.env` and `.env.local` like every other `qs` command.
+This needs Docker, `git`, and [Node.js and pnpm](#setup): no `pnpm qs setup`, no `pnpm qs build`, and no JDK or dpm.
+`qs localnet start|stop|clean|status` reads `LOCALNET_DIR` and `MODULES_DIR` from the shell, `.env` and `.env.local` like every other `qs` command.
 Compose settings such as `COMPOSE_PROJECT_NAME`, `HOST_BIND_IP` and `DB_PORT` come only from the shell, because this stack does not load `.env` or `.env.local`.
-`start-localnet` fetches the pinned Splice LocalNet tree from `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
-The other targets never fetch, so you can stop or clean LocalNet offline.
+`qs localnet start` fetches the Splice LocalNet tree at the tag `SPLICE_VERSION` into `quickstart/.cache/splice-<version>/localnet/` on first use; offline users can set `LOCALNET_DIR` to an existing copy.
+The other actions never fetch, so you can stop or clean LocalNet offline.
 
 ```bash
-$ cd quickstart
+$ pnpm install --frozen-lockfile
 
 # Start the super validator with the synchronizer, plus the App Provider and App User validators
-$ make start-localnet
+$ pnpm qs localnet start
 
 # Show container status
-$ make status-localnet
+$ pnpm qs localnet status
 
 # Stop LocalNet and keep its data, or stop it and remove its data
-$ make stop-localnet
-$ make clean-localnet
+$ pnpm qs localnet stop
+$ pnpm qs localnet clean
 ```
 
 Each validator's JSON Ledger API is at `http://localhost:<prefix>975`: `2975` for the App User, `3975` for the App Provider and `4975` for the Super Validator.
 Requests need a JWT signed with HS256 and the secret `unsafe`, with audience `https://canton.network.global` and subject `ledger-api-user`.
 See [LocalNet](https://docs.canton.network/sdks-tools/development-tools/localnet) for health checks, a token example, and how to change ports that are already in use, for example `DB_PORT` if PostgreSQL already runs on port 5432.
 
-Don't run `make start-localnet` and `make start` at the same time: both use the same ports.
+Don't run `pnpm qs localnet start` and `pnpm qs start` at the same time: both use the same ports.
 
-LocalNet's Postgres data directory is `/var/lib/postgresql` (Postgres 18). A volume created by an older LocalNet will not start; run `make clean-localnet` before starting again.
+LocalNet's Postgres data directory is `/var/lib/postgresql` (Postgres 18). A volume created by an older LocalNet will not start; run `pnpm qs localnet clean` before starting again.
 
 ## Versions
 
@@ -181,9 +180,9 @@ This project builds and runs with these versions:
 
 | Component | Version | Pinned in |
 |---|---|---|
-| Splice (the LocalNet images and files) | `0.10.6` | `SPLICE_VERSION` in `quickstart/.env` and the matching commit in `quickstart/links.csv` |
-| Daml SDK | `3.7.6` | `sdk-version` in each `daml.yaml`, `nix/dpm.nix` and `.github/actions/setup/install-dpm/install-dpm.sh` |
-| PQS | `3.7.5` | `PQS_VERSION` in `quickstart/.env` and `quickstart/docker/modules/devnet/compose.env` |
+| Splice (the LocalNet images and files) | `0.11.0` | `SPLICE_VERSION` in `quickstart/.env` |
+| Daml SDK | `3.7.6` | `sdk-version` in each `daml.yaml` and `.github/actions/setup/install-dpm/install-dpm.sh` |
+| PQS | `3.8.0` | `PQS_VERSION` in `quickstart/.env` and `quickstart/docker/modules/devnet/compose.env` |
 | daml-shell | `3.7.1` | `SHELL_VERSION` in `quickstart/docker/modules/daml-shell/compose.env` |
 
 These follow DevNet.
@@ -195,26 +194,25 @@ Before you deploy to a shared network, check the [Version Compatibility Dashboar
 If a container fails to start, there are a few things to try:
 
 - Ensure Docker Compose is configured to allocate enough memory. The recommended minimum total memory is 8 GB.
-- Start fresh with `make clean-all` and then manually delete all Docker images and volumes.
+- Start fresh with `pnpm qs clean all` and then manually delete all Docker images and volumes.
 
-If you need assistance, please follow these directions to gather the log information needed for debugging:
-1. `make setup`             # optional
-2. `make clean-all`         # remove data from prior runs
-3. `make capture-logs`      # this needs to be done in a separate terminal because it will block and keep running.  Use `<ctrl-c>` to stop
-4. `make start`             # start the system with logging enabled
-5. `tar -czvf <your file name with .tar.gz>` logs  # gather the content of the `logs` directory into a file
+If you need assistance, please follow these directions from the repository root to gather the log information needed for debugging:
+1. `pnpm qs setup`              # optional
+2. `pnpm qs clean all`          # remove data from prior runs
+3. `pnpm qs start`              # start the system, then reproduce the problem
+4. `pnpm qs logs --capture`     # copy the logs of every container to `quickstart/logs`
+5. `tar -czvf <your file name with .tar.gz> quickstart/logs`  # gather the content of the `quickstart/logs` directory into a file
 
 
-## Available make targets
+## Available commands
 
-Run `make help` to see a list of all available targets.
-Read the [FAQ Make target reference](https://docs.canton.network/appdev/quickstart/project-structure#make) for a detailed list of make targets and their descriptions.
+Run `pnpm qs --help` to list every command, and `pnpm qs <command> --help` for its arguments and options.
 
 ## Topology
 
 Quickstart is built on top of https://github.com/hyperledger-labs/splice/tree/main/cluster/compose/localnet. Check the [LocalNet documentation](https://docs.canton.network/sdks-tools/development-tools/localnet) for more information about Splice LocalNet.
 
-This diagram summarizes the relationship of services that are started as part of `make start`. The `canton` and `splice` services are configured to serve multiple logically separate components (each component represented with a box in the diagram) from a single container to reduce resource consumption. Similarly the `postgres` service contains multiple databases required by Quickstart services. One `nginx` service is used as proxy for all Quickstart services that needs one except for `keycloak` that has its own `nginx-keycloak` as it needs to be ready before other services start. The focus of `Canton Network Quickstart` is to provide a development environment for App Providers.
+This diagram summarizes the relationship of services that are started as part of `pnpm qs start`. The `canton` and `splice` services are configured to serve multiple logically separate components (each component represented with a box in the diagram) from a single container to reduce resource consumption. Similarly the `postgres` service contains multiple databases required by Quickstart services. One `nginx` service is used as proxy for all Quickstart services that needs one except for `keycloak` that has its own `nginx-keycloak` as it needs to be ready before other services start. The focus of `Canton Network Quickstart` is to provide a development environment for App Providers.
 
 ![QS Topology](sdk/docs/images/qs-topology.drawio.png)
 
@@ -222,7 +220,7 @@ For more information and detailed diagrams, please refer to the [Topology](sdk/d
 
 ## Accessing frontends
 
-After starting the application with `make start` you can access the following UIs:
+After starting the application with `pnpm qs start` you can access the following UIs:
 
 ### Application UIs
 
@@ -246,7 +244,7 @@ After starting the application with `make start` you can access the following UI
   - **URL**: [http://wallet.localhost:3000](http://wallet.localhost:3000)
   - **Description**: Interface for managing user wallets.
 
-### Super Validator UIs (if LocalNet enabled via `make setup`)
+### Super Validator UIs (if LocalNet enabled via `pnpm qs setup`)
 
 - **Super Validator web UI**
   - **URL**: [http://sv.localhost:4000](http://sv.localhost:4000)
@@ -276,7 +274,7 @@ Before exploring advanced topics, we recommend familiarizing yourself with the c
 If you have already explored the Quickstart web UI and would now like to understand how the Quickstart Docker Compose configuration is orchestrated, execute the following command to inspect the resolved configuration for the backend service:
 
 ```bash
-make compose-config | tail -n +2 | yq eval '.services.backend-service'
+pnpm qs compose config | yq eval '.services.backend-service'
 ```
 
 This command outputs a configuration similar to the example below:
@@ -302,6 +300,8 @@ healthcheck:
   # ...
 image: quickstart-backend:local
 init: true
+labels:
+  quickstart.backend: offer
 networks:
   default: null
 ports:
@@ -432,10 +432,10 @@ Quickstart uses a port suffix scheme for participant/validator services:
 # Docker Compose-based development for LocalNet
 Quickstart leverages Docker Compose for modular development. 
 Instead of relying on a single extensive docker-compose.yaml file, this approach orchestrates multiple compose files and corresponding environment files for each Quickstart module. 
-Splice LocalNet is fetched from the commit pinned in `quickstart/links.csv` into the git-ignored cache `quickstart/.cache/localnet/<sha>/`, with QuickStart-specific overrides layered from `docker/modules/localnet-overrides/`.
-In the `Makefile`, Docker Compose commands are dynamically assembled from Splice LocalNet, Quickstart modules, and Quickstart-specific compose and environment files, arranged in an order that respects the interdependencies of the various components.
+Splice LocalNet is fetched at the tag `SPLICE_VERSION` into the git-ignored cache `quickstart/.cache/splice-<version>/localnet/`, with QuickStart-specific overrides layered from `docker/modules/localnet-overrides/`.
+`qs` assembles the Docker Compose commands from Splice LocalNet, Quickstart modules, and Quickstart-specific compose and environment files, arranged in an order that respects the interdependencies of the various components.
 
-Some modules (e.g., Keycloak) are optional and can be toggled on or off based on your selections made during `make setup`. 
+Some modules (e.g., Keycloak) are optional and can be toggled on or off based on your selections made during `pnpm qs setup`. 
 When the Docker Compose command is executed, it merges all specified Compose YAML files in the order they appear on the command line. 
 Likewise, the environment is built by applying each environment file in sequence; if the same variable is defined in multiple files, the value from the later file will overwrite the previous ones.
 
@@ -474,7 +474,7 @@ This approach enhances security and clearly separates services in line with ente
 The Quickstart repository includes modular components that can be reused in developer projects outside of Quickstart. 
 These modules are located in the `docker/modules` directory by default, however, they can be sourced from any directory by setting the `MODULES_DIR` environment variable accordingly.
 
-Splice LocalNet is a special module fetched on demand from the [Splice repository](https://github.com/canton-network/splice/tree/main/cluster/compose/localnet) at the commit pinned in `quickstart/links.csv` into `quickstart/.cache/localnet/<sha>/`. QuickStart-specific customizations belong in `docker/modules/localnet-overrides/` (`compose.yaml`, `localnet.env`, and optional `patches/*.patch`). When `MODULES_DIR` is set, both `qs` and the `make *-localnet` targets read them from `$MODULES_DIR/localnet-overrides/` instead. You can also point `LOCALNET_DIR` at an existing local copy.
+Splice LocalNet is a special module fetched on demand from the [Splice repository](https://github.com/canton-network/splice/tree/main/cluster/compose/localnet) at the tag `SPLICE_VERSION` into `quickstart/.cache/splice-<version>/localnet/`. QuickStart-specific customizations belong in `docker/modules/localnet-overrides/` (`compose.yaml`, `localnet.env`, and optional `patches/*.patch`). When `MODULES_DIR` is set, `qs` reads them from `$MODULES_DIR/localnet-overrides/` instead. You can also point `LOCALNET_DIR` at an existing local copy.
 
 Each module provides specific functionality and may depend on other modules. The currently supported modules are:
 
@@ -527,19 +527,19 @@ In this context, `share_file` is a utility function that writes the provided con
 #### Restart frontend
 Run:
 ```bash
-make restart-frontend
+pnpm qs restart frontend
 ```
-This target restarts the frontend and handles any required rebuilds.
+This command restarts the frontend and handles any required rebuilds.
 
 #### Vite development
 Use Vite's hot-module reloading for fast UI iteration:
 
 ```bash
-make start-vite-dev
+pnpm qs dev frontend --start
 ```
 or, if Quickstart is already running:
 ```bash
-make vite-dev
+pnpm qs dev frontend
 ```
 Open the app at: http://app-provider.localhost:5173
 
@@ -568,15 +568,28 @@ This launches Chrome against the Vite server and maps breakpoints to your source
 #### Restart backend
 Run:
 ```bash
-make restart-backend
+pnpm qs restart backend
 ```
-This target rebuilds the backend image and recreates the container.
+This command rebuilds the backend image and recreates the container.
 
 ### Viewing logs
-For interactive local log inspection we recommend lnav (https://lnav.org/). Install the Canton log format and use it to view ``*.clog`` files. Example Canton lnav format definition:
-https://github.com/hyperledger-labs/splice/blob/main/canton/canton-json.lnav.json
+Install [lnav](https://lnav.org/downloads) 0.13.0 or later, then run:
+```bash
+pnpm qs logs --open
+```
+This shows the logs of every container as one timeline, and follows them until you press `q`. It starts with `INFO` and above, without the lines that Canton and Splice repeat every few seconds. In lnav, type:
 
-Open the logs directory with lnav to filter and analyze logs efficiently.
+| Command | Shows |
+| --- | --- |
+| `:set-min-log-level debug` | Everything, including `DEBUG`. |
+| `\|qs-trace <trace-id>` | One trace across every service. |
+| `;SELECT * FROM qs_requests` | The HTTP requests that the backend answered, with their trace IDs. |
+| `;SELECT * FROM qs_errors` | Every warning and error, with its trace ID. |
+| `\|qs-view` | The view that you started with. |
+
+`pnpm qs logs --capture` copies the same logs to `quickstart/logs` without opening them. `qs start` does this too, and so do `qs stop` and `qs clean` before they delete the containers. You can then read the logs of a stack that no longer exists.
+
+Docker keeps the last 200 MB of the Canton logs, about 25 minutes, and as much of the Splice logs. See [`quickstart/config/lnav`](quickstart/config/lnav/README.md) for the lnav setup.
 
 
 

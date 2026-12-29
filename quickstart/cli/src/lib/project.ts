@@ -1,24 +1,23 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CommandContext } from './context.ts';
 import { expandEnvValue, parseDotEnv } from './env.ts';
-import { isMissing } from './fs.ts';
+import { readOptional } from './fs.ts';
 import { localnetCacheDir } from './localnet.ts';
 import { resolveProjectRoot } from './paths.ts';
 
 /**
  * Values that change the Compose files, profiles, and a few commands.
- * A decision flag is true only for the same literal the Makefile compares.
+ * A decision flag is true only for its exact literal, such as `on` or `true`.
  */
 export type Settings = {
   /** Overrides the local Compose env file for isolated runs. Defaults to .env.local. */
   localEnvFile?: string;
   /** `oauth2` adds Keycloak. Any other value, including unset, leaves it out. */
   authMode: 'oauth2' | 'shared-secret' | undefined;
-  /** Party hint from the files or the environment. Empty when setup has not been run. */
+  /** Party hint from the files or the environment. Undefined when setup has not been run. */
   partyHint: string | undefined;
   testMode: 'on' | 'off' | undefined;
   /** True unless the resolved value is present and is not the string `true`. The default is on. */
@@ -33,7 +32,7 @@ export type Settings = {
   dockerNetwork: string;
   /** Absolute `docker/modules` directory, or `MODULES_DIR` when that is set. */
   modulesDir: string;
-  /** Absolute LocalNet directory: explicit `LOCALNET_DIR`, or the pinned cache directory from `links.csv`. */
+  /** Absolute LocalNet directory: explicit `LOCALNET_DIR`, or the cache folder of `SPLICE_VERSION`. */
   localnetDir: string;
   /** True when `LOCALNET_DIR` was explicitly set in the environment or env files rather than defaulted. */
   localnetDirExplicit?: boolean;
@@ -47,7 +46,7 @@ export type Settings = {
    * Compose project for `qs localnet`: a non-empty `COMPOSE_PROJECT_NAME` from the environment,
    * otherwise `localnet`. `.env` and `.env.local` are ignored, as this stack does not pass them
    * to Compose; a name meant for the app stack would otherwise share its volumes.
-   * Fixed so it does not follow the cache folder, whose name is the pinned commit.
+   * Fixed, so it does not depend on the folder of the LocalNet files.
    */
   localnetProject: string;
   /** Extra Compose files from `QS_EXTRA_COMPOSE_FILES`, in listed order. */
@@ -69,30 +68,6 @@ export type Project = {
   settings: Settings;
 };
 
-/** Where `loadProject` looks, and which environment supplies the fallback values. */
-export type ProjectInput = {
-  /** Working directory for a relative `--project` and for the upward search. */
-  cwd: string;
-  /** CLI source directory, searched when `cwd` is not inside a checkout. */
-  cliDir: string;
-  /** Process environment. A non-empty value beats the files, and the files beat defaults. */
-  env: Record<string, string | undefined>;
-  /** `--project`, when passed. */
-  project?: string;
-};
-
-/**
- * Read a text file. A missing file is null. Any other error is rethrown.
- */
-function readOptional(path: string): string | null {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-
 /**
  * First non-empty value. An empty string does not count, so a blank assignment
  * falls through to the next candidate, and the caller supplies the default.
@@ -106,8 +81,8 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
 
 /**
  * Value of `key` from the environment, then the files.
- * A non-empty environment value wins, so `make start KEY=value` and
- * `KEY=value qs start` override `.env` and `.env.local`. An empty environment
+ * A non-empty environment value wins, so `KEY=value qs start` overrides
+ * `.env` and `.env.local`. An empty environment
  * value does not count and falls through to the file.
  */
 function fromEnvThenFiles(
@@ -176,23 +151,8 @@ export function readProject(
     if (name === 'LOCALNET_DIR') return defaultLocalnet();
     return '';
   };
-  /**
-   * Default `LOCALNET_DIR` when neither the environment nor the env files set it.
-   * Uses the commit-keyed cache path from `links.csv`, falling back to `<modules>/localnet`
-   * when `links.csv` is absent or has no `localnet` row.
-   */
-  const defaultLocalnet = (): string =>
-    localnetCacheDir(dir) ?? join(resolvedModules(), 'localnet');
-  /**
-   * `MODULES_DIR` for the fallback `LOCALNET_DIR` default.
-   * A set value is expanded. An unset value uses the checkout default without
-   * looking `MODULES_DIR` up again, so a reference from that default cannot cycle.
-   */
-  const resolvedModules = (): string => {
-    const raw = fromEnvThenFiles(fileEnv, env, 'MODULES_DIR');
-    if (raw !== undefined && raw.length > 0) return lookup('MODULES_DIR');
-    return defaultModules;
-  };
+  /** Default `LOCALNET_DIR` when neither the environment nor the env files set it. */
+  const defaultLocalnet = (): string => localnetCacheDir(dir, lookup('SPLICE_VERSION'));
   /**
    * Environment value when it is non-empty, otherwise the file value.
    * References inside the chosen value are expanded. An unset key stays unset
@@ -209,7 +169,6 @@ export function readProject(
   const localnetDir = resolve(dir, explicitLocalnet ?? defaultLocalnet());
   const authRaw = pick('AUTH_MODE');
   const testRaw = pick('TEST_MODE');
-  /** Unset means on, matching `RESOURCE_CONSTRAINTS_ENABLED ?= true`. */
   const constraintsRaw = pick('RESOURCE_CONSTRAINTS_ENABLED');
   const composeProjectName = firstNonEmpty(pick('COMPOSE_PROJECT_NAME'));
 
@@ -240,37 +199,23 @@ export function readProject(
 }
 
 /**
- * Resolve the checkout and read it. Throws when `SPLICE_VERSION` is missing,
- * because an empty `IMAGE_TAG` would make Compose pull `:latest`.
- */
-export function loadProject(input: ProjectInput): Project {
-  const dir = resolveProjectRoot(input.cwd, input.cliDir, input.project);
-  const project = readProject(dir, input.env);
-  if (project.settings.splice.length === 0) {
-    throw new Error('SPLICE_VERSION is not set in .env.');
-  }
-  return project;
-}
-
-/**
  * Throw when `.env.local` is missing.
  * Compose is always given that env file, and Docker fails less clearly when it is absent.
  */
 export function requireEnvLocal(project: Project): void {
-  if (!project.hasEnvLocal) throw new Error('Run qs setup first.');
+  if (!project.hasEnvLocal) throw new Error('Run pnpm qs setup first.');
 }
 
 /**
- * Load the checkout for this command.
- * Throws when the directory cannot be found or `SPLICE_VERSION` is missing.
+ * Load the checkout for this command. Throws when the directory cannot be found, or when
+ * `SPLICE_VERSION` is missing, because an empty `IMAGE_TAG` would make Compose pull `:latest`.
  */
 export function projectFromContext(ctx: CommandContext): Project {
-  return loadProject({
-    cwd: ctx.cwd,
-    cliDir: ctx.cliDir,
-    env: ctx.env,
-    ...(ctx.project !== undefined ? { project: ctx.project } : {}),
-  });
+  const project = readProject(resolveProjectRoot(ctx.cwd, ctx.cliDir, ctx.project), ctx.env);
+  if (project.settings.splice.length === 0) {
+    throw new Error('SPLICE_VERSION is not set in .env.');
+  }
+  return project;
 }
 
 /**

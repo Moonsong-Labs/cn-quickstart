@@ -8,6 +8,9 @@ services:
       context: ..
       dockerfile: quickstart/backend-ts/Dockerfile
     container_name: backend-service
+    labels:
+      # `qs start` refuses to reuse a backend container with another value.
+      - "quickstart.backend=offer"
     init: true
     environment:
       PORT: ${BACKEND_PORT}

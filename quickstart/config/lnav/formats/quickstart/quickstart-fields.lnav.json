@@ -1,0 +1,13 @@
+{
+    "$schema": "https://lnav.org/schemas/format-v1.schema.json",
+    "canton_logstash_json": {
+        "value": {
+            "method": { "kind": "string", "identifier": true, "hidden": true, "description": "HTTP method" },
+            "path": { "kind": "string", "hidden": true, "description": "HTTP path without the query string" },
+            "status": { "kind": "integer", "foreign-key": true, "hidden": true, "description": "HTTP status" },
+            "durationMs": { "kind": "integer", "hidden": true, "description": "Duration in milliseconds" },
+            "trace_id": { "kind": "string", "identifier": true, "hidden": true, "description": "PQS's own trace, which is not the ledger's trace" },
+            "application": { "kind": "string", "identifier": true, "hidden": true, "description": "Always pqs" }
+        }
+    }
+}

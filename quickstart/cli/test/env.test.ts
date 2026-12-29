@@ -38,12 +38,6 @@ describe('expandEnvValue', () => {
 });
 
 describe('upsertEnvFile', () => {
-  test('appends keys to an empty file without a trailing newline', () => {
-    expect(upsertEnvFile('', entries)).toBe(
-      'AUTH_MODE=oauth2\nPARTY_HINT=quickstart-alice-1\nTEST_MODE=off',
-    );
-  });
-
   test('replaces every matching line and keeps comments and other keys', () => {
     const existing = '# comment\nOTHER=1\nAUTH_MODE=shared-secret\n# AUTH_MODE=nope\n';
     expect(upsertEnvFile(existing, entries)).toBe(
@@ -54,19 +48,20 @@ describe('upsertEnvFile', () => {
         '# AUTH_MODE=nope',
         'PARTY_HINT=quickstart-alice-1',
         'TEST_MODE=off',
+        '',
       ].join('\n'),
     );
   });
 
   test('replaces duplicate keys in place', () => {
     expect(upsertEnvFile('AUTH_MODE=a\nAUTH_MODE=b', [['AUTH_MODE', 'oauth2']])).toBe(
-      'AUTH_MODE=oauth2\nAUTH_MODE=oauth2',
+      'AUTH_MODE=oauth2\nAUTH_MODE=oauth2\n',
     );
   });
 
-  test('accepts CRLF input', () => {
+  test('keeps CRLF', () => {
     expect(upsertEnvFile('OTHER=1\r\n', [['AUTH_MODE', 'oauth2']])).toBe(
-      'OTHER=1\nAUTH_MODE=oauth2',
+      'OTHER=1\r\nAUTH_MODE=oauth2\r\n',
     );
   });
 });

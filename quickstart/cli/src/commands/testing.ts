@@ -6,14 +6,14 @@ import type { Command } from 'commander';
 import type { CommandContext } from '../lib/context.ts';
 import { ensureDocker } from '../lib/docker.ts';
 import { dpmBuild, dpmTest } from '../lib/dpm.ts';
-import { definedEnv, loggedRun } from '../lib/exec.ts';
+import { loggedRun } from '../lib/exec.ts';
 import { projectFromContext } from '../lib/project.ts';
 import type { CommandDeps } from '../lib/register.ts';
 import { step } from '../lib/step.ts';
 
 /** Message when test mode is explicitly off. An unset value does not trip this check. */
 const TEST_MODE_OFF =
-  'To run the integration tests Quickstart must be started in test mode. Please run "qs setup" and enable TEST_MODE when prompted';
+  'To run the integration tests Quickstart must be started in test mode. Please run "pnpm qs setup" and enable TEST_MODE when prompted';
 
 /** Message when the checkout is using shared-secret auth. Playwright only drives OAuth2. */
 const SHARED_SECRET = 'Integration tests supported only for AUTH_MODE=oauth2.';
@@ -32,7 +32,7 @@ export async function runDamlTest(ctx: CommandContext): Promise<number> {
 
 /**
  * Run the Playwright suite in `integration-test/`.
- * Refuses `TEST_MODE=off` and `AUTH_MODE=shared-secret` with the Makefile's messages.
+ * Refuses `TEST_MODE=off` and `AUTH_MODE=shared-secret` with a message that names the setting.
  * `args` are passed to `playwright test`. `install` downloads Chromium after the frozen
  * workspace install, without system libraries, so it matches the locked Playwright.
  */
@@ -47,14 +47,10 @@ export async function runIntegration(
   /** Daemon check. The suite talks to the running stack. */
   const docker = await ensureDocker(ctx);
   if (docker !== 0) return docker;
-  await loggedRun(ctx.io, ctx.runner, ['docker', 'rm', '-f', 'environment-init'], {
-    cwd: project.dir,
-    env: definedEnv(ctx.env),
-  });
   /** Workspace install. Playwright is a dependency of `integration-test`. */
   const installed = await loggedRun(ctx.io, ctx.runner, ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: project.dir,
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
   if (installed !== 0) return installed;
   if (install) {
@@ -64,7 +60,7 @@ export async function runIntegration(
   }
   return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'test', ...args], {
     cwd: join(project.dir, 'integration-test'),
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 
@@ -86,22 +82,20 @@ export async function runBrowsers(ctx: CommandContext, withDeps: boolean): Promi
   ];
   return loggedRun(ctx.io, ctx.runner, args, {
     cwd: join(project.dir, 'integration-test'),
-    env: definedEnv(ctx.env),
+    env: ctx.env,
   });
 }
 
 /**
- * Serve the last Playwright HTML report on port 9323.
+ * Serve the last Playwright HTML report on localhost.
  * The report is the one `integration-test` wrote. A missing report is Playwright's own error.
  */
 export async function runReport(ctx: CommandContext): Promise<number> {
   const project = projectFromContext(ctx);
-  return loggedRun(
-    ctx.io,
-    ctx.runner,
-    ['pnpm', 'exec', 'playwright', 'show-report', '--port=9323', '--host=0.0.0.0'],
-    { cwd: join(project.dir, 'integration-test'), env: definedEnv(ctx.env) },
-  );
+  return loggedRun(ctx.io, ctx.runner, ['pnpm', 'exec', 'playwright', 'show-report'], {
+    cwd: join(project.dir, 'integration-test'),
+    env: ctx.env,
+  });
 }
 
 /**
@@ -125,7 +119,6 @@ export function registerTest(program: Command, deps: CommandDeps): void {
   deps
     .addSharedOptions(tests.command('integration'))
     .description('Run the Playwright suite')
-    .enablePositionalOptions()
     .passThroughOptions()
     .option('--install', 'Install Chromium before the suite')
     .argument('[args...]', 'Arguments after -- are passed to playwright test')

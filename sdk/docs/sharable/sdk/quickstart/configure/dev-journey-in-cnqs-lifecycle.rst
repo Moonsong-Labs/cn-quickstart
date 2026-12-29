@@ -42,54 +42,47 @@ Understanding these tools helps you determine which components to keep, modify, 
 
 **Build system**
 
-The build system integrates Daml smart contract with the Java and TypeScript applications. 
-Running ``./gradlew`` build generates code from the Daml model, packages contracts into DAR files, and prepares deployment.
+The build system integrates Daml smart contracts with the TypeScript application.
+``pnpm qs build`` builds the application and generates TypeScript bindings from
+the Daml packages. Daml package configuration lives under ``quickstart/daml/``,
+and backend build scripts are in ``quickstart/backend-ts/package.json``.
 
-To understand the project structure, dependencies, and root project configuration, examine ``quickstart/build.gradle.kts``.
-For Daml-specific build configurations, review ``quickstart/daml/build.gradle.kts``.
+The backend image generates its bindings during the Docker build.
+To inspect them on the host, install JDK 21 with ``java`` on ``PATH`` and run
+``pnpm run codegen:daml`` from ``quickstart/backend-ts/``. Check
+``quickstart/backend-ts/build/generated-daml-bindings/``. The ``qs`` CLI
+coordinates the build commands, which can be extended in
+``quickstart/cli/src/commands/``.
 
-To extend the build system for your application, create parallel project structures in ``quickstart/settings.gradle.kts``.
-These settings allow you to maintain your code alongside the original CN Quickstart components while leveraging the same build infrastructure.
+**qs command interface**
 
-Customize code generation by modifying the Gradle tasks in ``quickstart/buildSrc/src/main/kotlin/`` to target specific languages or adjust output formats.
-
-As your application evolves, you can fine-tune dependency management across language boundaries,
-configure artifact publishing for CI/CD pipelines, and integrate with the Canton ledger APIs.
-The build system serves as the foundation that connects your Daml models to client applications.
-
-When troubleshooting build issues, check the generated code in ``build/generated-daml-bindings/``
-to verify that your Daml models are correctly translated to your target languages.
-
-Understanding the build system can save extensive time in development efforts compared to creating custom build processes from scratch.
-
-**Makefile command interface**
-
-The ``Makefile`` provides standardized commands for common operations.
+The ``qs`` command-line interface provides standardized commands for common operations.
+Run ``pnpm install`` at the repository root once before the first ``pnpm qs`` command.
 
 +-------------------------+--------------------------------------------+
-| **Target**              | **Description**                            |
-+-------------------------+--------------------------------------------+
-| make setup              | Configure environment variables and        |
-|                         | dependencies                               |
+| **Command**             | **Description**                            |
 +=========================+============================================+
-| make build              | Build all components (Daml, backend,       |
+| pnpm qs setup           | Configure environment variables and        |
+|                         | dependencies                               |
++-------------------------+--------------------------------------------+
+| pnpm qs build           | Build all components (Daml, backend,       |
 |                         | frontend)                                  |
 +-------------------------+--------------------------------------------+
-| make start              | Start the application stack                |
+| pnpm qs start           | Start the application stack                |
 +-------------------------+--------------------------------------------+
 
-The full list of make targets is maintained in the :ref:`make-target-reference`.
-In terminal, see available targets by running ``make help`` from the ``quickstart`` directory.
+The full list of commands is maintained in the :ref:`qs-command-reference`.
+In terminal, see available commands by running ``pnpm qs --help`` from the repository root.
 
-The Makefile serves as the primary control panel for interacting with the CN Quickstart environment.
+``qs`` serves as the primary control panel for interacting with the CN Quickstart environment.
 
-Run ``make setup`` to configure environment variables in ``.env`` files.
+Run ``pnpm qs setup`` to configure environment variables in ``.env.local``.
 
-``make start`` applies the appropriate environment settings and orchestrates all services through Docker Compose.
+``pnpm qs start`` applies the appropriate environment settings and orchestrates all services through Docker Compose.
 
-``Makefile`` integrates with Gradle to trigger builds and code generation with a single command to avoid mapping complex Gradle tasks, directly.
-Examine ``Makefile`` to understand available commands to streamline development workflows.
-You can extend ``Makefile`` with your own custom commands as your application evolves.
+``qs`` runs the build and code generation commands together.
+Examine ``quickstart/cli/src/commands/`` to understand the available commands and streamline development workflows.
+You can add your own commands there as your application evolves.
 
 **Configuration files**
 
@@ -107,8 +100,7 @@ As your application grows, create additional configuration files for your custom
 **Utility tools**
 
 Leverage the CN Quickstart utility tools during development and testing workflows.
-Use the build utilities in ``quickstart/buildSrc/`` to automate common development tasks.
-The Java convention scripts standardize your application's build configuration across modules.
+Use the package scripts and ``qs`` commands to automate common development tasks.
 
 Configure your deployment environment by selecting the appropriate Docker Compose files in ``quickstart/docker/modules/``.
 Quickstart's modular architecture includes ``LocalNet``, Keycloak, and other services, each with their own ``compose.yaml`` files.
@@ -148,7 +140,7 @@ The ``LocalNet`` environment is defined in the Docker Compose files:
 
 -  quickstart/compose.yaml
 
--  quickstart/.cache/localnet/<sha>/compose.yaml (fetched from the commit pinned in ``quickstart/links.csv``)
+-  quickstart/.cache/splice-<version>/localnet/compose.yaml (fetched at the Splice tag ``SPLICE_VERSION``)
 
 -  quickstart/docker/modules/localnet-overrides/compose.yaml (QuickStart overrides layered on top of LocalNet)
 
@@ -160,15 +152,15 @@ Key configuration files:
 
 -  quickstart/docker/modules/localnet-overrides/localnet.env: QuickStart environment overrides for LocalNet
 
--  quickstart/.cache/localnet/<sha>/compose.env: LocalNet module configuration
+-  quickstart/.cache/splice-<version>/localnet/compose.env: LocalNet module configuration
 
--  quickstart/.cache/localnet/<sha>/env/common.env: Network-specific configuration
+-  quickstart/.cache/splice-<version>/localnet/env/common.env: Network-specific configuration
 
--  quickstart/.cache/localnet/<sha>/conf/console/app.conf: Canton console configuration
+-  quickstart/.cache/splice-<version>/localnet/conf/console/app.conf: Canton console configuration
 
--  quickstart/.cache/localnet/<sha>/conf/canton/: Canton node configurations
+-  quickstart/.cache/splice-<version>/localnet/conf/canton/: Canton node configurations
 
--  quickstart/.cache/localnet/<sha>/conf/splice/: Splice application configurations
+-  quickstart/.cache/splice-<version>/localnet/conf/splice/: Splice application configurations
 
 LocalNet persists data through Docker volumes. 
 Its network topology can be modified to meet specific business requirements.
@@ -176,7 +168,7 @@ Canton console provides direct ledger access for debugging.
 
 Access service logs in terminal using:
 
-``make logs``
+``pnpm qs logs``
 
 Access git logs in terminal with:
 
@@ -281,13 +273,20 @@ Create a basic environment configuration.
 
    Launch with persistent volumes:
 
-   # Set up environment
+   # Add these lines to quickstart/.env.local, which pnpm qs setup creates.
+   # Every later pnpm qs command, such as restart or clean sweep, then uses them.
+   # The paths are relative to quickstart/, so create scratchnet.yaml
+   # and .env.scratchnet in quickstart/.
+   # DOCKER_NETWORK is here too, because qs does not read it or COMPOSE_PROJECT_NAME from .env.scratchnet.
+   # pnpm qs clean sweep uses it to pick the containers on that network.
 
-   export ENV_FILE=.env.scratchnet
+   DOCKER_NETWORK=scratchnet
+   QS_EXTRA_ENV_FILES=.env.scratchnet
+   QS_EXTRA_COMPOSE_FILES=scratchnet.yaml
 
    # Launch with volume persistence
 
-   COMPOSE_FILE=quickstart/compose.yaml:scratchnet.yaml make start
+   pnpm qs start
 
 If your team is interested in setting up a ScratchNet environment,
 be sure to implement a regular, and preferably automated,
@@ -348,9 +347,9 @@ Application components
 
 -  Integration with Splice
 
-**Backend service** quickstart/backend/
+**Backend service** quickstart/backend-ts/
 
--  Java Spring Boot application
+-  TypeScript application using Elysia
 
 -  Ledger API integration for contract creation and exercise
 

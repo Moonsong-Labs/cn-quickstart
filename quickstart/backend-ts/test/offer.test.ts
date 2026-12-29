@@ -1,9 +1,10 @@
 // Copyright (c) 2026, Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved.
 // SPDX-License-Identifier: 0BSD
 
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { createApp } from '../src/app.ts';
 import type { Database } from '../src/offer.ts';
+import { captureLogs } from './fixtures/logs.ts';
 
 const registryUrl = 'http://registry.example';
 
@@ -41,11 +42,10 @@ describe('GET /offer', () => {
   });
 
   test('fails when PQS did not store the disclosure', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logs = captureLogs();
     const row = { contract_id: '00ab', package_id: 'f00d', payload: {}, metadata: null };
 
     expect((await getOffer([row])).status).toBe(500);
-    expect(String(log.mock.calls[0]?.[0])).toContain('PQS_PIPELINE_FILTER_METADATA');
-    log.mockRestore();
+    expect(logs('ERROR')[0]?.message).toContain('PQS_PIPELINE_FILTER_METADATA');
   });
 });

@@ -14,9 +14,7 @@
 #
 # Prerequisites:
 #   1. splice-node validator connected to DevNet (with -a flag for OAuth2)
-#   2. Daml built: make build-daml (from quickstart directory)
-#   3. Frontend built: make build-frontend (from quickstart directory)
-#   4. REGISTRY_URL: public URL of the Scan app that serves the token registry
+#   2. Daml archive built: pnpm qs build daml
 
 set -euo pipefail
 
@@ -61,9 +59,9 @@ echo "=== DevNet Services Startup ==="
 echo "Quickstart Dir: ${QUICKSTART_DIR}"
 echo ""
 
-# Check that the Daml package is built
+# Check that the archive needed by onboarding exists.
 if [ ! -f "${QUICKSTART_DIR}/daml/licensing/.daml/dist/quickstart-licensing-0.0.1.dar" ]; then
-  echo "ERROR: Daml not built. Please run 'make build-daml' first."
+  echo "ERROR: Daml archive not built. Please run 'pnpm qs build daml' first."
   exit 1
 fi
 
@@ -77,23 +75,9 @@ fi
 # Change to the devnet directory to avoid auto-merging with root compose.yaml
 cd "${SCRIPT_DIR}"
 
-# Load environment variables from compose.env if it exists
-if [ -f "compose.env" ]; then
-  echo "Loading environment from compose.env"
-  set -a
-  source compose.env
-  set +a
-fi
-
-if [ -z "${REGISTRY_URL:-}" ]; then
-  echo "ERROR: REGISTRY_URL is not set. Set it to the public URL of the Scan app that serves the token registry."
-  exit 1
-fi
-
-echo ""
 echo "Starting DevNet services (OAuth2 authentication)..."
-echo "Services: postgres-keycloak, keycloak, nginx-keycloak, postgres-pqs, pqs-app-provider, splice-onboarding, backend-service"
+echo "Services: postgres-keycloak, keycloak, nginx-keycloak, postgres-pqs, pqs-app-provider, splice-onboarding, pqs-ready, backend-service"
 echo ""
 
-# Run docker compose with the devnet profile from the devnet directory to avoid conflicts in compose.yaml
-docker compose --env-file compose.env --profile devnet up ${DETACH}
+# Start the backend and its dependencies. The frontend runs separately via Vite (or nginx).
+docker compose --env-file compose.env --profile devnet up --build ${DETACH} backend-service
