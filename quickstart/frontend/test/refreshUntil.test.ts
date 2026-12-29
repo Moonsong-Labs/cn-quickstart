@@ -34,5 +34,5 @@ test('gives up when the effect never shows, so that the actions do not stay disa
   const fetch = vi.fn(async () => 'stale');
   const refresh = refreshUntil(fetch, isFresh);
   await vi.advanceTimersByTimeAsync(10_000);
-  await expect(refresh).resolves.toBeUndefined();
+  await expect(refresh).resolves.toBe(false);
 });

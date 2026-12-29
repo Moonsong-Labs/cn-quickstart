@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: 0BSD
 
 import type React from 'react';
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import api from '../api';
 import type {
   Client,
@@ -14,6 +14,7 @@ import type {
 import { generateCommandId } from '../utils/commandId';
 import { useWithErrorHandling } from '../utils/error';
 import { refreshUntil } from '../utils/refreshUntil';
+import { type PendingCommand, submitWithRetryId } from '../utils/retryCommandId';
 import { useToast } from './toastStore';
 
 /**
@@ -59,6 +60,8 @@ const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
  */
 export const LicenseProvider = ({ children }: { children: React.ReactNode }) => {
   const [licenses, setLicenses] = useState<License[]>();
+  /** Payment requests whose outcome is unknown, by license contract ID. */
+  const pendingRenewals = useRef(new Map<string, PendingCommand>());
   const toast = useToast();
   const reportFetch = useWithErrorHandling('Fetching Licenses');
   const reportRenew = useWithErrorHandling('Requesting Payment');
@@ -87,14 +90,16 @@ export const LicenseProvider = ({ children }: { children: React.ReactNode }) => 
     (contractId: string, request: LicenseRenewRequest) =>
       reportRenew(async () => {
         const client: Client = await api.getClient();
-        const commandId = generateCommandId();
-        const known = new Set(renewalRequestIds(licenses ?? []));
-        await client.renewLicense({ contractId, commandId }, request);
-        await refreshUntil(fetchLicenses, (current) =>
-          renewalRequestIds(current.filter((license) => license.contractId === contractId)).some(
-            (id) => !known.has(id),
-          ),
-        );
+        const requestIds = (current: License[]) =>
+          renewalRequestIds(current.filter((license) => license.contractId === contractId));
+        await submitWithRetryId({
+          pending: pendingRenewals.current,
+          key: contractId,
+          listed: requestIds(licenses ?? []),
+          submit: (commandId) => client.renewLicense({ contractId, commandId }, request),
+          refreshUntilShown: (isShown) =>
+            refreshUntil(fetchLicenses, (current) => isShown(requestIds(current))),
+        });
         toast.displaySuccess('Payment requested');
         return true;
       })(),
