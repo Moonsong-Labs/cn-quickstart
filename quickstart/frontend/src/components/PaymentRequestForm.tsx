@@ -24,12 +24,14 @@ export function PaymentRequestForm({
   licenseNum,
   draft,
   onDraftChange,
+  disabled,
   onRequest,
 }: {
   licenseNum: number;
   /** The terms as edited, or `null` to show and send the defaults. */
   draft: RenewalTerms | null;
   onDraftChange: (draft: RenewalTerms | null) => void;
+  disabled: boolean;
   onRequest: (request: LicenseRenewRequest) => void;
 }) {
   const terms = draft ?? DEFAULT_RENEWAL_TERMS;
@@ -122,7 +124,7 @@ export function PaymentRequestForm({
       <div className="mt-5">
         <Button
           variant="primary"
-          disabled={request === null}
+          disabled={disabled || request === null}
           onClick={() => request && onRequest(request)}
         >
           Request payment
