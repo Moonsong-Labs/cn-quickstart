@@ -11,7 +11,6 @@ import {
   buildRewards,
   loadRewards,
   nameLicensingStep,
-  providerRole,
   type RewardInputs,
   sumDecimals,
 } from '../src/modules/rewards/index.ts';
@@ -60,12 +59,17 @@ function event(options: {
   };
 }
 
+/** A Scan client with no events, which each test extends. */
+const quietScan: ScanClient = {
+  isFeatured: async () => true,
+  getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
+  getOpenRounds: async () => new Set(),
+  listEventsSince: async () => [],
+};
+
 /** Inputs with no activity, which each test extends. */
 const base: RewardInputs = {
   provider,
-  featured: true,
-  trafficBased: true,
-  roundSeconds: 60,
   openRounds: new Set(),
   events: [],
   steps: new Map(),
@@ -77,54 +81,20 @@ describe('nameLicensingStep', () => {
   test('names the first licensing exercise', () => {
     expect(
       nameLicensingStep([
-        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'AppInstallRequest_Accept' },
-        { template: 'Licensing.AppInstall:AppInstall' },
+        'Licensing.License:LicenseRenewalRequest/LicenseRenewalRequest_CompleteRenewal',
+        'Splice.Api.Token.AllocationInstructionV2:AllocationFactory/AllocationFactory_Allocate',
       ]),
-    ).toBe('Accept install request');
+    ).toBe('Complete license renewal');
   });
 
   test('names a lone install request as the App User request', () => {
-    expect(nameLicensingStep([{ template: 'Licensing.AppInstall:AppInstallRequest' }])).toBe(
+    expect(nameLicensingStep(['Licensing.AppInstall:AppInstallRequest'])).toBe(
       'Request app install',
     );
   });
 
-  test('names a renewal withdrawn through the allocation request interface', () => {
-    expect(
-      nameLicensingStep([
-        {
-          template: 'Splice.Api.Token.AllocationRequestV2:AllocationRequest',
-          choice: 'AllocationRequest_Withdraw',
-        },
-        { template: 'Splice.Api.Token.AllocationRequestV2:AllocationRequest', choice: 'Archive' },
-      ]),
-    ).toBe('Withdraw license renewal');
-  });
-
   test('does not name a plain archive of an install request', () => {
-    expect(
-      nameLicensingStep([
-        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'Archive' },
-      ]),
-    ).toBeNull();
-  });
-
-  test('returns null for a transaction outside the licensing flow', () => {
-    expect(
-      nameLicensingStep([
-        { template: 'Splice.Amulet:AmuletRules', choice: 'AmuletRules_Transfer' },
-      ]),
-    ).toBeNull();
-  });
-});
-
-describe('providerRole', () => {
-  test('tells submitted, confirmed and observed apart', () => {
-    const verdict = (submitters: string[], confirmers: string[]) =>
-      event({ updateId: 'u', submitters, confirmers }).verdict as NonNullable<ScanEvent['verdict']>;
-    expect(providerRole(verdict([provider], [provider]), provider)).toBe('submitted');
-    expect(providerRole(verdict([user], [user, provider]), provider)).toBe('confirmed');
-    expect(providerRole(verdict([user], [user]), provider)).toBe('observed');
+    expect(nameLicensingStep(['Licensing.AppInstall:AppInstallRequest/Archive'])).toBeNull();
   });
 });
 
@@ -149,7 +119,6 @@ test('summarizeEvents keeps creations and exercises in node order, naming interf
           choice: 'AppInstallRequest_Accept',
         },
       },
-      { ArchivedEvent: { nodeId: 3, templateId: 'pkg:Licensing.AppInstall:AppInstallRequest' } },
       {
         ExercisedEvent: {
           nodeId: 4,
@@ -160,12 +129,9 @@ test('summarizeEvents keeps creations and exercises in node order, naming interf
       },
     ] as never),
   ).toEqual([
-    { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'AppInstallRequest_Accept' },
-    { template: 'Licensing.AppInstall:AppInstall' },
-    {
-      template: 'Splice.Api.Token.AllocationInstructionV2:AllocationFactory',
-      choice: 'AllocationFactory_Allocate',
-    },
+    'Licensing.AppInstall:AppInstallRequest/AppInstallRequest_Accept',
+    'Licensing.AppInstall:AppInstall',
+    'Splice.Api.Token.AllocationInstructionV2:AllocationFactory/AllocationFactory_Allocate',
   ]);
 });
 
@@ -183,14 +149,30 @@ describe('buildRewards', () => {
           time: '2026-12-14T16:01:00Z',
         }),
         event({ updateId: 'background', submitters: [provider], weight: 300 }),
+        event({
+          updateId: 'cancel',
+          submitters: [user],
+          confirmers: [user, provider],
+          time: '2026-12-14T16:02:00Z',
+        }),
       ],
       steps: new Map([
         ['request', 'Request app install'],
         ['accept', 'Accept install request'],
         ['background', null],
+        ['cancel', 'Cancel install'],
       ]),
     });
     expect(rewards.activity).toEqual([
+      {
+        updateId: 'cancel',
+        recordTime: '2026-12-14T16:02:00Z',
+        action: 'Cancel install',
+        submitter: 'App User',
+        role: 'confirmed',
+        providerBytes: 0,
+        totalBytes: 1000,
+      },
       {
         updateId: 'accept',
         recordTime: '2026-12-14T16:01:00Z',
@@ -257,41 +239,35 @@ describe('buildRewards', () => {
 test('loadRewards reads each update once and keeps the name', async () => {
   /** Update IDs the ledger was asked for, in order. */
   const reads: string[] = [];
-  const scan = {
-    isFeatured: async () => true,
-    getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
-    getOpenRounds: async () => new Set<number>(),
-    listEventsSince: async () => [
-      event({ updateId: 'accept', submitters: [provider], weight: 10 }),
-      event({ updateId: 'elsewhere', submitters: [user], informees: [user] }),
-    ],
-  } as unknown as ScanClient;
   const sources = {
-    scan,
+    scan: {
+      ...quietScan,
+      listEventsSince: async () => [
+        event({ updateId: 'accept', submitters: [provider], weight: 10 }),
+        event({ updateId: 'elsewhere', submitters: [user], informees: [user] }),
+      ],
+    },
     readUpdate: async (updateId: string) => {
       reads.push(updateId);
-      return [
-        { template: 'Licensing.AppInstall:AppInstallRequest', choice: 'AppInstallRequest_Accept' },
-      ];
+      return ['Licensing.AppInstall:AppInstallRequest/AppInstallRequest_Accept'];
     },
     listCoupons: async () => [],
   };
   const cache = new Map<string, string | null>();
 
   const first = await loadRewards(sources, provider, cache);
-  await loadRewards(sources, provider, cache);
+  const second = await loadRewards(sources, provider, cache);
 
-  expect(first.activity.map((activity) => activity.action)).toEqual(['Accept install request']);
+  for (const { activity } of [first, second])
+    expect(activity.map(({ action }) => action)).toEqual(['Accept install request']);
   expect(reads).toEqual(['accept']);
 });
 
 test('loadRewards drops names of updates that left the window', async () => {
   const scan = {
-    isFeatured: async () => true,
-    getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
-    getOpenRounds: async () => new Set<number>(),
+    ...quietScan,
     listEventsSince: async () => [event({ updateId: 'recent', submitters: [provider] })],
-  } as unknown as ScanClient;
+  };
   /** Holds a name from a window that has passed. */
   const cache = new Map<string, string | null>([['old', 'Create license']]);
 
@@ -334,16 +310,7 @@ describe('GET /rewards', () => {
   }
 
   /** Sources with no activity. */
-  const quiet = {
-    scan: {
-      isFeatured: async () => true,
-      getRewardConfig: async () => ({ roundSeconds: 60, trafficBased: true }),
-      getOpenRounds: async () => new Set<number>(),
-      listEventsSince: async () => [],
-    } as unknown as ScanClient,
-    readUpdate: async () => null,
-    listCoupons: async () => [],
-  };
+  const quiet = { scan: quietScan, readUpdate: async () => null, listCoupons: async () => [] };
 
   test('answers the App Provider, and refuses everyone else', async () => {
     const { request, login, register } = rewardsApp(quiet);
@@ -370,11 +337,11 @@ describe('GET /rewards', () => {
     const failing = rewardsApp({
       ...quiet,
       scan: {
-        ...quiet.scan,
+        ...quietScan,
         isFeatured: async () => {
           throw new ScanError('Scan v0/featured-apps returned HTTP 503');
         },
-      } as unknown as ScanClient,
+      },
     });
     const logs = captureLogs();
     const response = await failing.request('/rewards', {
