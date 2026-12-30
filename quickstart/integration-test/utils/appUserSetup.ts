@@ -71,7 +71,6 @@ export default class AppUserSetup {
       TEST_UNIQUE_REQUEST_TAG: uniqueRequestTag,
       TEST_MODE: 'on',
       TEST_AUTH_APP_USER_WALLET_ADMIN_USER_NAME: this.userName,
-      TEST_AUTH_APP_USER_WALLET_ADMIN_USER_ID: this.userId,
       TEST_APP_USER_PARTY: this.partyId,
     };
 

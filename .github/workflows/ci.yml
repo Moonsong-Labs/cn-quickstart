@@ -45,19 +45,17 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      ts: ${{ steps.resolve.outputs.ts }}
-      daml: ${{ steps.resolve.outputs.daml }}
-      stack: ${{ steps.resolve.outputs.stack }}
-      ledger: ${{ steps.resolve.outputs.ledger }}
+      ts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.ts }}
+      daml: ${{ github.event_name != 'pull_request' || steps.filter.outputs.daml }}
+      stack: ${{ github.event_name != 'pull_request' || steps.filter.outputs.stack }}
+      ledger: ${{ github.event_name != 'pull_request' || steps.filter.outputs.ledger }}
       # Daml inputs of the generated bindings the backend compiles against.
-      bindings: ${{ steps.resolve.outputs.bindings }}
+      bindings: ${{ github.event_name != 'pull_request' || steps.filter.outputs.bindings }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: github.event_name == 'pull_request'
         with:
-          token: ${{ github.token }}
           filters: |
             ts:
               - 'quickstart/backend-ts/**'
@@ -90,7 +88,6 @@ jobs:
               - 'quickstart/backend-ts/**'
               - 'quickstart/daml/**'
               - 'quickstart/docker/**'
-              - 'quickstart/config/**'
               - 'quickstart/compose.yaml'
               - 'quickstart/.env'
               # The runner imports cli/src/lib.
@@ -99,7 +96,6 @@ jobs:
               - 'quickstart/frontend/package.json'
               - 'quickstart/integration-test/package.json'
               - 'tsconfig.base.json'
-              - '.dockerignore'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
@@ -115,32 +111,6 @@ jobs:
               - 'quickstart/daml/licensing/**'
               - 'quickstart/daml/dars/**'
               - '.github/actions/setup/install-dpm/**'
-      - id: resolve
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          TS: ${{ steps.filter.outputs.ts }}
-          DAML: ${{ steps.filter.outputs.daml }}
-          STACK: ${{ steps.filter.outputs.stack }}
-          LEDGER: ${{ steps.filter.outputs.ledger }}
-          BINDINGS: ${{ steps.filter.outputs.bindings }}
-        run: |
-          if [ "${EVENT_NAME}" != "pull_request" ]; then
-            {
-              echo "ts=true"
-              echo "daml=true"
-              echo "stack=true"
-              echo "ledger=true"
-              echo "bindings=true"
-            } >> "${GITHUB_OUTPUT}"
-          else
-            {
-              echo "ts=${TS}"
-              echo "daml=${DAML}"
-              echo "stack=${STACK}"
-              echo "ledger=${LEDGER}"
-              echo "bindings=${BINDINGS}"
-            } >> "${GITHUB_OUTPUT}"
-          fi
 
   biome:
     name: Biome checks

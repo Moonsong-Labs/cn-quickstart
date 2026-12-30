@@ -71,7 +71,6 @@ services:
         "start-dev",
         "--import-realm",
         "--http-port=8082",
-        "--health-enabled=true",
         "--hostname=http://host.docker.internal:8082",
         "--proxy-headers=forwarded",
       ]

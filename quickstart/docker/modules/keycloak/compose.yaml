@@ -48,9 +48,8 @@ services:
     volumes:
       - ${MODULES_DIR}/keycloak/conf/data:/opt/keycloak/data/import
     env_file:
-      - ${LOCALNET_ENV_DIR}/common.env
       - ${MODULES_DIR}/keycloak/env/keycloak.env
-    command: ["start-dev", "--import-realm", "--http-port=8082", "--health-enabled=true", "--hostname-strict=false", "--proxy-headers=forwarded"]
+    command: ["start-dev", "--import-realm", "--http-port=8082", "--hostname-strict=false", "--proxy-headers=forwarded"]
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && echo -e 'GET /health/ready HTTP/1.1\r\nHost: localhost:9000\r\nConnection: close\r\n\r\n' >&3 && cat <&3 | grep -q '200 OK'"]
       interval: 30s

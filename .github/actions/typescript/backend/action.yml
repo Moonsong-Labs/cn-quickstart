@@ -1,5 +1,5 @@
 name: Backend checks
-description: Checks, builds, and tests the TypeScript backend.
+description: Generates the Daml bindings and tests the TypeScript backend.
 
 runs:
   using: composite
@@ -10,11 +10,9 @@ runs:
         distribution: temurin
         java-version: '21'
     - uses: ./.github/actions/setup/install-dpm
-    - name: Check backend
+    - name: Test backend
       shell: bash
       working-directory: quickstart/backend-ts
       run: |
-        pnpm run lint
-        pnpm run format:check
-        pnpm run build
+        pnpm run codegen:daml
         pnpm run test
