@@ -9,38 +9,27 @@ export function useWithErrorHandling(action: string) {
   const { displayError } = useToast();
 
   return useCallback(
-    <T extends (...args: never[]) => Promise<unknown>>(
-      fn: T,
-      onSuccess?: (result: Awaited<ReturnType<T>>) => void,
-    ) => {
-      return async (...args: Parameters<T>): Promise<Awaited<ReturnType<T>> | undefined> => {
+    <T>(fn: () => Promise<T>) => {
+      return async (): Promise<T | undefined> => {
         try {
-          const result = (await fn(...args)) as Awaited<ReturnType<T>>;
-          onSuccess?.(result);
-          return result;
+          return await fn();
         } catch (err) {
           const { status, message } = extractError(err);
-          if (status === 400) {
-            displayError(message ? `${action} reason: ${message}` : `Invalid input in ${action}`);
-            return;
+          if (message) {
+            displayError(`${action} reason: ${message}`);
+          } else {
+            const fallbackByStatus: Partial<Record<number, string>> = {
+              400: `Invalid input in ${action}`,
+              401: `Unauthorized for ${action}`,
+              403: `Forbidden for ${action}`,
+              404: `Not Found for ${action}`,
+              409: `Conflict in ${action}`,
+            };
+            displayError(
+              (status !== undefined ? fallbackByStatus[status] : undefined) ??
+                `Unexpected error for ${action}`,
+            );
           }
-          if (status === 401) {
-            displayError(message ? `${action} reason: ${message}` : `Unauthorized for ${action}`);
-            return;
-          }
-          if (status === 403) {
-            displayError(message ? `${action} reason: ${message}` : `Forbidden for ${action}`);
-            return;
-          }
-          if (status === 404) {
-            displayError(message ? `${action} reason: ${message}` : `Not Found for ${action}`);
-            return;
-          }
-          if (status === 409) {
-            displayError(message ? `${action} reason: ${message}` : `Conflict in ${action}`);
-            return;
-          }
-          displayError(message ? `${action} reason: ${message}` : `Unexpected error for ${action}`);
           return undefined;
         }
       };
