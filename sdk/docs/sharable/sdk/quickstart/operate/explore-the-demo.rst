@@ -156,13 +156,14 @@ Fill in the login credentials: username: app-provider, password: abc123
    :alt: AppProvider login screen
    :width: 60%
 
-The App Installs Menu
----------------------
+The Installations menu
+----------------------
 
-Once you are logged in select **AppInstalls** in the menu.
+Once you are logged in, select **Installations** in the menu.
+The page has no items until a user sends an installation request.
 
 .. image:: images/qs-demo-app-installs-view.png
-   :alt: App Installs view
+   :alt: Installations page without requests
 
 Open a terminal to create an app install request.
 
@@ -187,59 +188,61 @@ Return to the browser.
 AppInstallRequest
 -----------------
 
-The install request appears in the list.
+The install request appears in the list with the status **Requested**.
+The panel beside the list shows the details of the selected request and the next step.
 
 Click **Accept**.
 
 .. image:: images/accept-awaiting-request.png
    :alt: accept request
 
-The ``AppInstallRequest`` is Accepted. 
+The ``AppInstallRequest`` is accepted, and the status changes to **Installed**.
 
 .. image:: images/success-accepted-appinstallrequest.png
    :alt: accepted request
-   :width: 60%
 
-The actions update to Cancel and Create license.
+The actions change to **Create license** and **Cancel installation**.
 
 Create a license
 ----------------
 
-Click **Create License**.
-The license is created and the “# Licenses” field is updated.
+Click **Create license**.
+The license is created, and the number of licenses changes to 1.
 
 .. image:: images/created-license.png
    :alt: create license
 
-Next, navigate to the Licenses menu and select **Renewals**.
+Next, select **Licenses** in the menu.
+The panel shows the new license with the status **Expired**.
 
-.. image:: images/new-license-select-renewals.png
-   :alt: Licenses view
-
-A "License Renewal Request” modal opens with an option to renew a license.
-
-.. image:: images/license-renewal-request-modal.png
-   :alt: license renewal request modal
-
-Click **New** to open the "Renew License" modal.
-
-.. image:: images/renew-license-modal.png
-   :alt: renew license modal
-
-In the modal, set the number of days to renew the license, the fee, time to prepare the license, and time to settle the license.
-You must add a description to proceed.
-
-"Prepare in" is an indication for the sender (app-user) that they are expected to accept allocation before that time.
-"Settle in" is a time that the provider has to ``completeRenewal``. 
-After that, the allocation will be expired.
-
-Click **Issue License Renewal Request**.
-
-.. image:: images/new-license-renewal-request.png
-   :alt: new license renewal request
+.. image:: images/new-license-request-payment.png
+   :alt: new license with the default renewal terms
 
 Per the Daml contract, licenses are created in an expired state.
-To activate the license, a renewal payment request must be issued.
+To activate the license, the provider must request a payment for the renewal.
+
+The renewal terms have default values, and this demo uses them.
+To change the terms, click **Edit terms**.
+To return to the default values, click **Use default terms**.
+
+.. image:: images/edit-renewal-terms.png
+   :alt: edit the renewal terms
+   :width: 60%
+
+- **Amount in CC** is the license fee.
+- **Extension** is the time that the payment adds to the license.
+- **Pay within** is the time that the user (app-user) has to accept the allocation in the wallet.
+- **Renew within** is the time that the provider has to complete the renewal. After that, the allocation expires.
+
+"Pay within" and "Renew within" both start at the request, and "Renew within" must be the longer one.
+
+Click **Request payment**.
+
+.. image:: images/new-license-renewal-request.png
+   :alt: license with a payment due
+
+The status of the renewal changes to **Payment due**.
+"Pay before" shows the deadline for the user.
 
 Make a payment
 --------------
@@ -254,7 +257,7 @@ You can find the wallet's location by:
 .. image:: images/app-provider-tenants.png
    :alt: AppProvider Tenants menu
 
-3. Logging into the app as ``app-user``, navigating to the Licenses menu, then clicking the **Renewals** action.
+3. Logging into the app as ``app-user``, navigating to the Licenses menu, then clicking **Pay**. The wallet opens in a new tab.
 
 .. image:: images/app-user-licenses-menu.png
    :alt: AppUser Licenses menu
@@ -265,19 +268,18 @@ If prompted, log in to the CC Wallet as ``app-user``.
    :alt: Canton Coin Wallet login
    :width: 70%
 
-If your wallet does not have CC then enter an amount and click **TAP**.
+If your wallet does not have CC, navigate to the "Transactions" menu, enter an amount and click **TAP**.
 After a moment, the available balance will automatically update.
 
 .. image:: images/tap-canton-wallet.png
    :alt: Tap for CC
 
-Once your CC wallet is loaded, navigate to the "Allocations" menu and accept the "Allocation Request" before the "Allocate before" time expires.
+Once your CC wallet is loaded, navigate to the "Allocations" menu and accept the "Allocation Request" before the "Pay before" time in the Licenses menu of the Quickstart.
 
 .. image:: images/canton-coin-wallet-allocations-menu.png
    :alt: CC Wallet accept allocation
 
-If the allocation request is accepted, a new "Allocations" section appears.
-This section shows the ``licenseFeePayment`` information.
+If the allocation request is accepted, the "Allocations" section shows the new allocation with the ``licenseFeePayment`` information.
 
 .. image:: images/canton-coin-wallet-accepted-allocation.png
    :alt: CC Wallet accepted allocation
@@ -286,9 +288,8 @@ Renew the license
 -----------------
 
 Return to the Quickstart as the ``AppProvider``.
-In the Licenses menu, select **Renewals**.
-This opens the License Renewals Request modal. 
-Click the green **Complete Renewal** button.
+In the Licenses menu, the status of the renewal is now **Paid, renewal pending**.
+Click **Complete renewal**.
 
 .. image:: images/app-provider-complete-renewal-after-payment.png
    :alt: complete renewal after payment
@@ -307,7 +308,7 @@ If OAUTH2 is disabled, simply log in as ``app-user``.
 
 .. image:: images/login-app-user-noauth.png
    :alt: AppUser login screen without Auth
-   :width: 40%
+   :width: 60%
 
 **OAUTH2 enabled**
 
@@ -323,17 +324,37 @@ Login as ``AppUser`` with “app-user" as the username and the password is “ab
    :alt: AppUser login screen
    :width: 60%
 
-The AppInstall now shows as accepted.
+In the Applications menu, the installation shows as **Installed**.
 
 .. image:: images/accepted-app-install.png
    :alt: accepted AppInstall
 
-The license shows as active.
+In the Licenses menu, the license shows as **Active**.
 
 .. image:: images/app-user-license-active.png
-   :alt: logout AppProvider
+   :alt: active license
 
 Congratulations. You’ve successfully created and activated a license with a payment allocation in Canton wallet!
+
+Archive a license
+-----------------
+
+You can archive an expired license that nobody will renew.
+The active license from the previous steps does not have this action, so create a second license to try it.
+
+1. Log in as the ``AppProvider``.
+2. In the Installations menu, click **Create license**.
+3. In the Licenses menu, select **License #2**.
+4. Click **Archive license**.
+
+A dialog asks you to confirm, and you can enter a reason.
+
+.. image:: images/archive-license.png
+   :alt: archive license dialog
+   :width: 60%
+
+Click **Archive**.
+The license is removed from the ledger, and it no longer shows in the list.
 
 Canton Console
 ==============
